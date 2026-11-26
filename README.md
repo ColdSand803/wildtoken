@@ -192,7 +192,7 @@ then run on a Mac of the target architecture:
 ```bash
 npm --prefix web ci
 npm --prefix web run build
-scripts/package-macos.sh 0.2.5 arm64 /tmp/wildtoken-release  # amd64 for Intel
+scripts/package-macos.sh 0.2.6 arm64 /tmp/wildtoken-release  # amd64 for Intel
 scripts/smoke-macos.sh /tmp/wildtoken-release/*-app.zip
 ```
 
@@ -206,7 +206,7 @@ settings, prompt templates, logs and models, with JSON/NDJSON output.
 With Go 1.25+, install the client and shared skill without cloning the repository:
 
 ```sh
-go install github.com/liguangsheng/wildtoken/cmd/wildtokenctl@v0.2.5
+go install github.com/liguangsheng/wildtoken/cmd/wildtokenctl@v0.2.6
 wildtokenctl skill install --apply --yes
 ```
 
@@ -478,6 +478,14 @@ but keep status code, channel, model, token usage, latency, and headers; chunks
 no body lists any more are then collected. Up to 100,000 logs can keep their
 bodies, at up to 128 MiB per body. SQLite incremental vacuum returns the freed
 pages to the filesystem.
+
+Go runtime profiles are available under `/api/admin/debug/pprof/` and require
+the admin token in `x-admin-token`. The index lists heap, goroutine, mutex and
+other profiles; CPU and execution trace captures use `/profile` and `/trace`.
+
+The gateway runs the Go garbage collector at `GOGC=50` unless `GOGC` is set:
+most of its garbage is request and response bodies, and at Go's default of 100
+the heap grew to about twice the bodies in flight.
 
 ## 💾 Backup and Restore
 

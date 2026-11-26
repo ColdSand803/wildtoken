@@ -144,7 +144,7 @@ macOS 12 或更新版本可使用 `wildtoken-v<版本>-macos-aarch64-app.zip`（
 ```bash
 npm --prefix web ci
 npm --prefix web run build
-scripts/package-macos.sh 0.2.5 arm64 /tmp/wildtoken-release  # Intel 使用 amd64
+scripts/package-macos.sh 0.2.6 arm64 /tmp/wildtoken-release  # Intel 使用 amd64
 scripts/smoke-macos.sh /tmp/wildtoken-release/*-app.zip
 ```
 
@@ -156,7 +156,7 @@ scripts/smoke-macos.sh /tmp/wildtoken-release/*-app.zip
 有 Go 1.25+ 时，无需克隆仓库即可安装客户端和共享 skill：
 
 ```sh
-go install github.com/liguangsheng/wildtoken/cmd/wildtokenctl@v0.2.5
+go install github.com/liguangsheng/wildtoken/cmd/wildtokenctl@v0.2.6
 wildtokenctl skill install --apply --yes
 ```
 
@@ -365,6 +365,8 @@ WILDTOKEN_LOG=info
 - 服务端日志正文保留、完整日志保留和快照字节上限
 
 日志元数据和正文快照分开存储。正文按内容切块、每块只存一份：编码工具每轮重发整段对话，相邻请求几乎完全相同，所以每条日志只为新增的那一轮付出空间；请求头等快照元数据同样只存一份。超出保留条数的日志会清掉正文，保留状态码、渠道、模型、Token 用量、延迟和 Header，不再被任何正文引用的块随后回收。保留条数最多 100,000 条，单份正文最多 128 MiB。SQLite 使用增量 vacuum，把回收释放的页还给文件系统。
+
+没有设置 `GOGC` 时，网关以 `GOGC=50` 运行 Go 垃圾回收：网关的垃圾大多是请求和响应正文，按 Go 默认的 100，堆会长到在途正文的两倍左右。
 
 ## 💾 备份与恢复
 

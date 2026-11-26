@@ -121,22 +121,27 @@ func BuildUpstreamURL(upstream *models.UpstreamRow, path, queryParams string) st
 // the nested reasoning.effort (Responses API style), and the nested
 // output_config.effort (Anthropic Messages API style).
 func ExtractReasoningEffort(body []byte) *string {
-	var request jsonValue
-	if err := json.Unmarshal(body, &request); err != nil {
+	members, _, numbersFit, ok := scanObject(body)
+	if !ok || !numbersFit {
 		return nil
 	}
+	return reasoningEffort(body, members)
+}
 
-	if effort, ok := formatEffort(request["reasoning_effort"]); ok {
-		return &effort
+func mappedReasoningEffort(requestEffort *string, mappings map[string]string,
+	preparedBody []byte) *string {
+	if requestEffort == nil {
+		return nil
 	}
-	for _, keys := range [][]string{{"reasoning", "effort"}, {"output_config", "effort"}} {
-		if text, ok := valueAt(request, keys...).(string); ok {
-			if trimmed := strings.TrimSpace(text); trimmed != "" {
-				return &trimmed
-			}
-		}
+	mapped, ok := mappings[strings.ToLower(*requestEffort)]
+	if !ok || mapped == *requestEffort {
+		return requestEffort
 	}
-	return nil
+	mapped = strings.TrimSpace(mapped)
+	if mapped == "" {
+		return ExtractReasoningEffort(preparedBody)
+	}
+	return &mapped
 }
 
 // EffortMappingsFromRow decodes a channel's stored reasoning-effort rewrites.
@@ -303,7 +308,11 @@ func PrepareUpstreamBody(body []byte, forwardModel *string, path string,
 	if !ok {
 		return body
 	}
+	return prepareJSONUpstreamBody(body, members, closing, forwardModel, path, effortMappings)
+}
 
+func prepareJSONUpstreamBody(body []byte, members []member, closing int,
+	forwardModel *string, path string, effortMappings map[string]string) []byte {
 	edits := effortEdits(body, members, effortMappings)
 	if forwardModel != nil {
 		edits = append(edits, modelEdits(body, members, *forwardModel)...)
@@ -349,6 +358,34 @@ type PreparedRequest struct {
 func PrepareRequest(downstreamHeaders http.Header, upstream *models.UpstreamRow,
 	method, path, queryParams string, forwardModel *string, body []byte,
 	logBodyMaxBytes int) (*PreparedRequest, error) {
+	target := "/v1/" + strings.TrimLeft(path, "/")
+	if queryParams != "" {
+		target += "?" + queryParams
+	}
+	return PrepareRequestWithDownstreamTarget(downstreamHeaders, upstream, method, target,
+		path, queryParams, forwardModel, body, logBodyMaxBytes)
+}
+
+// PrepareRequestWithDownstreamTarget prepares the upstream request while
+// retaining the original downstream request target for its own snapshot.
+// DownstreamTarget should be the incoming URL's RequestURI, before gateway-only
+// query parameters are removed or the selected upstream base URL is applied.
+func PrepareRequestWithDownstreamTarget(downstreamHeaders http.Header, upstream *models.UpstreamRow,
+	method, downstreamTarget, path, queryParams string, forwardModel *string, body []byte,
+	logBodyMaxBytes int) (*PreparedRequest, error) {
+	parsedBody, err := ParseRequestBody(downstreamHeaders, body)
+	if err != nil {
+		return nil, err
+	}
+	return PrepareRequestWithParsedBody(downstreamHeaders, upstream, method, downstreamTarget,
+		path, queryParams, forwardModel, parsedBody, logBodyMaxBytes)
+}
+
+// PrepareRequestWithParsedBody reuses request metadata parsed at the HTTP
+// boundary, including raw member offsets used by upstream rewriting.
+func PrepareRequestWithParsedBody(downstreamHeaders http.Header, upstream *models.UpstreamRow,
+	method, downstreamTarget, path, queryParams string, forwardModel *string, body *RequestBody,
+	logBodyMaxBytes int) (*PreparedRequest, error) {
 	url := BuildUpstreamURL(upstream, path, queryParams)
 	forwardHeaders, err := BuildForwardHeaders(downstreamHeaders, upstream, path)
 	if err != nil {
@@ -356,25 +393,13 @@ func PrepareRequest(downstreamHeaders http.Header, upstream *models.UpstreamRow,
 	}
 
 	effortMappings := EffortMappingsFromRow(upstream.EffortMappings)
-	upstreamBody, err := prepareRequestBody(downstreamHeaders, body, forwardModel, path, effortMappings)
+	upstreamBody, err := body.Prepare(forwardModel, path, effortMappings)
 	if err != nil {
 		return nil, err
 	}
 
-	// Both efforts are logged: the one the caller asked for, and the one the
-	// upstream was actually sent. Without the second, a channel that rewrites
-	// "max" into "xhigh" leaves a log saying the request ran at "max", which is
-	// the one thing that did not happen.
-	//
-	// The upstream value is re-read from the prepared body rather than inferred
-	// from the mapping table, so it reports what was really sent. That read is
-	// skipped when the channel maps nothing, because then nothing rewrote the
-	// effort and the two are the same string.
-	requestEffort := ExtractReasoningEffort(body)
-	upstreamEffort := requestEffort
-	if len(effortMappings) > 0 {
-		upstreamEffort = ExtractReasoningEffort(upstreamBody)
-	}
+	requestEffort := body.ReasoningEffort()
+	upstreamEffort := mappedReasoningEffort(requestEffort, effortMappings, upstreamBody)
 
 	return &PreparedRequest{
 		Path:                    path,
@@ -383,7 +408,7 @@ func PrepareRequest(downstreamHeaders http.Header, upstream *models.UpstreamRow,
 		UpstreamBody:            upstreamBody,
 		ReasoningEffort:         requestEffort,
 		UpstreamReasoningEffort: upstreamEffort,
-		DownstreamSnapshot: SnapshotRequest(method, url, forwardHeaders, body,
+		DownstreamSnapshot: SnapshotRequest(method, downstreamTarget, flattenHeaders(downstreamHeaders), body.raw,
 			logBodyMaxBytes),
 		UpstreamSnapshot: SnapshotRequest(method, url, forwardHeaders, upstreamBody,
 			logBodyMaxBytes),
@@ -640,7 +665,8 @@ func ProxyRequest(ctx context.Context, deps Deps, policy AutoWeightPolicy,
 		return &Response{Status: status, Headers: responseHeaders, Body: stream}, nil
 	}
 
-	bodyBytes, observation, err := readResponseBody(response.Body, start, attempt.extend)
+	bodyBytes, observation, err := readResponseBody(response.Body, response.ContentLength,
+		start, attempt.extend)
 	response.Body.Close()
 	attempt.stop()
 	if err != nil {
@@ -853,8 +879,12 @@ func baseLogEntry(requestCtx RequestContext, upstream *models.UpstreamRow,
 	prepared *PreparedRequest, start time.Time) LogEntry {
 	upstreamID := upstream.ID
 	upstreamName := upstream.Name
-	tokenID := requestCtx.DownstreamTokenID
-	tokenName := requestCtx.DownstreamTokenName
+	var tokenID *int64
+	var tokenName *string
+	if requestCtx.DownstreamTokenID > 0 {
+		tokenID = &requestCtx.DownstreamTokenID
+		tokenName = &requestCtx.DownstreamTokenName
+	}
 	clientType := requestCtx.ClientType
 	attemptIndex := requestCtx.AttemptIndex
 
@@ -869,8 +899,8 @@ func baseLogEntry(requestCtx RequestContext, upstream *models.UpstreamRow,
 	entry := LogEntry{
 		Method:                  requestCtx.Method,
 		Path:                    requestCtx.Path,
-		DownstreamTokenID:       &tokenID,
-		DownstreamTokenName:     &tokenName,
+		DownstreamTokenID:       tokenID,
+		DownstreamTokenName:     tokenName,
 		ClientIP:                clientIP,
 		ClientType:              &clientType,
 		UpstreamID:              &upstreamID,
@@ -943,11 +973,20 @@ var ErrUpstreamResponseTooLarge = errors.New("upstream response exceeded the max
 
 // readResponseBody reads a full upstream body while observing it as an SSE
 // stream, for the true time-to-first-token and any error event it carries.
+// size is the declared length, or -1: a declared body is read into one buffer
+// of that size, and one declared over the cap is refused unread.
 //
 // progress is called for each chunk, so the attempt's clock measures silence
 // from the upstream rather than the total time a long body takes to arrive.
-func readResponseBody(body io.Reader, start time.Time, progress func()) ([]byte, *sseObservation, error) {
+func readResponseBody(body io.Reader, size int64, start time.Time,
+	progress func()) ([]byte, *sseObservation, error) {
+	if size > MaxUpstreamResponseBytes {
+		return nil, nil, ErrUpstreamResponseTooLarge
+	}
 	var collected bytes.Buffer
+	if size > 0 {
+		collected.Grow(int(size))
+	}
 	observation := &sseObservation{}
 	measure := func() int32 { return int32(time.Since(start).Milliseconds()) }
 

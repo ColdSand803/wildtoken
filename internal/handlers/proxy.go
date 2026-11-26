@@ -43,6 +43,26 @@ var hopByHopResponseHeaders = []string{
 	"content-length",
 }
 
+// readDownstreamBody reads a request body of declared length into one
+// allocation of that size. io.ReadAll grows by a quarter at a time, so a
+// 22 MiB upload allocated 120 MiB on its way in. A body declared over the
+// limit is refused before any of it is read.
+func readDownstreamBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
+	if r.ContentLength > maxDownstreamBodyBytes {
+		return nil, &http.MaxBytesError{Limit: maxDownstreamBodyBytes}
+	}
+	reader := http.MaxBytesReader(w, r.Body, maxDownstreamBodyBytes)
+	if r.ContentLength <= 0 {
+		// Chunked: the length is known only at the end.
+		return io.ReadAll(reader)
+	}
+	body := make([]byte, r.ContentLength)
+	if _, err := io.ReadFull(reader, body); err != nil {
+		return nil, err
+	}
+	return body, nil
+}
+
 // upstreamSelector reads an explicit channel hint from the header or query.
 func upstreamSelector(r *http.Request) *string {
 	if value := strings.TrimSpace(r.Header.Get("x-wildtoken-upstream")); value != "" {
@@ -289,6 +309,9 @@ func (g *abortLogGuard) setModel(model *string) {
 }
 
 func (g *abortLogGuard) setDownstreamToken(tokenID int64, tokenName string) {
+	if tokenID <= 0 {
+		return
+	}
 	g.active.SetDownstreamToken(tokenID, tokenName)
 	if g.entry == nil {
 		return
@@ -472,8 +495,16 @@ func (g *abortLogGuard) elapsed() *int32 {
 
 // ProxyHandler forwards OpenAI-compatible requests to upstream providers.
 func ProxyHandler(state *appstate.State) http.HandlerFunc {
+	return proxyHandler(state, nil)
+}
+
+// admin 只由已鉴权的调试入口提供，不接受请求头或请求体中的身份。
+func proxyHandler(state *appstate.State, admin *middleware.DownstreamAuth) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		auth, ok := middleware.DownstreamAuthFrom(r.Context())
+		if admin != nil {
+			auth, ok = *admin, true
+		}
 		if !ok {
 			writeProtocolError(w, http.StatusUnauthorized, r.URL.Path,
 				"Incorrect API key provided", "invalid_api_key")
@@ -498,7 +529,7 @@ func ProxyHandler(state *appstate.State) http.HandlerFunc {
 			return
 		}
 
-		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxDownstreamBodyBytes))
+		body, err := readDownstreamBody(w, r)
 		if err != nil {
 			// A body that exceeded the cap is the caller's error; anything else
 			// means the caller went away mid-upload.
@@ -518,13 +549,14 @@ func ProxyHandler(state *appstate.State) http.HandlerFunc {
 			return
 		}
 
-		model, err := proxy.RequestModel(r.Header, body)
+		parsedBody, err := proxy.ParseRequestBody(r.Header, body)
 		if err != nil {
 			guard.logAndDisarm(http.StatusBadRequest, err.Error(), proxy.FailureStageGateway)
 			writeProtocolError(w, http.StatusBadRequest, path, err.Error(), "invalid_request_error")
 			return
 		}
-		route, err := loadResponseRoute(r, state, auth.TokenID, path, body)
+		model := parsedBody.Model()
+		route, err := loadResponseRoute(r, state, auth.TokenID, path, parsedBody)
 		if err != nil {
 			status := int32(http.StatusInternalServerError)
 			var appErr *apperr.AppError
@@ -607,7 +639,7 @@ func ProxyHandler(state *appstate.State) http.HandlerFunc {
 			groupName:       resolveGroupName(r.Context(), state, auth.GroupID),
 			path:            path,
 			query:           withoutQueryParam(r.URL.RawQuery, "upstream"),
-			body:            body,
+			requestBody:     parsedBody,
 			model:           model,
 			selector:        selector,
 			directSelection: directSelection,
@@ -632,7 +664,11 @@ func ProxyHandler(state *appstate.State) http.HandlerFunc {
 		}
 		guard.disarm()
 
-		client.deliver(response)
+		if err := client.deliver(response); err != nil {
+			if observer, ok := w.(interface{ recordStreamError(error) }); ok {
+				observer.recordStreamError(err)
+			}
+		}
 	}
 }
 
@@ -647,7 +683,7 @@ type proxyAttemptConfig struct {
 	groupName       string
 	path            string
 	query           string // the caller's, minus this gateway's ?upstream= hint
-	body            []byte
+	requestBody     *proxy.RequestBody
 	model           *string
 	selector        *string
 	directSelection *proxy.Selection
@@ -796,8 +832,15 @@ func runProxyAttempts(r *http.Request, state *appstate.State,
 			// over. Ending the request here refused it with healthy channels
 			// left, and told the caller the channel's name.
 			var err error
-			prepared, err = proxy.PrepareRequest(r.Header, &upstream, r.Method,
-				config.path, config.query, selected.ForwardModel, config.body, logBodyMaxBytes)
+			downstreamHeaders := r.Header.Clone()
+			// net/http stores Host separately from Header. Include the actual
+			// downstream authority in the original-request snapshot.
+			if r.Host != "" {
+				downstreamHeaders.Set("host", r.Host)
+			}
+			prepared, err = proxy.PrepareRequestWithParsedBody(downstreamHeaders,
+				&upstream, r.Method, r.URL.RequestURI(), config.path, config.query,
+				selected.ForwardModel, config.requestBody, logBodyMaxBytes)
 			if err != nil {
 				state.AutoWeight.RecordFailure(selected.Upstream.ID,
 					selected.Upstream.AutoWeightEnabled == 1, config.policy)
@@ -1202,7 +1245,7 @@ func (d *downstream) flush() {
 
 // deliver copies an upstream response downstream, streaming it as it arrives
 // so an SSE body is not buffered.
-func (d *downstream) deliver(response *proxy.Response) {
+func (d *downstream) deliver(response *proxy.Response) error {
 	defer response.Body.Close()
 	d.sendHeader(response)
 
@@ -1211,12 +1254,15 @@ func (d *downstream) deliver(response *proxy.Response) {
 		read, err := response.Body.Read(buffer)
 		if read > 0 {
 			if _, writeErr := d.w.Write(buffer[:read]); writeErr != nil {
-				return
+				return writeErr
 			}
 			d.flush()
 		}
 		if err != nil {
-			return
+			if err == io.EOF {
+				return nil
+			}
+			return err
 		}
 	}
 }

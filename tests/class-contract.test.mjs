@@ -148,6 +148,6 @@ test("没有自造的 class", () => {
      model-route 一系、status-active 一系，都是旧版真实在用的类。
      看板的用量日历另加了 usage-calendar 一系，颜色取自主题变量。
      渠道编辑和快速导入另外加入了 ue-、qi-、mc- 三系，共用组件也沿用共享样式。
-     上限到 560，容纳这些共用件与 dev 原有诊断、瀑布图样式；类名仍须通过上面的 CSS 定义检查。 */
-  assert.ok(used.size < 560, `用到的 class 涨到 ${used.size} 个，检查是否在自造样式`);
+     会话调试新增布局类，上限抬到 580，容纳这些共用件、调试工作台与 dev 原有诊断、瀑布图样式；类名仍须通过上面的 CSS 定义检查。 */
+  assert.ok(used.size < 580, `用到的 class 涨到 ${used.size} 个，检查是否在自造样式`);
 });
