@@ -7,9 +7,6 @@ import { fileURLToPath } from "node:url";
 const repoRoot = fileURLToPath(new URL("../", import.meta.url));
 const read = (file) => readFileSync(path.join(repoRoot, file), "utf8");
 const themeFiles = {
-  anthropic: "themes/anthropic/theme.css",
-  "anthropic-dark": "themes/anthropic-dark/theme.css",
-  "sakura-mist": "themes/sakura-mist/theme.css",
   "co1dsand-light": "themes/co1dsand-light/theme.css",
   "co1dsand-dark": "themes/co1dsand-dark/theme.css",
 };

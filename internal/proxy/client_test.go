@@ -455,12 +455,30 @@ func TestObservationExtractsTerminalMetadataAfterTheSnapshotLimit(t *testing.T) 
 	}
 }
 
+func TestObservationRecognizesTerminalEventNameOnSeparateLine(t *testing.T) {
+	observation := &sseObservation{}
+	measure := func() int32 { return 1 }
+
+	observation.observeChunk([]byte("event: response.completed\r\n"), measure)
+	if !observation.terminalEventPending || observation.terminalEventSeen {
+		t.Fatal("terminal event name was not held pending until its blank line")
+	}
+	observation.observeChunk([]byte("data: {\"type\":\"response.output_text.delta\",\"delta\":\"done\"}\r\n\r\n"), measure)
+	if !observation.terminalEventSeen {
+		t.Error("terminal event was not completed by the blank line")
+	}
+	if observation.firstTokenMs == nil {
+		t.Error("data payload was not observed for its visible token")
+	}
+}
+
 func TestObservationDiscardsAndRecoversFromAnOversizedEventLine(t *testing.T) {
 	observation := &sseObservation{}
 	measure := func() int32 { return 1 }
 
 	oversized := make([]byte, maxSSEEventBytes+1)
-	for i := range oversized {
+	copy(oversized, "data: ")
+	for i := len("data: "); i < len(oversized); i++ {
 		oversized[i] = 'x'
 	}
 	observation.observeChunk(oversized, measure)
@@ -481,6 +499,45 @@ func TestObservationDiscardsAndRecoversFromAnOversizedEventLine(t *testing.T) {
 	}
 	if !observation.terminalEventSeen {
 		t.Error("the stream did not recover to observe the terminal event")
+	}
+}
+
+// Only data: and event: lines are read, so any other line, a whole JSON body
+// included, passes through without being buffered.
+func TestObservationIgnoresLinesThatCannotMatter(t *testing.T) {
+	measure := func() int32 { return 1 }
+	body := []byte(`{"id":"msg","content":"` + strings.Repeat("x", 1<<20) + `"}`)
+
+	var observation sseObservation
+	for start := 0; start < len(body); start += 32 << 10 {
+		observation.observeChunk(body[start:min(start+32<<10, len(body))], measure)
+		if cap(observation.lineBuf) > 64 {
+			t.Fatalf("buffered %d bytes of a JSON body", cap(observation.lineBuf))
+		}
+	}
+
+	// A data: line split before its colon, or after leading space Unicode
+	// counts, is still read; a comment and an id: line are not.
+	for _, chunks := range [][]string{
+		{"da", "ta: {\"type\":\"message_stop\"}\n\n"},
+		{"\u00a0", "data: {\"type\":\"message_stop\"}\n\n"},
+		{"\xc2", "\xa0data: {\"type\":\"message_stop\"}\n\n"},
+		{"ev", "ent: message_stop\n", "\n"},
+	} {
+		var observation sseObservation
+		for _, chunk := range chunks {
+			observation.observeChunk([]byte(chunk), measure)
+		}
+		if !observation.terminalEventSeen {
+			t.Errorf("%q: the terminal event was not read", chunks)
+		}
+	}
+	for _, line := range []string{": ping", "id: 7", "retry: 100", `{"type":"message_stop"}`} {
+		var observation sseObservation
+		observation.observeChunk([]byte(line+"\n\n"), measure)
+		if observation.terminalEventSeen || len(observation.lineBuf) != 0 {
+			t.Errorf("%q was read", line)
+		}
 	}
 }
 
@@ -724,6 +781,68 @@ func TestPrepareRequestLeavesBothEffortsUnsetWhenTheRequestNamesNone(t *testing.
 	if prepared.ReasoningEffort != nil || prepared.UpstreamReasoningEffort != nil {
 		t.Errorf("efforts = %v / %v, want both unset",
 			prepared.ReasoningEffort, prepared.UpstreamReasoningEffort)
+	}
+}
+
+func TestPrepareRequestSnapshotsKeepDownstreamAndUpstreamHeadersSeparate(t *testing.T) {
+	downstream := http.Header{}
+	downstream.Set("host", "gateway.example.test")
+	downstream.Set("user-agent", "client-agent")
+	downstream.Set("x-request-id", "client-request")
+	downstream.Set("authorization", "Bearer downstream-secret")
+	key := "upstream-secret"
+	upstream := models.UpstreamRow{
+		ID: 1, Name: "channel", BaseURL: "https://api.example.test",
+		APIKey: &key, ExtraHeaders: `{"User-Agent":"channel-agent","X-Request-Id":"channel-request"}`,
+	}
+	requestBody := []byte(`{"model":"m"}`)
+	prepared, err := PrepareRequestWithDownstreamTarget(downstream, &upstream, http.MethodPost,
+		"/v1/responses?upstream=channel&trace=123", "responses", "trace=123", nil,
+		requestBody, 4096)
+	if err != nil {
+		t.Fatalf("prepare: %v", err)
+	}
+
+	var downstreamSnapshot, upstreamSnapshot struct {
+		URL     string            `json:"url"`
+		Headers map[string]string `json:"headers"`
+	}
+	if err := json.Unmarshal(prepared.DownstreamSnapshot.JSON(), &downstreamSnapshot); err != nil {
+		t.Fatalf("decode downstream snapshot: %v", err)
+	}
+	if err := json.Unmarshal(prepared.UpstreamSnapshot.JSON(), &upstreamSnapshot); err != nil {
+		t.Fatalf("decode upstream snapshot: %v", err)
+	}
+
+	if downstreamSnapshot.URL != "/v1/responses?upstream=channel&trace=123" {
+		t.Errorf("downstream URL = %q, want original request target", downstreamSnapshot.URL)
+	}
+	for name, want := range map[string]string{
+		"host":          "gateway.example.test",
+		"user-agent":    "client-agent",
+		"x-request-id":  "client-request",
+		"authorization": "***REDACTED***",
+	} {
+		if got := downstreamSnapshot.Headers[name]; got != want {
+			t.Errorf("downstream %s = %q, want %q", name, got, want)
+		}
+	}
+	if _, present := downstreamSnapshot.Headers["accept-encoding"]; present {
+		t.Error("downstream snapshot contains a gateway-generated header")
+	}
+
+	if upstreamSnapshot.URL != "https://api.example.test/v1/responses?trace=123" {
+		t.Errorf("upstream URL = %q, want forwarded upstream URL", upstreamSnapshot.URL)
+	}
+	for name, want := range map[string]string{
+		"user-agent":      "channel-agent",
+		"x-request-id":    "channel-request",
+		"authorization":   "***REDACTED***",
+		"accept-encoding": "identity",
+	} {
+		if got := upstreamSnapshot.Headers[name]; got != want {
+			t.Errorf("upstream %s = %q, want %q", name, got, want)
+		}
 	}
 }
 

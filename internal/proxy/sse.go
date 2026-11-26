@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"maps"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // maxSSEEventBytes bounds one buffered SSE line, so a malformed stream that
@@ -164,27 +167,6 @@ func HasVisibleToken(chunk []byte) bool {
 		return true
 	})
 	return visible
-}
-
-func sseLineHasVisibleToken(line string) bool {
-	data, ok := sseData(line)
-	if !ok || data == "" || data == "[DONE]" {
-		return false
-	}
-	var payload jsonValue
-	if err := json.Unmarshal([]byte(data), &payload); err != nil {
-		return false
-	}
-	return jsonHasVisibleToken(payload)
-}
-
-// sseData returns the payload of a `data:` line.
-func sseData(line string) (string, bool) {
-	rest, found := strings.CutPrefix(strings.TrimSpace(line), "data:")
-	if !found {
-		return "", false
-	}
-	return strings.TrimLeft(rest, " \t"), true
 }
 
 // usageInt32 reads a numeric usage field, which JSON decoding gives as float64.
@@ -496,13 +478,36 @@ func ExtractUsage(rawBody []byte, contentType string) TokenUsage {
 		return report.usage()
 	}
 
-	var payload jsonValue
-	if err := json.Unmarshal(rawBody, &payload); err == nil {
+	if payload, ok := decodeMembers(rawBody, "usage", "response", "message"); ok {
 		if usage, ok := usageFromValue(payload); ok {
 			return usage
 		}
 	}
 	return TokenUsage{}
+}
+
+// decodeMembers decodes the named members of a JSON object body, keeping the
+// last of each name as json.Unmarshal into a map does, and leaves the rest of
+// the body undecoded: a long completion decoded whole cost several times its
+// size. ok is false wherever that json.Unmarshal would have failed.
+func decodeMembers(body []byte, names ...string) (jsonValue, bool) {
+	members, _, numbersFit, ok := scanObject(body)
+	if !ok || !numbersFit {
+		return nil, false
+	}
+	decoded := jsonValue{}
+	for i := len(members) - 1; i >= 0; i-- {
+		field := members[i]
+		if _, seen := decoded[field.name]; seen || !slices.Contains(names, field.name) {
+			continue
+		}
+		var value any
+		if err := json.Unmarshal(body[field.start:field.end], &value); err != nil {
+			return nil, false
+		}
+		decoded[field.name] = value
+	}
+	return decoded, true
 }
 
 // IsSSEContentType reports whether a content type marks a server-sent stream.
@@ -511,7 +516,16 @@ func IsSSEContentType(contentType string) bool {
 }
 
 func sseBytesLineHasVisibleToken(line []byte) bool {
-	return sseLineHasVisibleToken(string(bytes.TrimSuffix(line, []byte("\r"))))
+	line = bytes.TrimSuffix(line, []byte("\r"))
+	data, ok := sseDataBytes(line)
+	if !ok || len(data) == 0 || bytes.Equal(data, []byte("[DONE]")) {
+		return false
+	}
+	var payload jsonValue
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return false
+	}
+	return jsonHasVisibleToken(payload)
 }
 
 func isTerminalSSEEventType(eventType string) bool {
@@ -524,26 +538,28 @@ func isTerminalSSEEventType(eventType string) bool {
 	}
 }
 
+func isTerminalSSEEventLine(line []byte) bool {
+	name, found := bytes.CutPrefix(bytes.TrimSpace(line), []byte("event:"))
+	return found && isTerminalSSEEventType(strings.TrimSpace(string(name)))
+}
+
 // sseBytesLineIsTerminal reports whether a line ends the stream, either as an
 // `event:` name or as the `type` of a data payload.
 func sseBytesLineIsTerminal(line []byte) bool {
-	text := strings.TrimSpace(string(bytes.TrimSuffix(line, []byte("\r"))))
-
-	if name, found := strings.CutPrefix(text, "event:"); found &&
-		isTerminalSSEEventType(strings.TrimSpace(name)) {
+	line = bytes.TrimSuffix(line, []byte("\r"))
+	if isTerminalSSEEventLine(line) {
 		return true
 	}
-
-	data, ok := sseData(text)
+	data, ok := sseDataBytes(line)
 	if !ok {
 		return false
 	}
-	if data == "[DONE]" {
+	if bytes.Equal(data, []byte("[DONE]")) {
 		return true
 	}
 
 	var payload jsonValue
-	if err := json.Unmarshal([]byte(data), &payload); err != nil {
+	if err := json.Unmarshal(data, &payload); err != nil {
 		return false
 	}
 	eventType, _ := payload["type"].(string)
@@ -554,6 +570,9 @@ func sseBytesLineIsTerminal(line []byte) bool {
 type sseObservation struct {
 	lineBuf      []byte
 	lineOverflow bool
+	// lineKind says whether the line being read can matter. Only data: and
+	// event: lines do; any other, like a whole JSON body, is not buffered.
+	lineKind     sseLineKind
 	firstTokenMs *int32
 	// firstEventSeen marks one complete SSE event: a non-comment line closed by
 	// a blank one. It is what the failover gate waits for, and it is separate
@@ -588,15 +607,8 @@ func (o *sseObservation) tokenUsage() TokenUsage { return o.usage.usage() }
 // observeLine folds one complete line into the observation. elapsedMs reports
 // how long the request has been running, for time-to-first-token.
 func (o *sseObservation) observeLine(line []byte, elapsedMs func() int32) {
-	if o.firstTokenMs == nil && sseBytesLineHasVisibleToken(line) {
-		measured := elapsedMs()
-		o.firstTokenMs = &measured
-	}
-
 	lineWithoutCR := bytes.TrimSuffix(line, []byte("\r"))
 	if len(lineWithoutCR) == 0 {
-		// A blank line closes an event, which is what confirms a pending
-		// terminal event actually arrived in full.
 		if o.terminalEventPending {
 			o.terminalEventSeen = true
 		}
@@ -615,17 +627,33 @@ func (o *sseObservation) observeLine(line []byte, elapsedMs func() int32) {
 		o.eventLines++
 	}
 
-	if !o.terminalEventSeen && sseBytesLineIsTerminal(line) {
+	if !o.terminalEventSeen && isTerminalSSEEventLine(lineWithoutCR) {
 		o.terminalEventPending = true
 	}
 
-	data, ok := sseData(string(lineWithoutCR))
-	if !ok || data == "" || data == "[DONE]" {
+	data, ok := sseDataBytes(lineWithoutCR)
+	if !ok || len(data) == 0 {
 		return
 	}
-	var payload jsonValue
-	if err := json.Unmarshal([]byte(data), &payload); err != nil {
+	if bytes.Equal(data, []byte("[DONE]")) {
+		if !o.terminalEventSeen {
+			o.terminalEventPending = true
+		}
 		return
+	}
+
+	var payload jsonValue
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return
+	}
+	if !o.terminalEventSeen {
+		if eventType, _ := payload["type"].(string); isTerminalSSEEventType(eventType) {
+			o.terminalEventPending = true
+		}
+	}
+	if o.firstTokenMs == nil && jsonHasVisibleToken(payload) {
+		measured := elapsedMs()
+		o.firstTokenMs = &measured
 	}
 	if o.responseID == "" {
 		o.responseID, _ = valueAt(payload, "response", "id").(string)
@@ -665,10 +693,19 @@ func (o *sseObservation) observeChunk(chunk []byte, elapsedMs func() int32) {
 			chunk = nil
 		}
 
+		if o.lineKind == sseLineUndecided && !o.lineOverflow {
+			o.lineKind = classifySSELine(o.lineBuf, segment)
+			if o.lineKind == sseLineIgnored {
+				o.lineBuf = o.lineBuf[:0]
+			}
+		}
+
 		// An oversized line is discarded rather than buffered, and the discard
 		// continues until its terminating newline arrives. Only its tail is
 		// kept, for the usage.
 		switch {
+		case o.lineKind == sseLineIgnored:
+			// Nothing in it is read.
 		case o.lineOverflow:
 			o.keepOverflowTail(segment)
 		case len(o.lineBuf)+len(segment) <= maxSSEEventBytes:
@@ -682,15 +719,51 @@ func (o *sseObservation) observeChunk(chunk []byte, elapsedMs func() int32) {
 		}
 
 		if completeLine {
-			if o.lineOverflow {
+			switch {
+			case o.lineKind == sseLineIgnored:
+			case o.lineOverflow:
+				o.eventLines++
 				o.observeOversizedTail()
-			} else {
+			default:
 				o.observeLine(o.lineBuf, elapsedMs)
 			}
 			o.lineBuf = o.lineBuf[:0]
 			o.lineOverflow = false
+			o.lineKind = sseLineUndecided
 		}
 	}
+}
+
+// sseLineKind sorts a line by the bytes it starts with.
+type sseLineKind uint8
+
+const (
+	sseLineUndecided sseLineKind = iota
+	sseLineRead
+	sseLineIgnored
+)
+
+// classifySSELine looks at how a line starts, the bytes buffered so far and
+// then those arriving. Leading space is skipped the way sseDataBytes skips it,
+// so a line is ignored only when observeLine would find nothing in it.
+func classifySSELine(buffered, arriving []byte) sseLineKind {
+	var head [64]byte
+	n := copy(head[:], buffered)
+	n += copy(head[n:], arriving)
+	rest := bytes.TrimLeftFunc(head[:n], unicode.IsSpace)
+	if len(rest) == 0 || (rest[0] >= utf8.RuneSelf && !utf8.FullRune(rest)) {
+		// Only space so far, or a character cut off: wait for more.
+		return sseLineUndecided
+	}
+	for _, field := range [...]string{"data:", "event:"} {
+		if bytes.HasPrefix(rest, []byte(field)) {
+			return sseLineRead
+		}
+		if len(rest) < len(field) && string(rest) == field[:len(rest)] {
+			return sseLineUndecided
+		}
+	}
+	return sseLineIgnored
 }
 
 // overflowTailBytes is how much of an oversized line's end is kept.
@@ -727,13 +800,16 @@ func (o *sseObservation) observeOversizedTail() {
 
 // finish observes a trailing partial line and settles a pending terminal event.
 func (o *sseObservation) finish(elapsedMs func() int32) {
-	if o.lineOverflow {
+	switch {
+	case o.lineKind == sseLineIgnored:
+	case o.lineOverflow:
 		o.observeOversizedTail()
-	} else if len(o.lineBuf) > 0 {
+	case len(o.lineBuf) > 0:
 		o.observeLine(o.lineBuf, elapsedMs)
 	}
 	o.lineBuf = o.lineBuf[:0]
 	o.lineOverflow = false
+	o.lineKind = sseLineUndecided
 
 	if o.terminalEventPending {
 		o.terminalEventSeen = true
@@ -771,8 +847,8 @@ func ExtractResponseReasoningEffort(rawBody []byte, contentType string) *string 
 		return reported
 	}
 
-	var payload jsonValue
-	if err := json.Unmarshal(rawBody, &payload); err != nil {
+	payload, ok := decodeMembers(rawBody, "response", "reasoning")
+	if !ok {
 		return nil
 	}
 	if effort, ok := responseReasoningEffortFromValue(payload); ok {
