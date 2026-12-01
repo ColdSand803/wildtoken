@@ -129,7 +129,7 @@ func ExtractReasoningEffort(body []byte) *string {
 }
 
 func mappedReasoningEffort(requestEffort *string, mappings map[string]string,
-	preparedBody []byte) *string {
+	preparedBody replayBody) *string {
 	if requestEffort == nil {
 		return nil
 	}
@@ -139,7 +139,7 @@ func mappedReasoningEffort(requestEffort *string, mappings map[string]string,
 	}
 	mapped = strings.TrimSpace(mapped)
 	if mapped == "" {
-		return ExtractReasoningEffort(preparedBody)
+		return ExtractReasoningEffort(preparedBody.bytes())
 	}
 	return &mapped
 }
@@ -308,11 +308,11 @@ func PrepareUpstreamBody(body []byte, forwardModel *string, path string,
 	if !ok {
 		return body
 	}
-	return prepareJSONUpstreamBody(body, members, closing, forwardModel, path, effortMappings)
+	return applyEdits(body, requestEdits(body, members, closing, forwardModel, path, effortMappings))
 }
 
-func prepareJSONUpstreamBody(body []byte, members []member, closing int,
-	forwardModel *string, path string, effortMappings map[string]string) []byte {
+func requestEdits(body []byte, members []member, closing int,
+	forwardModel *string, path string, effortMappings map[string]string) []jsonEdit {
 	edits := effortEdits(body, members, effortMappings)
 	if forwardModel != nil {
 		edits = append(edits, modelEdits(body, members, *forwardModel)...)
@@ -320,7 +320,7 @@ func prepareJSONUpstreamBody(body []byte, members []member, closing int,
 	if strings.Trim(path, "/") == "chat/completions" && requestsStreaming(body, members) {
 		edits = append(edits, usageEdits(body, members, closing)...)
 	}
-	return applyEdits(body, edits)
+	return edits
 }
 
 // requestsStreaming reads "stream" as json.Unmarshal would: the last one wins.
@@ -344,7 +344,7 @@ type PreparedRequest struct {
 	Path           string
 	URL            string
 	ForwardHeaders map[string]string
-	UpstreamBody   []byte
+	upstreamBody   replayBody
 	// ReasoningEffort is what the caller asked for; UpstreamReasoningEffort is
 	// what the upstream was actually sent, which differ once the channel's
 	// effort mapping has rewritten one into the other.
@@ -393,25 +393,24 @@ func PrepareRequestWithParsedBody(downstreamHeaders http.Header, upstream *model
 	}
 
 	effortMappings := EffortMappingsFromRow(upstream.EffortMappings)
-	upstreamBody, err := body.Prepare(forwardModel, path, effortMappings)
+	upstreamBody, err := body.prepare(forwardModel, path, effortMappings)
 	if err != nil {
 		return nil, err
 	}
 
 	requestEffort := body.ReasoningEffort()
 	upstreamEffort := mappedReasoningEffort(requestEffort, effortMappings, upstreamBody)
+	requestCapture, forwardedCapture := upstreamBody.capturePair(body.raw, logBodyMaxBytes)
 
 	return &PreparedRequest{
 		Path:                    path,
 		URL:                     url,
 		ForwardHeaders:          forwardHeaders,
-		UpstreamBody:            upstreamBody,
+		upstreamBody:            upstreamBody,
 		ReasoningEffort:         requestEffort,
 		UpstreamReasoningEffort: upstreamEffort,
-		DownstreamSnapshot: SnapshotRequest(method, downstreamTarget, flattenHeaders(downstreamHeaders), body.raw,
-			logBodyMaxBytes),
-		UpstreamSnapshot: SnapshotRequest(method, url, forwardHeaders, upstreamBody,
-			logBodyMaxBytes),
+		DownstreamSnapshot:      requestSnapshot(method, downstreamTarget, flattenHeaders(downstreamHeaders), requestCapture),
+		UpstreamSnapshot:        requestSnapshot(method, url, forwardHeaders, forwardedCapture),
 	}, nil
 }
 
@@ -523,7 +522,7 @@ func ProxyRequest(ctx context.Context, deps Deps, policy AutoWeightPolicy,
 	}
 	attemptCtx, attempt := newAttemptTimeout(ctx, timeout)
 
-	request, err := buildUpstreamRequest(attemptCtx, requestCtx.Method, prepared)
+	request, replay, err := buildUpstreamRequest(attemptCtx, requestCtx.Method, prepared)
 	if err != nil {
 		attempt.stop()
 
@@ -548,6 +547,9 @@ func ProxyRequest(ctx context.Context, deps Deps, policy AutoWeightPolicy,
 	}
 
 	response, err := deps.HTTPClient.Do(request)
+	if replay != nil {
+		replay.body.Store(nil)
+	}
 	if err != nil {
 		attempt.stop()
 
@@ -580,9 +582,10 @@ func ProxyRequest(ctx context.Context, deps Deps, policy AutoWeightPolicy,
 
 	responseHeaders := flattenHeaders(response.Header)
 	contentType := responseHeaders["content-type"]
+	declaredStream := IsSSEContentType(contentType)
 	status := response.StatusCode
 
-	if status >= 200 && status < 300 && IsSSEContentType(contentType) {
+	if status >= 200 && status < 300 && declaredStream {
 		entry := baseLogEntry(requestCtx, upstream, prepared)
 		entry.Stream = true
 		statusCode := int32(status)
@@ -596,14 +599,14 @@ func ProxyRequest(ctx context.Context, deps Deps, policy AutoWeightPolicy,
 		}
 		stream := newSSEStream(ctx, response.Body, attempt, start, status, responseHeaders,
 			requestCtx.LogBodyMaxBytes, captureBytes, entry, deps, policy, autoWeightEnabled, upstream.ID,
-			prepared.UpstreamBody)
+			prepared.upstreamBody)
 		stream.rememberResponse = requestCtx.RememberResponse
 		attempt.streaming.Store(true)
 		return &Response{Status: status, Headers: responseHeaders, Body: stream}, nil
 	}
 
 	bodyBytes, observation, err := readResponseBody(response.Body, response.ContentLength,
-		start, attempt.extend)
+		start, attempt.extend, declaredStream)
 	response.Body.Close()
 	attempt.stop()
 	if err != nil {
@@ -648,15 +651,20 @@ func ProxyRequest(ctx context.Context, deps Deps, policy AutoWeightPolicy,
 
 	responseSnapshot := SnapshotResponse(status, responseHeaders, deps.Images.Rewrite(bodyBytes),
 		requestCtx.LogBodyMaxBytes)
-	isStream := bytes.HasPrefix(bodyBytes, []byte("data:")) ||
-		strings.Contains(contentType, "event-stream")
+	isStream := declaredStream || bytes.HasPrefix(bodyBytes, []byte("data:"))
 	// A stream sent as text/plain is read as one too; parsed as JSON, its
 	// usage came back empty and the request went unbilled.
-	usageContentType := contentType
+	var usage TokenUsage
+	var effort *string
 	if isStream {
-		usageContentType = "text/event-stream"
+		usage = ExtractUsage(bodyBytes, "text/event-stream")
+		effort = ExtractResponseReasoningEffort(bodyBytes, "text/event-stream")
+	} else {
+		usage, effort = summarizeJSONResponse(bodyBytes)
+		if strings.Contains(strings.ToLower(contentType), "sse") {
+			usage = ExtractUsage(bodyBytes, contentType)
+		}
 	}
-	usage := ExtractUsage(bodyBytes, usageContentType)
 
 	// A true streamed time-to-first-token is preferred; buffered detection is
 	// only a fallback, and only for stream bodies.
@@ -677,7 +685,7 @@ func ProxyRequest(ctx context.Context, deps Deps, policy AutoWeightPolicy,
 		entry.Error = streamError
 	}
 	entry.Stream = isStream
-	entry.ResponseReasoningEffort = ExtractResponseReasoningEffort(bodyBytes, contentType)
+	entry.ResponseReasoningEffort = effort
 	entry.PromptTokens = usage.PromptTokens
 	entry.CompletionTokens = usage.CompletionTokens
 	entry.TotalTokens = usage.TotalTokens
@@ -726,15 +734,29 @@ func attemptFailure(statusCode int32) error {
 	return apperr.Upstream("the upstream request failed")
 }
 
-func buildUpstreamRequest(ctx context.Context, method string, prepared *PreparedRequest) (*http.Request, error) {
+func buildUpstreamRequest(ctx context.Context, method string, prepared *PreparedRequest) (*http.Request, *uploadReplay, error) {
 	var body io.Reader
-	if len(prepared.UpstreamBody) > 0 {
-		body = bytes.NewReader(prepared.UpstreamBody)
+	var replay *uploadReplay
+	sent := prepared.upstreamBody
+	size := len(sent.data)
+	if sent.parts != nil {
+		size = sent.size
+	}
+	if sent.parts != nil || size >= segmentedBodyMinBytes {
+		replay = &uploadReplay{}
+		replay.body.Store(&sent)
+		body, _ = replay.open()
+	} else if len(sent.data) > 0 {
+		body = bytes.NewReader(sent.data)
 	}
 
 	request, err := http.NewRequestWithContext(ctx, method, prepared.URL, body)
 	if err != nil {
-		return nil, apperr.Upstream(err.Error())
+		return nil, nil, apperr.Upstream(err.Error())
+	}
+	if replay != nil {
+		request.ContentLength = int64(size)
+		request.GetBody = replay.open
 	}
 	for name, value := range prepared.ForwardHeaders {
 		if containsFold(HopByHopHeaders, name) {
@@ -742,7 +764,7 @@ func buildUpstreamRequest(ctx context.Context, method string, prepared *Prepared
 		}
 		request.Header.Set(name, value)
 	}
-	return markRelayRequest(request, prepared.Path), nil
+	return markRelayRequest(request, prepared.Path), replay, nil
 }
 
 // baseLogEntry fills the fields every attempt reports, regardless of outcome.
@@ -815,15 +837,15 @@ const MaxUpstreamResponseBytes = 128 << 20
 // ErrUpstreamResponseTooLarge reports a buffered response that ran past the cap.
 var ErrUpstreamResponseTooLarge = errors.New("upstream response exceeded the maximum buffered size")
 
-// readResponseBody reads a full upstream body while observing it as an SSE
-// stream, for the true time-to-first-token and any error event it carries.
+// readResponseBody reads a full upstream body, observing possible SSE for
+// time-to-first-token and errors. Plain JSON need not be scanned for lines.
 // size is the declared length, or -1: a declared body is read into one buffer
 // of that size, and one declared over the cap is refused unread.
 //
 // progress is called for each chunk, so the attempt's clock measures silence
 // from the upstream rather than the total time a long body takes to arrive.
 func readResponseBody(body io.Reader, size int64, start time.Time,
-	progress func()) ([]byte, *sseObservation, error) {
+	progress func(), declaredStream bool) ([]byte, *sseObservation, error) {
 	if size > MaxUpstreamResponseBytes {
 		return nil, nil, ErrUpstreamResponseTooLarge
 	}
@@ -833,6 +855,7 @@ func readResponseBody(body io.Reader, size int64, start time.Time,
 	}
 	observation := &sseObservation{}
 	measure := func() int32 { return int32(time.Since(start).Milliseconds()) }
+	probing, plainJSON := !declaredStream, false
 
 	buffer := make([]byte, 32*1024)
 	for {
@@ -844,7 +867,16 @@ func readResponseBody(body io.Reader, size int64, start time.Time,
 			progress()
 			chunk := buffer[:read]
 			collected.Write(chunk)
-			observation.observeChunk(chunk, measure)
+			if probing {
+				if first := bytes.TrimLeft(chunk, " \t\r\n"); len(first) > 0 {
+					probing = false
+					plainJSON = first[0] == '{' || first[0] == '['
+					chunk = collected.Bytes()
+				}
+			}
+			if !probing && !plainJSON {
+				observation.observeChunk(chunk, measure)
+			}
 		}
 		if err == io.EOF {
 			break

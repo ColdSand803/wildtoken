@@ -46,7 +46,7 @@ type sseStream struct {
 
 	// requestBody is what was sent upstream, for estimating the prompt of a
 	// stream abandoned before its usage arrived.
-	requestBody []byte
+	requestBody replayBody
 
 	// held is what prime read ahead, handed to the caller before anything
 	// else; heldErr is how that read ended, returned once held is drained.
@@ -64,7 +64,7 @@ func newSSEStream(requestCtx context.Context, upstream io.ReadCloser, attempt *a
 	start time.Time, status int,
 	responseHeaders map[string]string, logBodyMaxBytes, captureBytes int, entry LogEntry,
 	deps Deps, policy AutoWeightPolicy, autoWeightEnabled bool, upstreamID int64,
-	requestBody []byte) *sseStream {
+	requestBody replayBody) *sseStream {
 	deps.Metrics.StartSSEStream()
 	return &sseStream{
 		upstream:          upstream,
@@ -109,9 +109,7 @@ func (s *sseStream) Read(buffer []byte) (int, error) {
 	read, err := s.upstream.Read(buffer)
 	s.attempt.pause()
 	if read > 0 {
-		chunk := buffer[:read]
-		s.capture.push(chunk)
-		s.observation.observeChunk(chunk, s.measure)
+		s.observeChunk(buffer[:read])
 	}
 	if err == io.EOF {
 		s.observation.finish(s.measure)
@@ -152,8 +150,7 @@ func (s *sseStream) prime(onHold func()) bool {
 		s.attempt.pause()
 		if read > 0 {
 			chunk := buffer[:read]
-			s.capture.push(chunk)
-			s.observation.observeChunk(chunk, s.measure)
+			s.observeChunk(chunk)
 			s.held = append(s.held, chunk...)
 		}
 		if err != nil {
@@ -269,9 +266,7 @@ func (s *sseStream) drain() {
 		read, err := s.upstream.Read(buffer)
 		s.attempt.pause()
 		if read > 0 {
-			chunk := buffer[:read]
-			s.capture.push(chunk)
-			s.observation.observeChunk(chunk, s.measure)
+			s.observeChunk(buffer[:read])
 		}
 		if err != nil {
 			return
@@ -281,6 +276,14 @@ func (s *sseStream) drain() {
 
 func (s *sseStream) measure() int32 {
 	return int32(time.Since(s.start).Milliseconds())
+}
+
+func (s *sseStream) observeChunk(chunk []byte) {
+	s.capture.push(chunk)
+	s.observation.observeChunk(chunk, s.measure)
+	if s.observation.finalUsageSeen {
+		s.requestBody = replayBody{}
+	}
 }
 
 // recordResponseHealth credits a stream that ran to its end.
@@ -396,6 +399,7 @@ func (s *sseStream) finishLog(statusCode int32, streamError *string) bool {
 		}
 		streamError = &message
 	}
+	s.requestBody = replayBody{}
 	responseSnapshot := s.snapshotResponse()
 
 	entry.StatusCode = &statusCode
@@ -425,7 +429,7 @@ func ptrTo[T any](value T) *T { return &value }
 func (s *sseStream) estimateUsage(reported TokenUsage) TokenUsage {
 	prompt := reported.PromptTokens
 	if prompt == nil {
-		prompt = ptrTo(clampTokens(estimateRequestTokens(s.requestBody)))
+		prompt = ptrTo(clampTokens(estimateRequestTokens(s.requestBody.bytes())))
 	}
 	completion := ptrTo(clampTokens(s.observation.outputEstimate))
 	if reported.CompletionTokens != nil && *reported.CompletionTokens > *completion {

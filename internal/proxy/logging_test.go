@@ -92,7 +92,7 @@ func textSnapshot(meta string, body string) *logbody.Snapshot {
 // transaction, stored inside it.
 func insertLogs(ctx context.Context, database *sql.DB, entries []LogEntry,
 	carried map[int64]int64) ([]persistedLogRecord, error) {
-	return insertLogBatch(ctx, database, entries, prepareLogBatch(ctx, database, entries), carried)
+	return insertLogBatch(ctx, database, entries, prepareLogBatch(ctx, database, entries), logQuotaTotals(entries, carried))
 }
 
 func countRows(t *testing.T, database *sql.DB, query string) int64 {

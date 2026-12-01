@@ -2,6 +2,7 @@ package logbody
 
 import (
 	"bytes"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -36,6 +37,41 @@ type Body struct {
 	// Length is the length of the whole body, captured or not.
 	Length    int64
 	Truncated bool
+	parts     [][]byte
+	captured  int
+}
+
+// TextBodyFromParts takes a bounded UTF-8 capture. Its parts must be immutable
+// and must not retain the uncaptured upload.
+func TextBodyFromParts(parts [][]byte, originalLength int) *Body {
+	if len(parts) == 1 {
+		return &Body{Kind: KindText, Data: parts[0], Length: int64(originalLength), Truncated: len(parts[0]) < originalLength}
+	}
+	captured := 0
+	for _, part := range parts {
+		captured += len(part)
+	}
+	return &Body{Kind: KindText, parts: parts, captured: captured,
+		Length: int64(originalLength), Truncated: captured < originalLength}
+}
+
+func (b *Body) capturedBytes() int {
+	if b.parts != nil {
+		return b.captured
+	}
+	return len(b.Data)
+}
+
+func (b *Body) text() string {
+	if b.parts == nil {
+		return string(b.Data)
+	}
+	var text strings.Builder
+	text.Grow(b.captured)
+	for _, part := range b.parts {
+		text.Write(part)
+	}
+	return text.String()
 }
 
 // CaptureBody keeps up to budget bytes of a body whose full length is

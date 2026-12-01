@@ -25,7 +25,7 @@ func (s *Snapshot) BodyBytes() int {
 	if s == nil || s.Body == nil {
 		return 0
 	}
-	return len(s.Body.Data)
+	return s.Body.capturedBytes()
 }
 
 // WithoutBody returns a copy whose body keeps only its length, as a capture
@@ -82,7 +82,7 @@ func renderBody(body *Body) []byte {
 	fields := map[string]any{"byte_length": body.Length}
 	switch body.Kind {
 	case KindText:
-		fields["text"] = string(body.Data)
+		fields["text"] = body.text()
 	case KindBinary:
 		fields["base64"] = base64.StdEncoding.EncodeToString(body.Data)
 		fields["encoding"] = "base64"

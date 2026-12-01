@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"math"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -100,17 +101,22 @@ func (e *LogEntry) snapshots() [logbody.SlotCount]*logbody.Snapshot {
 // buffer two snapshots share — a request nothing rewrote — counts once.
 func (e *LogEntry) bodyBytes() int {
 	total := 0
-	var seen [logbody.SlotCount]*byte
-	for i, snapshot := range e.snapshots() {
+	snapshots := e.snapshots()
+	for i, snapshot := range snapshots {
 		if snapshot.BodyBytes() == 0 {
 			continue
 		}
-		first := &snapshot.Body.Data[0]
 		shared := false
-		for _, other := range seen[:i] {
-			shared = shared || other == first
+		for _, other := range snapshots[:i] {
+			if other == nil || other.Body == nil {
+				continue
+			}
+			a, b := snapshot.Body.Data, other.Body.Data
+			if snapshot.Body == other.Body || (len(a) > 0 && len(a) == len(b) && &a[0] == &b[0]) {
+				shared = true
+				break
+			}
 		}
-		seen[i] = first
 		if !shared {
 			total += snapshot.BodyBytes()
 		}
@@ -165,7 +171,8 @@ type LogMetricsRecorder interface {
 }
 
 type persistedLogRecord struct {
-	event LogStreamEvent
+	event  LogStreamEvent
+	second int64
 }
 
 // LogWriter batches request logs onto a single background writer, so proxy
@@ -188,6 +195,7 @@ type LogWriter struct {
 	// queuedBodyBytes counts the captured body bytes entries in the queue hold,
 	// against logQueueBodyBudget.
 	queuedBodyBytes atomic.Int64
+	liveRate        logRateWindow
 
 	// carried is usage whose row was dropped or failed to commit, per token.
 	// It is still owed to the stored total, so a later batch applies it on its
@@ -283,7 +291,24 @@ func (w *LogWriter) carry(tokenID, used int64) {
 	if w.carried == nil {
 		w.carried = map[int64]int64{}
 	}
-	w.carried[tokenID] += used
+	w.carried[tokenID] = addLogUsage(w.carried[tokenID], used)
+}
+
+func addLogUsage(previous, used int64) int64 {
+	return min(previous, math.MaxInt64-used) + used
+}
+
+func logQuotaTotals(entries []LogEntry, carried map[int64]int64) map[int64]int64 {
+	totals := make(map[int64]int64, len(carried))
+	for id, used := range carried {
+		totals[id] = used
+	}
+	for _, entry := range entries {
+		if id, used, ok := quotaUsage(entry); ok {
+			totals[id] = addLogUsage(totals[id], used)
+		}
+	}
+	return totals
 }
 
 // takeCarried hands everything owed to one batch.
@@ -424,29 +449,20 @@ func (w *LogWriter) flush(ctx context.Context, database *sql.DB, entries []LogEn
 
 	startedAt := time.Now()
 	prepared := prepareLogBatch(writeCtx, database, entries)
-	records, err := insertLogBatchWithRetry(writeCtx, database, entries, prepared, carried)
+	totals := logQuotaTotals(entries, carried)
+	records, err := insertLogBatchWithRetry(writeCtx, database, entries, prepared, totals)
 	if err != nil {
 		w.metrics.RecordLogWriteFailureCount(entryCount)
 		slog.Error("failed to persist request logs", "error", err, "entry_count", entryCount)
 
 		// The rows are lost; the usage they carry is not. It stays held and
 		// goes to a later batch, which applies it without them.
-		for _, entry := range entries {
-			if tokenID, used, ok := quotaUsage(entry); ok {
-				w.carry(tokenID, used)
-			}
-		}
-		for tokenID, used := range carried {
+		for tokenID, used := range totals {
 			w.carry(tokenID, used)
 		}
 	} else {
 		// Committed, so the stored total carries it and the hold can go.
-		for _, entry := range entries {
-			if tokenID, used, ok := quotaUsage(entry); ok {
-				w.quotas.Settle(tokenID, used)
-			}
-		}
-		for tokenID, used := range carried {
+		for tokenID, used := range totals {
 			w.quotas.Settle(tokenID, used)
 		}
 		w.metrics.RecordLogWritten(entryCount)
@@ -466,9 +482,13 @@ func (w *LogWriter) publish(ctx context.Context, database *sql.DB, records []per
 	if len(records) == 0 {
 		return
 	}
+	if !w.events.hasSubscribers() {
+		w.liveRate = logRateWindow{}
+		return
+	}
 
 	var recentRate *db.RecentLogRate
-	if rate, err := db.RecentOneMinuteLogRate(ctx, database); err == nil {
+	if rate, err := w.liveRate.advance(ctx, database, time.Now().Unix(), records); err == nil {
 		recentRate = &rate
 	} else {
 		slog.Warn("failed to calculate recent log rate for live log event", "error", err)
@@ -504,13 +524,13 @@ func prepareLogBatch(ctx context.Context, database *sql.DB, entries []LogEntry) 
 }
 
 func insertLogBatchWithRetry(ctx context.Context, database *sql.DB, entries []LogEntry,
-	prepared []*logbody.Prepared, carried map[int64]int64) ([]persistedLogRecord, error) {
-	if len(entries) == 0 && len(carried) == 0 {
+	prepared []*logbody.Prepared, totals map[int64]int64) ([]persistedLogRecord, error) {
+	if len(entries) == 0 && len(totals) == 0 {
 		return nil, nil
 	}
 
 	for attempt := 0; ; attempt++ {
-		records, err := insertLogBatch(ctx, database, entries, prepared, carried)
+		records, err := insertLogBatch(ctx, database, entries, prepared, totals)
 		if err == nil {
 			return records, nil
 		}
@@ -543,7 +563,7 @@ func isDatabaseLocked(err error) bool {
 // they carry in one transaction. prepared holds each entry's snapshots, cut by
 // prepareLogBatch.
 func insertLogBatch(ctx context.Context, database *sql.DB, entries []LogEntry,
-	prepared []*logbody.Prepared, carried map[int64]int64) ([]persistedLogRecord, error) {
+	prepared []*logbody.Prepared, totals map[int64]int64) ([]persistedLogRecord, error) {
 	tx, err := database.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, apperr.Database(err)
@@ -551,15 +571,6 @@ func insertLogBatch(ctx context.Context, database *sql.DB, entries []LogEntry,
 	defer tx.Rollback()
 	payloads := db.NewPayloadStore(tx)
 	defer payloads.Close()
-
-	// Usage owed by rows that were dropped or failed earlier.
-	for tokenID, used := range carried {
-		if _, err := tx.ExecContext(ctx,
-			"UPDATE api_tokens SET used_tokens = used_tokens + ? WHERE id = ?",
-			used, tokenID); err != nil {
-			return nil, apperr.Database(err)
-		}
-	}
 
 	records := make([]persistedLogRecord, 0, len(entries))
 	usage := db.UsageTally{}
@@ -618,28 +629,13 @@ func insertLogBatch(ctx context.Context, database *sql.DB, entries []LogEntry,
 		}
 		lastID = logID
 
-		if err := payloads.Store(ctx, logID, prepared[i], false); err != nil {
+		if err := payloads.Stage(ctx, logID, prepared[i], false); err != nil {
 			return nil, err
 		}
 		usage.Add(now, entry.StatusCode, entry.TotalTokens, entry.Retried)
 
-		// The quota counter advances with the log row, so a committed request is
-		// always accounted for exactly once. A request that carried no usage, or
-		// came from a deleted token, contributes nothing.
-		//
-		// Through quotaUsage, so the increment applied here and the hold taken
-		// at enqueue cannot drift apart. They were two copies of one condition,
-		// which is only correct for as long as nobody edits one of them.
-		if tokenID, used, ok := quotaUsage(entry); ok {
-			_, err := tx.ExecContext(ctx,
-				"UPDATE api_tokens SET used_tokens = used_tokens + ? WHERE id = ?",
-				used, tokenID)
-			if err != nil {
-				return nil, apperr.Database(err)
-			}
-		}
-
 		records = append(records, persistedLogRecord{
+			second: now.Unix(),
 			event: LogStreamEvent{
 				Log: models.RequestLogOut{
 					ID:                        logID,
@@ -674,6 +670,13 @@ func insertLogBatch(ctx context.Context, database *sql.DB, entries []LogEntry,
 				},
 			},
 		})
+	}
+
+	if err := payloads.Flush(ctx); err != nil {
+		return nil, err
+	}
+	if err := db.AddLogTokenUsage(ctx, tx, totals); err != nil {
+		return nil, err
 	}
 
 	// The calendar's and the dashboard's hourly totals commit with the rows
@@ -726,6 +729,12 @@ type LogSubscription struct {
 
 func newEventBroker() *eventBroker {
 	return &eventBroker{subscribers: map[int64]*LogSubscription{}}
+}
+
+func (b *eventBroker) hasSubscribers() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return len(b.subscribers) != 0
 }
 
 func (b *eventBroker) subscribe() *LogSubscription {
@@ -781,15 +790,15 @@ func (b *eventBroker) publish(event LogStreamEvent) {
 // metadata, and up to bodyMaxBytes of its body.
 func SnapshotRequest(method, url string, headers map[string]string, body []byte,
 	bodyMaxBytes int) *logbody.Snapshot {
-	snapshot := &logbody.Snapshot{Meta: mustMarshalSnapshot(map[string]any{
+	return requestSnapshot(method, url, headers, captureRequestBody(body, bodyMaxBytes))
+}
+
+func requestSnapshot(method, url string, headers map[string]string, body *logbody.Body) *logbody.Snapshot {
+	return &logbody.Snapshot{Body: body, Meta: mustMarshalSnapshot(map[string]any{
 		"method":  method,
 		"url":     url,
 		"headers": redactHeaders(headers),
 	})}
-	if body != nil {
-		snapshot.Body = logbody.CaptureBody(body, bodyMaxBytes, len(body))
-	}
-	return snapshot
 }
 
 // SnapshotResponse captures a response: its status and redacted headers as

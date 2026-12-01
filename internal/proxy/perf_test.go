@@ -7,7 +7,7 @@ import (
 )
 
 var (
-	requestBodyBenchmarkSink    []byte
+	requestBodyBenchmarkSink    replayBody
 	requestModelBenchmarkSink   *string
 	requestEffortBenchmarkSink  *string
 	sseObservationBenchmarkSink sseObservation
@@ -27,7 +27,7 @@ func BenchmarkRequestBodyPipeline(b *testing.B) {
 		if err != nil {
 			b.Fatal(err)
 		}
-		prepared, err := parsed.Prepare(parsed.Model(), "chat/completions", mappings)
+		prepared, err := parsed.prepare(parsed.Model(), "chat/completions", mappings)
 		if err != nil {
 			b.Fatal(err)
 		}

@@ -38,13 +38,7 @@ func applyEdits(body []byte, edits []jsonEdit) []byte {
 	if len(edits) == 0 {
 		return body
 	}
-	sort.SliceStable(edits, func(i, j int) bool { return edits[i].start < edits[j].start })
-
-	size := len(body)
-	for _, edit := range edits {
-		size += len(edit.text) - (edit.end - edit.start)
-	}
-	out := make([]byte, 0, size)
+	out := make([]byte, 0, sortEdits(body, edits))
 	last := 0
 	for _, edit := range edits {
 		out = append(out, body[last:edit.start]...)
@@ -52,4 +46,13 @@ func applyEdits(body []byte, edits []jsonEdit) []byte {
 		last = edit.end
 	}
 	return append(out, body[last:]...)
+}
+
+func sortEdits(body []byte, edits []jsonEdit) int {
+	sort.SliceStable(edits, func(i, j int) bool { return edits[i].start < edits[j].start })
+	size := len(body)
+	for _, edit := range edits {
+		size += len(edit.text) - (edit.end - edit.start)
+	}
+	return size
 }
