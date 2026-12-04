@@ -78,7 +78,7 @@ func TestParsedResponseMetadataPreservesStructDecodeSemantics(t *testing.T) {
 
 func TestMappedReasoningEffortFallsBackAfterEmptyRewrite(t *testing.T) {
 	prepared := []byte(`{"reasoning_effort":" ","output_config":{"effort":"xhigh"}}`)
-	got := mappedReasoningEffort(ptrTo("max"), map[string]string{"max": " "}, prepared)
+	got := mappedReasoningEffort(ptrTo("max"), map[string]string{"max": " "}, replayBody{data: prepared})
 	if got == nil || *got != "xhigh" {
 		t.Fatalf("upstream effort = %v, want xhigh", got)
 	}

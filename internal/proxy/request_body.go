@@ -70,16 +70,23 @@ func (b *RequestBody) StoreDisabled() bool { return b.storeDisabled }
 // Prepare rewrites the body for the selected upstream.
 func (b *RequestBody) Prepare(forwardModel *string, path string,
 	mappings map[string]string) ([]byte, error) {
+	sent, err := b.prepare(forwardModel, path, mappings)
+	return sent.bytes(), err
+}
+
+func (b *RequestBody) prepare(forwardModel *string, path string,
+	mappings map[string]string) (replayBody, error) {
 	if b == nil {
-		return nil, fmt.Errorf("request body is nil")
+		return replayBody{}, fmt.Errorf("request body is nil")
 	}
 	if b.multipart {
-		return rewriteMultipartRequestBody(b.boundary, b.raw, forwardModel)
+		data, err := rewriteMultipartRequestBody(b.boundary, b.raw, forwardModel)
+		return replayBody{data: data, edited: forwardModel != nil}, err
 	}
 	if !b.jsonObject {
-		return b.raw, nil
+		return replayBody{data: b.raw}, nil
 	}
-	return prepareJSONUpstreamBody(b.raw, b.members, b.closing, forwardModel, path, mappings), nil
+	return makeReplayBody(b.raw, requestEdits(b.raw, b.members, b.closing, forwardModel, path, mappings)), nil
 }
 
 func requestModel(body []byte, members []member) *string {

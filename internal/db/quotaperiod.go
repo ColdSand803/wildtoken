@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"math"
 
 	"github.com/liguangsheng/wildtoken/internal/models"
 )
@@ -39,10 +40,10 @@ import (
 const applyUsageInPeriod = `
 UPDATE api_tokens SET
     used_tokens = CASE
-        WHEN COALESCE(quota_period_key, '') = :stamp THEN COALESCE(used_tokens, 0) + :used
+        WHEN COALESCE(quota_period_key, '') = :stamp THEN MIN(COALESCE(used_tokens, 0), :cap) + :used
         WHEN substr(COALESCE(quota_period_key, ''), 1,
                     instr(COALESCE(quota_period_key, ''), ':'))
-             <> substr(:stamp, 1, instr(:stamp, ':'))  THEN COALESCE(used_tokens, 0) + :used
+             <> substr(:stamp, 1, instr(:stamp, ':'))  THEN MIN(COALESCE(used_tokens, 0), :cap) + :used
         WHEN COALESCE(quota_period_key, '') < :stamp   THEN :used
         ELSE COALESCE(used_tokens, 0)
     END,
@@ -68,8 +69,13 @@ WHERE id = :id`
 func ApplyTokenUsage(ctx context.Context, tx interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 }, tokenID int64, used int64, periodStamp string) error {
+	capValue := int64(math.MaxInt64)
+	if used > 0 {
+		capValue -= used
+	}
 	_, err := tx.ExecContext(ctx, applyUsageInPeriod,
 		sql.Named("stamp", periodStamp),
+		sql.Named("cap", capValue),
 		sql.Named("used", used),
 		sql.Named("id", tokenID))
 	return err

@@ -78,11 +78,15 @@ func (b *Batch) Prepare(snapshots [SlotCount]*Snapshot) *Prepared {
 		if !hasBytes(s.Body) {
 			continue
 		}
-		if previous != nil && hasBytes(previous.Body) && sameBytes(previous.Body.Data, s.Body.Data) {
+		if previous != nil && hasBytes(previous.Body) && sameBodyBytes(previous.Body, s.Body) {
 			slot.Chunks = p[i-1].Chunks
 			continue
 		}
-		for _, piece := range Split(s.Body.Data) {
+		pieces := Split(s.Body.Data)
+		if s.Body.parts != nil {
+			pieces = splitParts(s.Body.parts)
+		}
+		for _, piece := range pieces {
 			h := Sum(piece)
 			c := b.chunks[h]
 			if c == nil {
@@ -110,7 +114,7 @@ func (p *Prepared) Record(idOf func(*Chunk) int64) Record {
 			continue
 		}
 		slot.Truncated = body.Truncated
-		slot.Captured = int64(len(body.Data))
+		slot.Captured = int64(body.capturedBytes())
 		slot.Chunks = make([]int64, len(p[i].Chunks))
 		for j, c := range p[i].Chunks {
 			slot.Chunks[j] = idOf(c)
@@ -121,7 +125,11 @@ func (p *Prepared) Record(idOf func(*Chunk) int64) Record {
 
 // hasBytes reports a body with captured bytes to store.
 func hasBytes(body *Body) bool {
-	return body != nil && (body.Kind == KindText || body.Kind == KindBinary) && len(body.Data) > 0
+	return body != nil && (body.Kind == KindText || body.Kind == KindBinary) && body.capturedBytes() > 0
+}
+
+func sameBodyBytes(a, b *Body) bool {
+	return a == b || (a.parts == nil && b.parts == nil && sameBytes(a.Data, b.Data))
 }
 
 // sameBytes compares two bodies, cheaply when they share a buffer.

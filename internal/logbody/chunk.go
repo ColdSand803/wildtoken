@@ -57,6 +57,53 @@ func Split(b []byte) [][]byte {
 	return chunks
 }
 
+// splitParts makes the same cuts as Split and copies only chunks that straddle
+// two or more parts.
+func splitParts(parts [][]byte) [][]byte {
+	var chunks [][]byte
+	startPart, startOffset, size := 0, 0, 0
+	var h uint64
+	for i, part := range parts {
+		for offset := 0; offset < len(part); {
+			skip := min(max(0, minChunk-size), len(part)-offset)
+			offset += skip
+			size += skip
+			for offset < len(part) && size < MaxChunk {
+				h = (h << 1) + gear[part[offset]]
+				offset++
+				size++
+				if h>>cutShift == 0 {
+					break
+				}
+			}
+			if size == MaxChunk || size > minChunk && h>>cutShift == 0 {
+				chunks = append(chunks, joinChunk(parts, startPart, startOffset, i, offset, size))
+				startPart, startOffset, size, h = i, offset, 0, 0
+			}
+		}
+		if size == 0 {
+			startPart, startOffset = i+1, 0
+		}
+	}
+	if size > 0 {
+		last := len(parts) - 1
+		chunks = append(chunks, joinChunk(parts, startPart, startOffset, last, len(parts[last]), size))
+	}
+	return chunks
+}
+
+func joinChunk(parts [][]byte, first, start, last, end, size int) []byte {
+	if first == last {
+		return parts[first][start:end]
+	}
+	chunk := make([]byte, 0, size)
+	chunk = append(chunk, parts[first][start:]...)
+	for _, part := range parts[first+1 : last] {
+		chunk = append(chunk, part...)
+	}
+	return append(chunk, parts[last][:end]...)
+}
+
 // cut returns the length of the next chunk. The gear hash at a position depends
 // only on the 64 bytes before it, so a cut moves with the content around it,
 // not with its offset in the body.
