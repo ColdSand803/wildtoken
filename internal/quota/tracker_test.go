@@ -1,6 +1,7 @@
 package quota
 
 import (
+	"math"
 	"sync"
 	"testing"
 )
@@ -34,6 +35,24 @@ func TestTrackerRefusesExhaustedQuota(t *testing.T) {
 	// A refusal reserves nothing, so it cannot keep the next request out.
 	if tracked := tracker.Tracked(); tracked != 0 {
 		t.Fatalf("a refused request left %d tokens held", tracked)
+	}
+}
+
+func TestTrackerDoesNotWrapNearTheIntegerLimit(t *testing.T) {
+	tracker := NewTracker()
+	limit := limitOf(math.MaxInt64)
+	reservation, ok := tracker.Admit(1, "", *limit-1, limit)
+	if !ok {
+		t.Fatal("the first request should fit")
+	}
+	defer reservation.Release()
+	if _, ok := tracker.Admit(1, "", *limit-1, limit); ok {
+		t.Fatal("adding a reservation overflowed the stored usage")
+	}
+	tracker.Meter(1, "", math.MaxInt64-1)
+	tracker.Meter(1, "", 2)
+	if got := tracker.Outstanding(1, ""); got != math.MaxInt64 {
+		t.Fatalf("outstanding = %d, want saturating usage", got)
 	}
 }
 

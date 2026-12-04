@@ -28,6 +28,10 @@ func placeholders(n int) string {
 	return strings.TrimSuffix(strings.Repeat("?, ", n), ", ")
 }
 
+func valuesRows(columns, rows int) string {
+	return strings.TrimSuffix(strings.Repeat("("+placeholders(columns)+"), ", rows), ", ")
+}
+
 // PackNewChunks compresses the chunks of a batch that are not stored yet.
 //
 // It runs before the write transaction, so the transaction only inserts bytes
@@ -76,6 +80,14 @@ type PayloadStore struct {
 	metas       map[logbody.Hash]int64
 	chunks      map[logbody.Hash]int64
 	insertChunk *sql.Stmt
+	pending     []pendingPayload
+}
+
+type pendingPayload struct {
+	logID   int64
+	metaIDs [logbody.SlotCount]any
+	cleared bool
+	record  []byte
 }
 
 func NewPayloadStore(tx *sql.Tx) *PayloadStore {
@@ -92,7 +104,16 @@ func (s *PayloadStore) Close() {
 // Store writes one log row's snapshots. cleared keeps only their metadata, as
 // for a row whose bodies the keep-count policy has already dropped.
 func (s *PayloadStore) Store(ctx context.Context, logID int64, p *logbody.Prepared, cleared bool) error {
-	var metaIDs [logbody.SlotCount]any
+	if err := s.Stage(ctx, logID, p, cleared); err != nil {
+		return err
+	}
+	return s.Flush(ctx)
+}
+
+// Stage resolves the snapshot metadata and body chunks. Flush writes their
+// references together once the batch's log IDs are known.
+func (s *PayloadStore) Stage(ctx context.Context, logID int64, p *logbody.Prepared, cleared bool) error {
+	pending := pendingPayload{logID: logID, cleared: cleared}
 	present := false
 	for i := range p {
 		if p[i].Snapshot == nil {
@@ -102,7 +123,7 @@ func (s *PayloadStore) Store(ctx context.Context, logID int64, p *logbody.Prepar
 		if err != nil {
 			return err
 		}
-		metaIDs[i] = id
+		pending.metaIDs[i] = id
 		present = true
 	}
 	if !present {
@@ -115,22 +136,45 @@ func (s *PayloadStore) Store(ctx context.Context, logID int64, p *logbody.Prepar
 		}
 		record := p.Record(func(c *logbody.Chunk) int64 { return s.chunks[c.Hash] })
 		if !record.Empty() {
-			if _, err := s.tx.ExecContext(ctx,
-				"INSERT INTO request_log_bodies (request_log_id, record) VALUES (?, ?)",
-				logID, logbody.AppendRecord(nil, &record)); err != nil {
+			pending.record = logbody.AppendRecord(nil, &record)
+		}
+	}
+
+	s.pending = append(s.pending, pending)
+	return nil
+}
+
+// Flush bulk-inserts the references staged in this transaction.
+func (s *PayloadStore) Flush(ctx context.Context) error {
+	const batchSize = 128
+	for start := 0; start < len(s.pending); start += batchSize {
+		batch := s.pending[start:min(start+batchSize, len(s.pending))]
+		metas := make([]any, 0, 6*len(batch))
+		bodies := make([]any, 0, 2*len(batch))
+		for _, row := range batch {
+			metas = append(metas, row.logID)
+			metas = append(metas, row.metaIDs[:]...)
+			metas = append(metas, boolToInt64(row.cleared))
+			if row.record != nil {
+				bodies = append(bodies, row.logID, row.record)
+			}
+		}
+		_, err := s.tx.ExecContext(ctx, `INSERT INTO request_log_snapshots
+        (request_log_id, downstream_request_meta, upstream_request_meta,
+         upstream_response_meta, downstream_response_meta, bodies_cleared)
+	VALUES `+valuesRows(6, len(batch)), metas...)
+		if err != nil {
+			return apperr.Database(err)
+		}
+		if len(bodies) > 0 {
+			_, err := s.tx.ExecContext(ctx, "INSERT INTO request_log_bodies (request_log_id, record) VALUES "+
+				valuesRows(2, len(bodies)/2), bodies...)
+			if err != nil {
 				return apperr.Database(err)
 			}
 		}
 	}
-
-	_, err := s.tx.ExecContext(ctx, `INSERT INTO request_log_snapshots
-        (request_log_id, downstream_request_meta, upstream_request_meta,
-         upstream_response_meta, downstream_response_meta, bodies_cleared)
-    VALUES (?, ?, ?, ?, ?, ?)`,
-		logID, metaIDs[0], metaIDs[1], metaIDs[2], metaIDs[3], boolToInt64(cleared))
-	if err != nil {
-		return apperr.Database(err)
-	}
+	s.pending = nil
 	return nil
 }
 

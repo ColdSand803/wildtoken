@@ -2,7 +2,10 @@
 // requests are still in flight.
 package quota
 
-import "sync"
+import (
+	"math"
+	"sync"
+)
 
 // ProvisionalCost is what one admitted request is charged against a limit until
 // its real usage is known.
@@ -64,6 +67,17 @@ type outstanding struct {
 	metered int64
 }
 
+func (o *outstanding) total() int64 {
+	if o.requests > math.MaxInt64/ProvisionalCost {
+		return math.MaxInt64
+	}
+	return saturatingAdd(o.metered, o.requests*ProvisionalCost)
+}
+
+func saturatingAdd(total, delta int64) int64 {
+	return min(total, math.MaxInt64-delta) + delta
+}
+
 // NewTracker returns a tracker with nothing outstanding.
 func NewTracker() *Tracker {
 	return &Tracker{tokens: map[tokenPeriod]*outstanding{}}
@@ -102,6 +116,9 @@ func (t *Tracker) Admit(tokenID int64, periodKey string, stored int64,
 	if limit == nil {
 		return Reservation{}, true
 	}
+	if stored >= *limit {
+		return Reservation{}, false
+	}
 	scope := tokenPeriod{tokenID: tokenID, periodKey: periodKey}
 
 	t.mu.Lock()
@@ -110,7 +127,7 @@ func (t *Tracker) Admit(tokenID int64, periodKey string, stored int64,
 	projected := stored
 	entry := t.tokens[scope]
 	if entry != nil {
-		projected += entry.metered + entry.requests*ProvisionalCost
+		projected = saturatingAdd(stored, entry.total())
 	}
 	if projected >= *limit {
 		return Reservation{}, false
@@ -140,7 +157,7 @@ func (t *Tracker) Meter(tokenID int64, periodKey string, used int64) {
 		entry = &outstanding{}
 		t.tokens[scope] = entry
 	}
-	entry.metered += used
+	entry.metered = saturatingAdd(entry.metered, used)
 }
 
 // Settle drops usage that no longer has to be held, because the row committed
@@ -173,7 +190,7 @@ func (t *Tracker) Outstanding(tokenID int64, periodKey string) int64 {
 	if entry == nil {
 		return 0
 	}
-	return entry.metered + entry.requests*ProvisionalCost
+	return entry.total()
 }
 
 // Tracked reports how many tokens hold something, which is what a leak would

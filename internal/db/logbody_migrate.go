@@ -219,9 +219,12 @@ func migrateLogPayloadBatch(ctx context.Context, database *sql.DB, first, last i
 	store := NewPayloadStore(tx)
 	defer store.Close()
 	for i := range batch {
-		if err := store.Store(ctx, batch[i].id, prepared[i], batch[i].cleared); err != nil {
+		if err := store.Stage(ctx, batch[i].id, prepared[i], batch[i].cleared); err != nil {
 			return 0, 0, err
 		}
+	}
+	if err := store.Flush(ctx); err != nil {
+		return 0, 0, err
 	}
 	if _, err := tx.ExecContext(ctx,
 		"DELETE FROM request_log_payloads WHERE request_log_id BETWEEN ? AND ?", first, last); err != nil {

@@ -458,6 +458,18 @@ func responseReasoningEffortFromValue(payload jsonValue) (string, bool) {
 	return effort, effort != ""
 }
 
+func summarizeJSONResponse(body []byte) (TokenUsage, *string) {
+	payload, ok := decodeMembers(body, "usage", "response", "message", "reasoning")
+	if !ok {
+		return TokenUsage{}, nil
+	}
+	usage, _ := usageFromValue(payload)
+	if effort, ok := responseReasoningEffortFromValue(payload); ok {
+		return usage, &effort
+	}
+	return usage, nil
+}
+
 // ExtractUsage reads token usage from either an SSE stream body or a JSON body.
 func ExtractUsage(rawBody []byte, contentType string) TokenUsage {
 	if IsSSEContentType(contentType) || strings.Contains(strings.ToLower(contentType), "sse") {

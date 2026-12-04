@@ -3,8 +3,24 @@ package logbody
 import (
 	"bytes"
 	"math/rand/v2"
+	"slices"
 	"testing"
 )
+
+func TestSplitPartsUsesTheSameBoundaries(t *testing.T) {
+	for _, in := range [][]byte{randomBody(256<<10, 42), bytes.Repeat([]byte("x"), 256<<10)} {
+		want := Split(in)
+		for _, width := range []int{1, minChunk - 1, minChunk, MaxChunk, 80000} {
+			parts := [][]byte{nil}
+			for p := range slices.Chunk(in, width) {
+				parts = append(parts, p, nil)
+			}
+			if got := splitParts(parts); !slices.EqualFunc(got, want, bytes.Equal) {
+				t.Fatalf("part width %d produced different chunks", width)
+			}
+		}
+	}
+}
 
 // randomBody stands in for a request body: random bytes cut the way real text
 // does, seeded so a failure reproduces.

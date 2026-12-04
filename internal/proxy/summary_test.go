@@ -33,6 +33,10 @@ func wholeBodyEffort(body []byte) *string {
 
 func checkSummaryAgrees(t *testing.T, body []byte) {
 	t.Helper()
+	usage, effort := summarizeJSONResponse(body)
+	if !reflect.DeepEqual(usage, wholeBodyUsage(body)) || !reflect.DeepEqual(effort, wholeBodyEffort(body)) {
+		t.Fatalf("combined summary disagrees with whole-body decode: %q", body)
+	}
 	if got, want := ExtractUsage(body, "application/json"), wholeBodyUsage(body); !reflect.DeepEqual(got, want) {
 		t.Fatalf("ExtractUsage(%q) = %+v, whole-body decode %+v", body, got, want)
 	}

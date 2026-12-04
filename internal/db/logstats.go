@@ -122,3 +122,30 @@ func RecentOneMinuteLogRate(ctx context.Context, database *sql.DB) (RecentLogRat
 	}
 	return rate, nil
 }
+
+// RecentLogRateBuckets seeds the live window from committed logs, including
+// the cutoff second. The timestamp is shared with the writer's window.
+func RecentLogRateBuckets(ctx context.Context, database *sql.DB, cutoff time.Time) (map[int64]RecentLogRate, error) {
+	rows, err := database.QueryContext(ctx, `SELECT unixepoch(created_at), COUNT(*), COALESCE(SUM(total_tokens), 0)
+          FROM request_logs
+          WHERE created_at >= ? AND status_code >= 200 AND status_code < 300
+          GROUP BY created_at`, cutoff.UTC().Format(models.TimestampFormat))
+	if err != nil {
+		return nil, apperr.Database(err)
+	}
+	defer rows.Close()
+
+	buckets := make(map[int64]RecentLogRate)
+	for rows.Next() {
+		var second int64
+		var rate RecentLogRate
+		if err := rows.Scan(&second, &rate.RequestCount, &rate.TotalTokens); err != nil {
+			return nil, apperr.Database(err)
+		}
+		buckets[second] = rate
+	}
+	if err := rows.Err(); err != nil {
+		return nil, apperr.Database(err)
+	}
+	return buckets, nil
+}
