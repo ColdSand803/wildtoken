@@ -45,7 +45,7 @@ function splitList(value: string): string[] {
 
 const NON_OVERRIDABLE_HEADERS = new Set([
   "connection", "keep-alive", "transfer-encoding", "host", "content-length", "te", "trailer", "upgrade",
-  "proxy-authorization", "proxy-authenticate", "x-wildtoken-upstream",
+  "proxy-authorization", "proxy-authenticate", "x-wildtoken-upstream", "x-real-client",
 ]);
 const HEADER_NAME_PATTERN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 

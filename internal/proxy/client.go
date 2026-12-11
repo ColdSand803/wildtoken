@@ -445,8 +445,10 @@ type RequestContext struct {
 	DownstreamTokenID   int64
 	DownstreamTokenName string
 	// ClientIP is the caller's address; empty when it could not be resolved.
-	ClientIP        string
-	ClientType      string
+	ClientIP   string
+	ClientType string
+	// DeclaredClient is the client named in X-Real-Client; empty when none.
+	DeclaredClient  string
 	RequestModel    *string
 	ForwardModel    *string
 	Method          string
@@ -787,6 +789,11 @@ func baseLogEntry(requestCtx RequestContext, upstream *models.UpstreamRow,
 		address := requestCtx.ClientIP
 		clientIP = &address
 	}
+	var declaredClient *string
+	if requestCtx.DeclaredClient != "" {
+		name := requestCtx.DeclaredClient
+		declaredClient = &name
+	}
 
 	return LogEntry{
 		Method:                  requestCtx.Method,
@@ -795,6 +802,7 @@ func baseLogEntry(requestCtx RequestContext, upstream *models.UpstreamRow,
 		DownstreamTokenName:     tokenName,
 		ClientIP:                clientIP,
 		ClientType:              &clientType,
+		DeclaredClient:          declaredClient,
 		UpstreamID:              &upstreamID,
 		UpstreamName:            &upstreamName,
 		UpstreamKeyID:           requestCtx.UpstreamKeyID,

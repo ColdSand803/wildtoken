@@ -232,6 +232,8 @@ curl http://127.0.0.1:3100/v1/chat/completions \
   -d '{"model":"gpt-4o-mini","messages":[{"role":"user","content":"hello"}]}'
 ```
 
+请求可以用 `X-Real-Client: evo` 声明实际发起的客户端。它与按其他请求头识别的类型不同时，日志的「客户端」一栏显示 `evo → pi`。这个头不转发给上游，上游只看到 User-Agent；值最多 64 个字符，超长或含控制字符时整个丢弃。
+
 ## 🧭 路由模型
 
 WildToken 按以下顺序选择上游：
@@ -304,7 +306,7 @@ max => xhigh
 
 渠道配置 Header 会在下游 Header、协议默认 Header 和渠道 API Key 之后应用，所以同名 Header 以渠道配置为准。
 
-`{client_header:<Header-Name>}` 仅在下游请求存在对应 Header 时复制。它不能复制下游 `Authorization` 或 `x-api-key`，也不能覆盖 `Host`、`Content-Length`、`X-WildToken-Upstream` 等传输或内部 Header。
+`{client_header:<Header-Name>}` 仅在下游请求存在对应 Header 时复制。它不能复制下游 `Authorization` 或 `x-api-key`，也不能覆盖 `Host`、`Content-Length`、`X-WildToken-Upstream`、`X-Real-Client` 等传输或内部 Header。
 
 静态覆盖会用于正常转发、渠道测试、模型拉取、模型测试和余额查询。客户端 Header 透传只在正常转发中生效，因为只有这类请求有下游请求上下文。
 

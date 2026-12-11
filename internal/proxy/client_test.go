@@ -361,6 +361,8 @@ func TestHeaderOverrideValidationRejectsAmbiguousOrTransportHeaders(t *testing.T
 		{"X-Test": "one\r\ntwo"},
 		{"X-Test": "prefix-{client_header:X-Request-Id}"},
 		{"X-Test": "{client_header:Authorization}"},
+		{"X-Real-Client": "evo"},
+		{"X-Test": "{client_header:X-Real-Client}"},
 	} {
 		if err := ValidateHeaderOverrides(overrides); err == nil {
 			t.Errorf("overrides %v were accepted", overrides)
@@ -372,6 +374,26 @@ func TestHeaderOverrideValidationRejectsAmbiguousOrTransportHeaders(t *testing.T
 		"X-Trace": "value", "X-Copy": "{client_header:X-Request-Id}",
 	}); err != nil {
 		t.Errorf("a valid override was rejected: %v", err)
+	}
+}
+
+// The client a caller declares is for the gateway's log. The upstream sees the
+// user-agent alone, which the declaration usually contradicts.
+func TestADeclaredClientIsNotForwarded(t *testing.T) {
+	downstream := http.Header{}
+	downstream.Set("user-agent", "pi/1.9.0")
+	downstream.Set("X-Real-Client", "evo")
+	upstream := upstreamWithHeaders(t, "https://example.test", "{}")
+
+	headers, err := BuildForwardHeaders(downstream, &upstream, "responses")
+	if err != nil {
+		t.Fatalf("build headers: %v", err)
+	}
+	if _, present := headers["x-real-client"]; present {
+		t.Error("the declared client reached the upstream")
+	}
+	if headers["user-agent"] != "pi/1.9.0" {
+		t.Errorf("user-agent = %q, want the caller's", headers["user-agent"])
 	}
 }
 

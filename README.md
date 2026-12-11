@@ -289,6 +289,12 @@ curl http://127.0.0.1:3100/v1/chat/completions \
   -d '{"model":"gpt-4o-mini","messages":[{"role":"user","content":"hello"}]}'
 ```
 
+A request may name the client actually sending it in `X-Real-Client: evo`.
+When that differs from the type read from the other headers, the log's client
+column shows `evo → pi`. The header is not forwarded: the upstream sees only
+the User-Agent. A value over 64 characters, or carrying control characters, is
+dropped whole.
+
 ## 🧭 Routing Model
 
 WildToken chooses an upstream in this order:
@@ -401,8 +407,8 @@ the channel API key, so channel configuration wins on duplicate names.
 
 `{client_header:<Header-Name>}` copies a downstream header only when that value
 exists. It cannot copy downstream `Authorization` or `x-api-key`, and transport
-or internal headers such as `Host`, `Content-Length`, and
-`X-WildToken-Upstream` cannot be overridden.
+or internal headers such as `Host`, `Content-Length`, `X-WildToken-Upstream`,
+and `X-Real-Client` cannot be overridden.
 
 Static overrides apply to normal forwarding, channel tests, model fetching,
 model tests, and balance queries. Client-header passthrough only applies during

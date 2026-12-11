@@ -14,10 +14,13 @@ type RequestLogOut struct {
 	DownstreamTokenID   *int64  `json:"downstream_token_id"`
 	DownstreamTokenName *string `json:"downstream_token_name"`
 	// ClientIP is null on rows written before the column existed.
-	ClientIP     *string `json:"client_ip"`
-	ClientType   string  `json:"client_type"`
-	UpstreamID   *int64  `json:"upstream_id"`
-	UpstreamName *string `json:"upstream_name"`
+	ClientIP   *string `json:"client_ip"`
+	ClientType string  `json:"client_type"`
+	// DeclaredClient is the client named in X-Real-Client; null when the caller
+	// named none, and on rows from before the column existed.
+	DeclaredClient *string `json:"declared_client"`
+	UpstreamID     *int64  `json:"upstream_id"`
+	UpstreamName   *string `json:"upstream_name"`
 	// UpstreamKeyID and UpstreamKeyName name the channel key the request used:
 	// 0 and "" for a channel without keys, or a row from before them.
 	UpstreamKeyID             int64   `json:"upstream_key_id"`
@@ -111,6 +114,7 @@ type ActiveRequestOut struct {
 	DownstreamTokenName *string `json:"downstream_token_name"`
 	ClientIP            *string `json:"client_ip"`
 	ClientType          string  `json:"client_type"`
+	DeclaredClient      *string `json:"declared_client"`
 	UpstreamID          *int64  `json:"upstream_id"`
 	UpstreamName        *string `json:"upstream_name"`
 	// UpstreamKeyID and UpstreamKeyName name the key the current attempt uses,

@@ -49,6 +49,7 @@ type ActiveRequest struct {
 	downstreamTokenName     *string
 	clientIP                *string
 	clientType              string
+	declaredClient          *string
 	upstreamID              *int64
 	upstreamName            *string
 	upstreamKeyID           int64
@@ -162,6 +163,7 @@ func (a *ActiveRequest) snapshotLocked(now time.Time) models.ActiveRequestOut {
 		DownstreamTokenName:     a.downstreamTokenName,
 		ClientIP:                a.clientIP,
 		ClientType:              a.clientType,
+		DeclaredClient:          a.declaredClient,
 		UpstreamID:              a.upstreamID,
 		UpstreamName:            a.upstreamName,
 		UpstreamKeyID:           a.upstreamKeyID,
@@ -213,6 +215,14 @@ func (a *ActiveRequest) SetClientIP(address string) {
 // SetClientType records the detected downstream client.
 func (a *ActiveRequest) SetClientType(clientType string) {
 	a.update(func() { a.clientType = clientType })
+}
+
+// SetDeclaredClient records the client the caller named in X-Real-Client.
+func (a *ActiveRequest) SetDeclaredClient(name string) {
+	if name == "" {
+		return
+	}
+	a.update(func() { a.declaredClient = &name })
 }
 
 // SetModel records the model the caller asked for.

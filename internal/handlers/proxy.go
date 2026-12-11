@@ -302,6 +302,17 @@ func (g *abortLogGuard) setClientType(clientType string) {
 	g.entry.ClientType = &clientType
 }
 
+func (g *abortLogGuard) setDeclaredClient(name string) {
+	if name == "" {
+		return
+	}
+	g.active.SetDeclaredClient(name)
+	if g.entry == nil {
+		return
+	}
+	g.entry.DeclaredClient = &name
+}
+
 // setKey names the key an attempt uses; zero for a channel without keys.
 func (g *abortLogGuard) setKey(key models.UpstreamKey) {
 	g.active.SetKey(key.ID, key.Name)
@@ -429,6 +440,7 @@ func proxyHandler(state *appstate.State, admin *middleware.DownstreamAuth) http.
 		defer guard.finish()
 		guard.setDownstreamToken(auth.TokenID, auth.TokenName)
 		guard.setClientType(auth.ClientType)
+		guard.setDeclaredClient(auth.DeclaredClient)
 		guard.setClientIP(clientIP(r))
 
 		if !models.ProxyEndpointAllowed(r.Method, path) {
@@ -840,6 +852,7 @@ func runProxyAttempts(r *http.Request, state *appstate.State,
 				// the guard's copy never reaches it.
 				ClientIP:         clientIP(r),
 				ClientType:       config.auth.ClientType,
+				DeclaredClient:   config.auth.DeclaredClient,
 				RequestModel:     config.model,
 				ForwardModel:     selected.ForwardModel,
 				Method:           r.Method,

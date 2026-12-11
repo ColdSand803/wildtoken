@@ -24,6 +24,9 @@ var HopByHopHeaders = []string{
 	"proxy-authorization",
 	"proxy-authenticate",
 	"x-wildtoken-upstream",
+	// The client a caller declares to the gateway. The upstream sees only the
+	// user-agent, often a mainstream client's, which the declaration would expose.
+	"x-real-client",
 }
 
 // DownstreamCredentialHeaders are accepted from downstream clients but never
@@ -34,7 +37,8 @@ var HopByHopHeaders = []string{
 var DownstreamCredentialHeaders = []string{"authorization", "x-api-key"}
 
 // NonOverridableHeaders carry transport semantics that a channel override must
-// not control. x-wildtoken-upstream is internal routing metadata.
+// not control. x-wildtoken-upstream is internal routing metadata, and
+// x-real-client is the caller's word to the gateway, not to the upstream.
 var NonOverridableHeaders = []string{
 	"connection",
 	"keep-alive",
@@ -47,6 +51,7 @@ var NonOverridableHeaders = []string{
 	"proxy-authorization",
 	"proxy-authenticate",
 	"x-wildtoken-upstream",
+	"x-real-client",
 }
 
 // ClientHeaderPlaceholderPrefix introduces a channel header value that copies a

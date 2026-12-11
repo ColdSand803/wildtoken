@@ -152,6 +152,9 @@ func Init(ctx context.Context, db *sql.DB) error {
 		// Client address. NULL on rows written before this column existed, which
 		// the console renders as a dash rather than inventing an address.
 		{"client_ip", "TEXT"},
+		// The client named in X-Real-Client, beside the one client_type reads
+		// from the headers. NULL when the caller named none, and on older rows.
+		{"declared_client", "TEXT"},
 		// The key an attempt used: 0 and '' for a channel without keys or a row
 		// from before them. The name is a copy, so it outlives a rename.
 		{"upstream_key_id", "INTEGER NOT NULL DEFAULT 0"},

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"strings"
 	"testing"
 
 	_ "modernc.org/sqlite"
@@ -169,6 +170,48 @@ func TestClientsContainingPiAreNotMistakenForIt(t *testing.T) {
 		if got := DetectClientType(request, false); got != want {
 			t.Errorf("user-agent %q gave %q, want %q", userAgent, got, want)
 		}
+	}
+}
+
+// X-Real-Client names the client behind a borrowed user-agent. A value that
+// cannot be stored as sent is dropped whole, never cut.
+func TestDeclaredClientIsTrimmedAndRejectedWholeWhenUnusable(t *testing.T) {
+	longest := strings.Repeat("甲", 64)
+	for _, tc := range []struct {
+		name, value, want string
+	}{
+		{name: "absent"},
+		{name: "blank", value: " \t "},
+		{name: "client name", value: " \tevo\t ", want: "evo"},
+		{name: "Unicode at maximum length", value: longest, want: longest},
+		{name: "too long", value: longest + "乙"},
+		{name: "invalid UTF-8", value: "evo\xff"},
+		{name: "control character", value: "evo\x00pi"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+			if tc.value != "" {
+				request.Header.Set("X-Real-Client", tc.value)
+			}
+			if got := declaredClient(request); got != tc.want {
+				t.Errorf("declared client = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// The declaration sits beside the detected label, it does not replace it: the
+// label still says what the upstream was told.
+func TestADeclaredClientLeavesTheDetectedLabelAlone(t *testing.T) {
+	request := requestWithHeaders(map[string]string{
+		"user-agent":    "pi/1.9.0 (linux; node/v24.19.0; x64)",
+		"x-real-client": "evo",
+	})
+	if got := DetectClientType(request, false); got != "pi" {
+		t.Errorf("client type = %q, want pi", got)
+	}
+	if got := declaredClient(request); got != "evo" {
+		t.Errorf("declared client = %q, want evo", got)
 	}
 }
 

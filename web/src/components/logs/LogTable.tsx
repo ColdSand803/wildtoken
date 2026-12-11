@@ -1,5 +1,6 @@
 import { memo, useEffect, useState } from "react";
 
+import { clientLabel } from "../../clientTypes";
 import { exactTokens, firstTokenTone, formatCount, formatSeconds, formatTimestamp } from "../../logFormat";
 import type { ActiveRequest, RequestLog } from "../../types";
 import { elapsedMs, formatElapsed, useTicker } from "../../useTicker";
@@ -102,7 +103,7 @@ function ActiveRows({ active, snapshot, sensitiveHidden }: {
           <td className="token-cell" data-col="token">
             <TokenCell log={request} sensitiveHidden={sensitiveHidden} />
           </td>
-          <td data-col="client"><span className="badge neutral">{request.client_type || "unknown"}</span></td>
+          <td data-col="client"><span className="badge neutral">{clientLabel(request)}</span></td>
           <td className="model-cell" data-col="model"><ModelCell log={request} /></td>
           <td className="col-reasoning" data-col="reasoning"><ReasoningCell log={request} /></td>
           <td data-col="status">
@@ -196,7 +197,7 @@ const LogRow = memo(function LogRow({ log, sensitiveHidden, onOpenDetail }: {
       <td className="token-cell" data-col="token">
         <TokenCell log={log} sensitiveHidden={sensitiveHidden} />
       </td>
-      <td data-col="client"><span className="badge neutral">{log.client_type}</span></td>
+      <td data-col="client"><span className="badge neutral">{clientLabel(log)}</span></td>
       <td className="model-cell" data-col="model"><ModelCell log={log} /></td>
       <td className="col-reasoning" data-col="reasoning"><ReasoningCell log={log} /></td>
       <td data-col="status"><StatusBadge code={log.status_code} />{log.retried ? <RetriedMark /> : null}</td>

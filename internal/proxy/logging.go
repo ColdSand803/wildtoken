@@ -53,8 +53,11 @@ type LogEntry struct {
 	DownstreamTokenName *string
 	// ClientIP is the caller's address, resolved from the forwarded headers
 	// with the socket peer as fallback. nil when it could not be determined.
-	ClientIP                  *string
-	ClientType                *string
+	ClientIP   *string
+	ClientType *string
+	// DeclaredClient is the client named in X-Real-Client; nil when the caller
+	// named none.
+	DeclaredClient            *string
 	UpstreamID                *int64
 	UpstreamName              *string
 	UpstreamKeyID             int64
@@ -595,7 +598,7 @@ func insertLogBatch(ctx context.Context, database *sql.DB, entries []LogEntry,
 		// what ON DELETE SET NULL would have left had the row been older.
 		result, err := tx.ExecContext(ctx, `INSERT INTO request_logs
         (method, path, downstream_token_id, downstream_token_name, client_ip,
-         client_type,
+         client_type, declared_client,
          upstream_id, upstream_name, upstream_key_id, upstream_key_name,
          model, request_model, upstream_model,
          reasoning_effort, upstream_reasoning_effort, response_reasoning_effort,
@@ -603,12 +606,12 @@ func insertLogBatch(ctx context.Context, database *sql.DB, entries []LogEntry,
          prompt_tokens, completion_tokens, total_tokens,
          prompt_cached_tokens, cache_creation_tokens, completion_reasoning_tokens,
          duration_ms, first_token_ms, error, request_id, retried, created_at)
-    VALUES (?, ?, (SELECT id FROM api_tokens WHERE id = ?), ?, ?, ?,
+    VALUES (?, ?, (SELECT id FROM api_tokens WHERE id = ?), ?, ?, ?, ?,
             (SELECT id FROM upstreams WHERE id = ?),
             ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			entry.Method, entry.Path, entry.DownstreamTokenID, entry.DownstreamTokenName,
 			entry.ClientIP,
-			clientType, entry.UpstreamID, entry.UpstreamName,
+			clientType, entry.DeclaredClient, entry.UpstreamID, entry.UpstreamName,
 			entry.UpstreamKeyID, entry.UpstreamKeyName, entry.Model,
 			entry.RequestModel, entry.UpstreamModel, entry.ReasoningEffort,
 			entry.UpstreamReasoningEffort,
@@ -646,6 +649,7 @@ func insertLogBatch(ctx context.Context, database *sql.DB, entries []LogEntry,
 					DownstreamTokenName:       entry.DownstreamTokenName,
 					ClientIP:                  entry.ClientIP,
 					ClientType:                clientType,
+					DeclaredClient:            entry.DeclaredClient,
 					UpstreamID:                entry.UpstreamID,
 					UpstreamName:              entry.UpstreamName,
 					Model:                     entry.Model,

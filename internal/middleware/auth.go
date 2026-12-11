@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/liguangsheng/wildtoken/internal/apperr"
 	"github.com/liguangsheng/wildtoken/internal/authstate"
@@ -46,6 +48,9 @@ type DownstreamAuth struct {
 	TokenID    int64
 	TokenName  string
 	ClientType string
+	// DeclaredClient is the client named in X-Real-Client; "" when the caller
+	// named none. ClientType is still read from the headers the upstream sees.
+	DeclaredClient string
 	// GroupID scopes which channels this token may reach.
 	GroupID int64
 	// UsedTokens and LimitTokens carry the quota state this request was admitted
@@ -264,13 +269,14 @@ func RequireDownstream(database *sql.DB, limiter *ratelimit.Limiter,
 			}
 
 			ctx := context.WithValue(r.Context(), downstreamAuthKey, DownstreamAuth{
-				TokenID:       credential.TokenID,
-				TokenName:     credential.TokenName,
-				ClientType:    DetectClientType(r, anthropic),
-				GroupID:       credential.GroupID,
-				UsedTokens:    credential.UsedTokens,
-				LimitTokens:   credential.LimitTokens,
-				AllowedModels: credential.AllowedModels,
+				TokenID:        credential.TokenID,
+				TokenName:      credential.TokenName,
+				ClientType:     DetectClientType(r, anthropic),
+				DeclaredClient: declaredClient(r),
+				GroupID:        credential.GroupID,
+				UsedTokens:     credential.UsedTokens,
+				LimitTokens:    credential.LimitTokens,
+				AllowedModels:  credential.AllowedModels,
 			})
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
@@ -382,6 +388,28 @@ func isPiUserAgent(userAgent string) bool {
 		strings.HasPrefix(userAgent, "pi ") ||
 		strings.HasPrefix(userAgent, "pi/") ||
 		strings.HasPrefix(userAgent, "pi-coding-agent")
+}
+
+// declaredClientHeader names the client behind a request whose user-agent
+// speaks for another one, e.g. evo sending "pi/1.9.0". The gateway logs it and
+// never forwards it.
+const declaredClientHeader = "X-Real-Client"
+
+// maxDeclaredClientRunes bounds a declared name: caller-supplied text that is
+// stored on every log row.
+const maxDeclaredClientRunes = 64
+
+// declaredClient reads X-Real-Client. A value that is blank, too long, not
+// UTF-8, or carries control characters is dropped rather than cut, so a stored
+// name is always one the client actually sent.
+func declaredClient(r *http.Request) string {
+	name := strings.TrimSpace(r.Header.Get(declaredClientHeader))
+	if len(name) > maxDeclaredClientRunes*utf8.UTFMax || !utf8.ValidString(name) ||
+		utf8.RuneCountInString(name) > maxDeclaredClientRunes ||
+		strings.IndexFunc(name, unicode.IsControl) >= 0 {
+		return ""
+	}
+	return name
 }
 
 // DetectClientType labels the caller from its originator and user-agent headers.

@@ -56,7 +56,7 @@ const countedRows = "retried = 0"
 // logListColumns is the projection backing RequestLogOut.
 const logListColumns = `id, created_at, method, path,
                 downstream_token_id, downstream_token_name,
-                client_ip, client_type,
+                client_ip, client_type, declared_client,
                 upstream_id, upstream_name, upstream_key_id, upstream_key_name,
                 model, request_model, upstream_model,
                 reasoning_effort, upstream_reasoning_effort, response_reasoning_effort,
@@ -298,10 +298,10 @@ func scanLogListRow(row interface{ Scan(...any) error }) (models.RequestLogOut, 
 	var statusCode, promptTokens, completionTokens, totalTokens sql.NullInt64
 	var promptCachedTokens, cacheCreationTokens, completionReasoningTokens sql.NullInt64
 	var durationMs, firstTokenMs, requestID sql.NullInt64
-	var clientIP sql.NullString
+	var clientIP, declaredClient sql.NullString
 
 	err := row.Scan(&entry.ID, &entry.CreatedAt, &entry.Method, &entry.Path,
-		&downstreamTokenID, &downstreamTokenName, &clientIP, &entry.ClientType,
+		&downstreamTokenID, &downstreamTokenName, &clientIP, &entry.ClientType, &declaredClient,
 		&upstreamID, &upstreamName, &entry.UpstreamKeyID, &entry.UpstreamKeyName,
 		&model, &requestModel, &upstreamModel,
 		&reasoningEffort, &upstreamReasoningEffort, &responseReasoningEffort,
@@ -318,6 +318,7 @@ func scanLogListRow(row interface{ Scan(...any) error }) (models.RequestLogOut, 
 	entry.UpstreamID = nullInt64Ptr(upstreamID)
 	entry.DownstreamTokenName = nullStringPtr(downstreamTokenName)
 	entry.ClientIP = nullStringPtr(clientIP)
+	entry.DeclaredClient = nullStringPtr(declaredClient)
 	entry.UpstreamName = nullStringPtr(upstreamName)
 	entry.Model = nullStringPtr(model)
 	entry.RequestModel = nullStringPtr(requestModel)
