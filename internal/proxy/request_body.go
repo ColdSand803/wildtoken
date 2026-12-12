@@ -70,23 +70,28 @@ func (b *RequestBody) StoreDisabled() bool { return b.storeDisabled }
 // Prepare rewrites the body for the selected upstream.
 func (b *RequestBody) Prepare(forwardModel *string, path string,
 	mappings map[string]string) ([]byte, error) {
-	sent, err := b.prepare(forwardModel, path, mappings)
+	sent, _, err := b.prepare(forwardModel, path, mappings)
 	return sent.bytes(), err
 }
 
 func (b *RequestBody) prepare(forwardModel *string, path string,
-	mappings map[string]string) (replayBody, error) {
+	mappings map[string]string) (replayBody, *string, error) {
 	if b == nil {
-		return replayBody{}, fmt.Errorf("request body is nil")
+		return replayBody{}, nil, fmt.Errorf("request body is nil")
 	}
 	if b.multipart {
 		data, err := rewriteMultipartRequestBody(b.boundary, b.raw, forwardModel)
-		return replayBody{data: data, edited: forwardModel != nil}, err
+		return replayBody{data: data, edited: forwardModel != nil}, nil, err
 	}
 	if !b.jsonObject {
-		return replayBody{data: b.raw}, nil
+		return replayBody{data: b.raw}, nil, nil
 	}
-	return makeReplayBody(b.raw, requestEdits(b.raw, b.members, b.closing, forwardModel, path, mappings)), nil
+	edits, effort := requestEdits(b.raw, b.members, b.closing, forwardModel, path, mappings)
+	sent := makeReplayBody(b.raw, edits)
+	if effort == nil {
+		effort = mappedReasoningEffort(b.reasoningEffort, mappings, sent)
+	}
+	return sent, effort, nil
 }
 
 func requestModel(body []byte, members []member) *string {

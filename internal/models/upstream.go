@@ -92,10 +92,8 @@ type UpstreamIn struct {
 	ModelNames    []string          `json:"model_names"`
 	ModelPrefixes []string          `json:"model_prefixes"`
 	ModelMappings map[string]string `json:"model_mappings"`
-	// EffortMappings rewrites the reasoning effort a downstream request asked
-	// for into the value this channel's upstream should be sent, keyed by the
-	// downstream value in lower case ("max" -> "xhigh"). An effort with no
-	// entry here is forwarded unchanged.
+	// EffortMappings uses lower-case keys to rewrite explicit reasoning efforts.
+	// For omitted efforts, "default" supplies the value, with "*" as its alias.
 	EffortMappings    map[string]string `json:"effort_mappings"`
 	Priority          int32             `json:"priority"`
 	Weight            int64             `json:"weight"`

@@ -49,7 +49,7 @@ export function UpstreamModelsPanel({ form, errors, busy, set, onManage }: Upstr
       <label className="field"><span className="field-label">模型名前缀</span><input data-ue-field="modelPrefixes" value={form.modelPrefixes} disabled={busy} spellCheck={false} placeholder="gpt-,claude-" onChange={(event) => set("modelPrefixes", event.currentTarget.value)} /><span className="field-hint">多个前缀用逗号分隔。精确规则未命中时匹配前缀；前缀不会展开为模型列表。</span><ErrorMessage message={errors.modelPrefixes} /></label>
     </UpstreamDisclosure>
     <UpstreamDisclosure title="思考强度映射" summary={form.effortMappings.trim() ? `已配置 · ${configuredLines(form.effortMappings)} 条` : "未配置"}>
-      <label className="field"><span className="field-label">请求强度 → 上游强度</span><textarea data-ue-field="effortMappings" rows={3} disabled={busy} spellCheck={false} value={form.effortMappings} aria-invalid={Boolean(errors.effortMappings)} placeholder={"max => xhigh\nxhigh => high"} onChange={(event) => set("effortMappings", event.currentTarget.value)} /><span className="field-hint">每行一条映射，未列出的强度原样转发。</span><ErrorMessage message={errors.effortMappings} /></label>
+      <label className="field"><span className="field-label">请求强度 → 上游强度</span><textarea data-ue-field="effortMappings" rows={3} disabled={busy} spellCheck={false} value={form.effortMappings} aria-invalid={Boolean(errors.effortMappings)} placeholder={"default => max\nlow => high"} onChange={(event) => set("effortMappings", event.currentTarget.value)} /><span className="field-hint">每行一条。default 用于未指定的强度；* 在未配置 default 时作为缺省值，并映射所有未单独列出的显式强度。具体强度映射优先于 *。</span><ErrorMessage message={errors.effortMappings} /></label>
     </UpstreamDisclosure>
   </>;
 }

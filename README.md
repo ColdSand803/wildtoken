@@ -370,21 +370,22 @@ curl 'http://127.0.0.1:3100/v1/models?upstream=openai' \
 
 ## 🧠 Reasoning Effort Mapping
 
-Providers do not agree on which reasoning efforts exist, so a channel can
-translate the effort a client asked for into one its upstream accepts. Configure
-it per channel under **Advanced settings**, one rewrite per line:
+Configure one mapping per line under **Model rules → Reasoning effort mapping**
+in the channel editor.
 
 ```text
-max => xhigh
+default => max
+low => high
 ```
 
-A request asking for `max` reaches that upstream asking for `xhigh`. An effort
-with no entry is forwarded unchanged, and the match ignores case.
+When the client omits the effort or sends `null` or a blank string, `default`
+is used; `*` is the fallback if `default` is absent. `*` also maps any explicit
+effort, such as `none`, to `max`. An exact explicit mapping takes precedence,
+so `low => high` still maps `low` to `high`. Matching ignores case.
 
-All three shapes a request can state its effort in are rewritten: the top-level
-`reasoning_effort`, the nested `reasoning.effort`, and the nested
-`output_config.effort`. Everything beside the effort — `thinking`, `verbosity`,
-`summary` — is left as the client sent it.
+Chat Completions defaults to the `reasoning_effort` field, Responses to
+`reasoning.effort`, and Anthropic Messages to `output_config.effort`. Exact
+mappings also support all three fields.
 
 Logs record all three stages: the effort the client asked for, the effort
 actually sent upstream, and the effort the response reported. Consecutive

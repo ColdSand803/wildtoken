@@ -74,7 +74,7 @@ func TestSegmentedRequestSnapshotsMatchContiguousCapture(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, model := range []string{"m", strings.Repeat("\u754c", 30)} {
-		sent, err := parsed.prepare(&model, "chat/completions", nil)
+		sent, _, err := parsed.prepare(&model, "chat/completions", nil)
 		if err != nil || sent.parts == nil {
 			t.Fatalf("prepare: %v, no segments", err)
 		}
@@ -99,7 +99,7 @@ func TestSegmentedRequestSnapshotsMatchContiguousCapture(t *testing.T) {
 	}
 
 	database := loggingTestDB(t)
-	sent, err := parsed.prepare(ptrTo("m"), "chat/completions", nil)
+	sent, _, err := parsed.prepare(ptrTo("m"), "chat/completions", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ func TestSSEReleasesRequestAfterFinalUsage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sent, err := parsed.prepare(ptrTo("m"), "messages", nil)
+	sent, _, err := parsed.prepare(ptrTo("m"), "messages", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +144,7 @@ func TestSegmentedPromptEstimateUsesTheForwardedBody(t *testing.T) {
 		t.Fatal(err)
 	}
 	model := strings.Repeat("mapped model ", 40)
-	sent, err := parsed.prepare(&model, "chat/completions", nil)
+	sent, _, err := parsed.prepare(&model, "chat/completions", nil)
 	if err != nil || sent.parts == nil {
 		t.Fatalf("prepare: %v, no segments", err)
 	}
