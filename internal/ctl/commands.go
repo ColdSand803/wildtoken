@@ -96,4 +96,5 @@ var commands = []Command{
 	command("logs overview", "GET", "/logs/overview", false),
 	command("logs daily", "GET", "/logs/daily", false),
 	command("logs clients", "GET", "/logs/clients", false),
+	command("logs options", "GET", "/logs/options", false),
 }

@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { appendLogCursor, mergeLogRows, needsLogResync } from "../web/src/logQuery.ts";
 
-const filters = { search: "", clientType: "", upstreamId: "", status: "" };
+const filters = {
+  search: "", upstreamId: "", upstreamName: "", tokenName: "", model: "", clientIP: "",
+  clientType: "", status: "",
+};
 const row = (id, status_code = 200) => ({ id, created_at: `time-${id}`, status_code });
 
 test("最新页的查询和推送去重，查询里更晚的行仍排在前面", () => {

@@ -204,10 +204,14 @@ func detachLogs(ctx context.Context, database *sql.DB, column string, id int64) 
 
 // LogFilter narrows a log listing. A nil field means the filter is not applied.
 type LogFilter struct {
-	UpstreamID *int64
-	Search     *string
-	Status     *string
-	ClientType *string
+	UpstreamID   *int64
+	UpstreamName *string
+	TokenName    *string
+	Model        *string
+	ClientIP     *string
+	Search       *string
+	Status       *string
+	ClientType   *string
 }
 
 // appendFilters adds the WHERE fragments and their bind values.
@@ -216,23 +220,29 @@ func (f LogFilter) appendFilters(query *strings.Builder, args []any) []any {
 		query.WriteString(" AND upstream_id = ?")
 		args = append(args, *f.UpstreamID)
 	}
-	if f.Search != nil {
-		// The wildcards are escaped so an operator searching for a literal '%'
-		// or '_' does not match every row.
-		escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(*f.Search)
-		pattern := "%" + escaped + "%"
-		query.WriteString(` AND (LOWER(model) LIKE LOWER(?) ESCAPE '\'` +
-			` OR LOWER(request_model) LIKE LOWER(?) ESCAPE '\'` +
-			` OR LOWER(upstream_model) LIKE LOWER(?) ESCAPE '\'` +
-			` OR LOWER(upstream_name) LIKE LOWER(?) ESCAPE '\'` +
-			` OR LOWER(downstream_token_name) LIKE LOWER(?) ESCAPE '\'` +
-			` OR LOWER(error) LIKE LOWER(?) ESCAPE '\'` +
-			` OR CAST(id AS TEXT) LIKE ? ESCAPE '\'` +
-			` OR CAST(status_code AS TEXT) LIKE ? ESCAPE '\')`)
-		for range 8 {
-			args = append(args, pattern)
+	// 每个框是一组条件。组内任一列命中即可，组间取交集。
+	contains := func(term *string, columns ...string) {
+		if term == nil {
+			return
 		}
+		query.WriteString(" AND (")
+		for i, column := range columns {
+			if i > 0 {
+				query.WriteString(" OR ")
+			}
+			// instr 按字面匹配，包括 %、_ 和反斜杠。
+			fmt.Fprintf(query, "instr(lower(%s), lower(?)) > 0", column)
+			args = append(args, *term)
+		}
+		query.WriteByte(')')
 	}
+	contains(f.UpstreamName, "upstream_name")
+	contains(f.TokenName, "downstream_token_name")
+	contains(f.ClientIP, "client_ip")
+	contains(f.Model, "model", "request_model", "upstream_model")
+	contains(f.Search, "model", "request_model", "upstream_model", "upstream_name",
+		"downstream_token_name", "client_ip", "error", "id", "status_code")
+
 	if f.Status != nil {
 		switch *f.Status {
 		case "2xx":
@@ -342,7 +352,7 @@ func scanLogListRow(row interface{ Scan(...any) error }) (models.RequestLogOut, 
 // LogQueryTimeout bounds how long one log listing may run.
 //
 // The status and search filters cannot use an index: status_code has none, and
-// the search is a leading-wildcard LIKE, which nothing can. LIMIT bounds the
+// the search matches substrings anywhere in the field. LIMIT bounds the
 // rows returned, not the rows examined, so a filter matching little or nothing
 // reads the whole table — holding one of the few pooled connections while the
 // proxy path waits for one. The deadline turns that into an error the operator

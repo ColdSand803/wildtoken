@@ -10,6 +10,10 @@
 
 /* ── 渠道表 ────────────────────────────────────────────── */
 
+.upstream-toolbar > .filter-select {
+  flex: 0 0 clamp(132px, 11vw, 160px);
+}
+
 .upstream-table {
   min-width: 960px;
 }
@@ -132,18 +136,23 @@
     border-right: 0;
   }
 
-  /* 渠道工具栏：搜索一行；状态筛选、列、视图切换一行；操作按钮一行。 */
+  /* 搜索和分组并排，状态与视图按钮排在下一行。 */
   .view-toolbar.upstream-toolbar {
-    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-columns: minmax(0, 1fr) 48px calc(2 * var(--control-h) + 4px);
   }
 
-  .upstream-toolbar > .filter-field:first-of-type,
+  .upstream-toolbar > .filter-field + .filter-select {
+    grid-column: 2 / -1;
+  }
+
   .upstream-toolbar > .toolbar-batch,
   .upstream-toolbar > .toolbar-actions {
     grid-column: 1 / -1;
+    order: 1;
   }
 
   .upstream-toolbar > .view-toggle-wrap {
+    grid-column: 3;
     order: 0;
     width: auto;
   }
@@ -158,34 +167,32 @@
     padding-inline: 8px;
     white-space: nowrap;
   }
+}
 
-  /* 日志工具栏：渠道 ID 和搜索一行；两个下拉一行；列、遮罩、刷新一行。 */
-  .log-toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
+@media (max-width: 760px), (orientation: portrait) and (max-width: 960px) {
+  .filter-select [role="combobox"],
+  .log-filter [role="combobox"] {
+    scroll-margin-bottom: calc(72px + env(safe-area-inset-bottom));
   }
+}
 
-  .log-toolbar > .log-filter {
+/* 按工具栏可用宽度换行，侧栏和主题留白不占筛选框的空间。 */
+@container log-toolbar (max-width: 1180px) {
+  .log-search-fields {
+    flex-basis: 100%;
+  }
+}
+
+@container log-toolbar (max-width: 720px) {
+  .log-filter-search {
+    flex-basis: calc(100% - var(--log-channel-width) - 8px);
+  }
+}
+
+@container log-toolbar (max-width: 540px) {
+  .log-filter-option,
+  .log-toolbar > .filter-select,
+  .log-toolbar > .filter-select + .filter-select {
     flex: 1 1 calc(50% - 4px);
-  }
-
-  .log-toolbar > .log-filter-channel {
-    flex: 0 0 96px;
-  }
-
-  /* 搜索框占满第一行剩下的宽度，下拉才会落到第二行。 */
-  .log-toolbar > .log-filter-channel + .log-filter {
-    flex: 1 1 calc(100% - 104px);
-  }
-
-  .log-toolbar > .toolbar-actions {
-    flex: 0 0 auto;
-    margin-inline-start: auto;
-  }
-
-  .log-toolbar > .toolbar-actions > button {
-    flex: 0 0 auto;
-    width: auto;
   }
 }

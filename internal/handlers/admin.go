@@ -569,14 +569,17 @@ func AdminListLogs(state *appstate.State) http.HandlerFunc {
 		// takes. Deep pages are what the cursor endpoint is for.
 		offset := clampInt32(queryInt32(query.Get("offset"), 0), 0, maxLogListOffset)
 
-		// The search term becomes eight LIKE patterns evaluated against every
-		// row the query examines, so its length is a multiplier on the cost of
-		// the whole scan. Nothing an operator types to find a request is longer
-		// than this.
+		term := func(key string) *string {
+			return boundedQueryString(query.Get(key), maxLogSearchChars)
+		}
 		filter := db.LogFilter{
-			UpstreamID: optionalQueryInt64(query.Get("upstream_id")),
-			Search:     boundedQueryString(query.Get("search"), maxLogSearchChars),
-			ClientType: boundedQueryString(query.Get("client_type"), maxLogSearchChars),
+			UpstreamID:   optionalQueryInt64(query.Get("upstream_id")),
+			UpstreamName: term("upstream_name"),
+			TokenName:    term("token_name"),
+			Model:        term("model"),
+			ClientIP:     term("client_ip"),
+			Search:       term("search"),
+			ClientType:   term("client_type"),
 		}
 		if status := query.Get("status"); status == "2xx" || status == "4xx" ||
 			status == "5xx" || status == "none" {
@@ -1048,6 +1051,17 @@ func AdminDailyUsage(state *appstate.State) http.HandlerFunc {
 			Today: today.Format(dashboardDateLayout),
 			Days:  days,
 		})
+	}
+}
+
+func AdminLogOptions(state *appstate.State) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		options, err := db.RecentLogOptions(r.Context(), state.DB)
+		if err != nil {
+			apperr.WriteError(w, err)
+			return
+		}
+		apperr.WriteJSON(w, http.StatusOK, options)
 	}
 }
 

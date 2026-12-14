@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { listLogClientTypes, listLogs } from "./api";
+import { listLogClientTypes, listLogOptions, listLogs } from "./api";
 import { clientTypeOptions } from "./clientTypes";
 import { LatestRequest } from "./driver/latestRequest";
-import { activeMatchesFilters, logMatchesFilters } from "./logFilter";
-import type { LogFilters } from "./logFilter";
+import { activeMatchesFilters, EMPTY_LOG_INPUTS, logMatchesFilters, logOptions } from "./logFilter";
+import type { LogFilters, LogInputs, LogOptions } from "./logFilter";
 import { appendLogCursor, mergeLogRows, needsLogResync } from "./logQuery";
 import type { LogCursor } from "./logQuery";
 import type { RequestLogPage } from "./types";
@@ -17,11 +17,10 @@ export function useLogQuery(onUnauthorized: (message: string) => void) {
   const [loading, setLoading] = useState(true);
   const [clientFilter, setClientFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
-  const [upstreamFilter, setUpstreamFilter] = useState("");
-  const [channelInput, setChannelInput] = useState("");
+  const [inputs, setInputs] = useState(EMPTY_LOG_INPUTS);
+  const [applied, setApplied] = useState(EMPTY_LOG_INPUTS);
   const [clientTypes, setClientTypes] = useState<string[]>([]);
-  const [searchInput, setSearchInput] = useState("");
-  const [search, setSearch] = useState("");
+  const [recent, setRecent] = useState<LogOptions | null>(null);
   const [pageSize, setPageSize] = useState(50);
   const [cursors, setCursors] = useState<LogCursor[]>([]);
   const [missedNew, setMissedNew] = useState(false);
@@ -32,14 +31,20 @@ export function useLogQuery(onUnauthorized: (message: string) => void) {
   const onLatestPage = cursors.length === 0;
   const fail = useFailure(onUnauthorized);
 
+  const filters = useMemo<LogFilters>(() => ({
+    ...applied,
+    upstreamId: applied.upstreamId.replace(/^0+(?=\d)/, ""),
+    clientType: clientFilter,
+    status: statusFilter,
+  }), [applied, clientFilter, statusFilter]);
+
   const load = useCallback(async (cursor?: LogCursor) => {
     const request = requests.start();
     const streamedBefore = streamNewest.current;
     setLoading(true);
     try {
       const loaded = await listLogs({
-        limit: pageSize, beforeCreatedAt: cursor?.created_at, beforeId: cursor?.id,
-        search, clientType: clientFilter, status: statusFilter, upstreamId: upstreamFilter,
+        ...filters, limit: pageSize, beforeCreatedAt: cursor?.created_at, beforeId: cursor?.id,
       }, request.signal);
       if (!request.current()) return;
       setPage(loaded);
@@ -51,7 +56,7 @@ export function useLogQuery(onUnauthorized: (message: string) => void) {
     } finally {
       if (request.current()) setLoading(false);
     }
-  }, [requests, fail, pageSize, search, clientFilter, statusFilter, upstreamFilter]);
+  }, [requests, fail, pageSize, filters]);
 
   useEffect(() => {
     void load(cursors.at(-1));
@@ -67,18 +72,21 @@ export function useLogQuery(onUnauthorized: (message: string) => void) {
     backToLatest();
   }
 
-  useEffect(() => {
-    if (searchInput === search) return;
-    const timer = setTimeout(() => { setSearch(searchInput); backToLatest(); }, 400);
-    return () => clearTimeout(timer);
-  }, [searchInput, search, backToLatest]);
+  function changeInput(field: keyof LogInputs, value: string) {
+    setInputs((current) => current[field] === value ? current : { ...current, [field]: value });
+  }
 
   useEffect(() => {
-    const value = channelInput.replace(/^0+(?=\d)/, "");
-    if (value === upstreamFilter) return;
-    const timer = setTimeout(() => { setUpstreamFilter(value); backToLatest(); }, 400);
+    if (inputs === applied) return;
+    const timer = setTimeout(() => { setApplied(inputs); backToLatest(); }, 400);
     return () => clearTimeout(timer);
-  }, [channelInput, upstreamFilter, backToLatest]);
+  }, [inputs, applied, backToLatest]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    listLogOptions(controller.signal).then(setRecent).catch(() => {});
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     let current = true;
@@ -91,10 +99,6 @@ export function useLogQuery(onUnauthorized: (message: string) => void) {
     else setMissedNew(true);
   }, [load, onLatestPage]);
   const stream = useLogStream(true, onResync);
-  const filters = useMemo<LogFilters>(
-    () => ({ upstreamId: upstreamFilter, clientType: clientFilter, status: statusFilter, search }),
-    [upstreamFilter, clientFilter, statusFilter, search],
-  );
 
   useEffect(() => {
     if (onLatestPage) {
@@ -125,6 +129,8 @@ export function useLogQuery(onUnauthorized: (message: string) => void) {
 
   const activeFromPage = page?.active ?? [];
   const activeLatest = stream.connected ? stream.active : activeFromPage;
+  const options = useMemo(() => logOptions(recent, [...activeLatest, ...stream.logs, ...(page?.items ?? [])]),
+    [recent, activeLatest, stream.logs, page?.items]);
   const active = onLatestPage
     ? activeLatest.filter((request) => activeMatchesFilters(request, filters))
     : [];
@@ -134,7 +140,7 @@ export function useLogQuery(onUnauthorized: (message: string) => void) {
   return {
     logs, loading, error, active, activeLatest, activeTotal, clientOptions,
     connected: stream.connected, rpm: stream.rpm ?? page?.recent_rpm ?? null, tpm: stream.tpm ?? page?.recent_tpm ?? null,
-    searchInput, setSearchInput, channelInput, setChannelInput, clientFilter, statusFilter,
+    inputs, changeInput, options, clientFilter, statusFilter,
     changeClient: (value: string) => applyFilter(setClientFilter, value),
     changeStatus: (value: string) => applyFilter(setStatusFilter, value),
     pageSize, pageNumber: cursors.length + 1, onLatestPage, hasMore, missedNew, goLatest,

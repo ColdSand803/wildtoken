@@ -140,7 +140,7 @@
   .panel-head .actions button,
   .modal-actions button,
   .modal-footer button,
-  .pager button,
+  .pager:not(.log-pager) button,
   .log-pager .pager-actions button {
     flex: 1 1 0;
     min-width: min(140px, 100%);
@@ -170,57 +170,12 @@
     overflow-wrap: anywhere;
   }
 
-  .log-toolbar {
-    align-items: stretch;
-    display: grid;
-    gap: 10px;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    margin-top: 0;
-    width: 100%;
-  }
-
-  .log-toolbar > button {
-    grid-column: 1 / -1;
-    min-width: 72px;
-  }
-
-  /* 刷新 used to be a direct child and got the rule above. Wrapped, the group
-     is the grid item, so it takes the full-width span and the auto margin
-     comes off — there is no right edge to push against in a grid. */
-  .log-toolbar > .toolbar-actions {
-    grid-column: 1 / -1;
-    margin-inline-start: 0;
-  }
-
-  .log-toolbar > .toolbar-actions > button {
-    flex: 1 1 0;
-  }
-
-  .log-toolbar > .log-sensitive-toggle {
-    grid-column: auto;
-    justify-self: start;
-    min-width: 34px;
-    width: 34px;
-  }
-
   .log-new-entries-notice {
     align-items: stretch;
     flex-direction: column;
   }
 
   .log-new-entries-notice button {
-    width: 100%;
-  }
-
-  .log-filter {
-    min-width: 0;
-  }
-
-  .log-filter select,
-  .log-filter input,
-  /* 渠道 ID 框在 base.css 里单独收窄过，特异性高一级，这里要重新点名盖回去。 */
-  .log-filter-channel input {
-    min-width: 0;
     width: 100%;
   }
 
@@ -275,10 +230,8 @@
     flex: 1 1 auto;
   }
 
-  .log-pager .pager-size-field select {
+  .log-pager .pager-size-field .filter-select {
     flex: 1 1 auto;
-    min-width: 0;
-    width: 100%;
   }
 
   .grid-form {
@@ -584,8 +537,7 @@
     padding: 0 8px;
   }
 
-  .summary-strip,
-  .log-toolbar {
+  .summary-strip {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -601,14 +553,8 @@
     border-bottom: 0;
   }
 
-  .log-toolbar > button,
-  .log-toolbar > .toolbar-actions > button,
   .modal-footer button {
     width: 100%;
-  }
-
-  .log-toolbar > .log-sensitive-toggle {
-    width: 34px;
   }
 
   .modal-footer {

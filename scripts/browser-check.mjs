@@ -910,7 +910,7 @@ async function main() {
       // 只豁免有取消语义的读取，其他端点的中断仍然报错。
       const path = new URL(url).pathname;
       const cancellableRead = request?.method === "GET"
-        && /^\/api\/admin\/(?:logs\/(?:stream)?|upstreams\/|tokens\/|groups\/|settings\/|system)$/.test(path);
+        && /^\/api\/admin\/(?:logs\/(?:stream|options)?|upstreams\/|tokens\/|groups\/|settings\/|system)$/.test(path);
       const modelPreview = request?.method === "POST" && path === "/api/admin/upstreams/fetch-models";
       if ((event.canceled || event.errorText === "net::ERR_ABORTED") && (cancellableRead || modelPreview)) return;
       if (responded.has(event.requestId)) return;
@@ -944,6 +944,7 @@ async function main() {
         () => document.querySelector("dialog.admin-token-dialog[open]") === null,
         { label: "登录框关闭" },
       );
+      assertEqual(await page.count(".admin-token-dialog input[type=password]"), 0, "登录后移除密码框");
       const stored = await page.evaluate(() => localStorage.getItem("wildtoken_admin_token"));
       assertEqual(stored, ADMIN_TOKEN, "令牌落盘");
     });
@@ -978,6 +979,39 @@ async function main() {
         return row?.querySelector("[data-col=groups]")?.textContent?.trim() ?? null;
       });
       assert(text?.includes("vip"), `分组格应含 vip，实际 ${JSON.stringify(text)}`);
+    });
+
+    await check("渠道按所属分组筛选，切换视图和重置分组保留其他条件", async () => {
+      const select = async (field, value) => {
+        await page.click(`#upstream-${field}-trigger`);
+        await page.click(`#upstream-${field}-panel:popover-open [data-select-value="${value}"]`);
+      };
+      const search = '.upstream-toolbar input[type="search"]';
+      try {
+        await select("group", seeded.vipId);
+        assertEqual(await page.text("#upstream-group-trigger"), "vip", "所选分组");
+        assertEqual(await page.count(".upstream-row-check"), 1, "vip 组的渠道数");
+        assertEqual(await page.text('.upstream-table td[data-col="id"]'), String(seeded.autoId), "vip 组的渠道");
+        assertEqual(await page.count(".archived-panel"), 0, "其他分组的归档渠道应隐藏");
+        await page.click('button[aria-label="卡片视图"]');
+        assertEqual(await page.count(".channel-card"), 1, "筛选后的卡片数");
+        assertEqual(await page.count(`[data-card-upstream-id="${seeded.autoId}"]`), 1, "卡片保留分组");
+        await page.click('button[aria-label="列表视图"]');
+        await select("group", 1);
+        assertEqual(await page.text("#upstream-group-trigger"), "default", "默认分组");
+        assertEqual(await page.count(".archived-panel"), 1, "默认分组的归档渠道应显示");
+        await select("status", "enabled");
+        await page.fill(search, "auto-weight");
+        assertEqual(await page.count(".upstream-row-check"), 0, "分组与搜索取交集");
+        await select("group", "");
+        assertEqual(await page.text("#upstream-status-trigger"), "启用", "重置分组保留状态");
+        assertEqual(await page.count(".upstream-row-check"), 1, "重置分组保留搜索词");
+      } finally {
+        if (await page.count(".upstream-cards-grid")) await page.click('button[aria-label="列表视图"]');
+        await page.fill(search, "");
+        await select("status", "");
+        await select("group", "");
+      }
     });
 
     await check("自动权重渠道显示有效/基础双值", async () => {
@@ -1710,11 +1744,12 @@ async function main() {
         );
         card.querySelector(".channel-card-action").click();
       });
-      await page.waitForSelector("dialog.upstream-dialog[open]", { label: "编辑对话框" });
+      await page.waitForSelector(`${UPSTREAM_EDITOR} .key-row-secret[type=password]`, { label: "已保存的 Key 默认遮罩" });
       await page.click("dialog.upstream-dialog[open] .icon-close");
       await page.waitFor(() => document.querySelector("dialog.upstream-dialog[open]") === null, {
         label: "编辑对话框关闭",
       });
+      assertEqual(await page.count("input[type=password]"), 0, "关闭编辑器后渠道页不保留密码框");
       // 换回列表视图，后面的检查都按表格写的。
       await page.click("button[aria-label='列表视图']");
       await page.waitForSelector("table.upstream-table", { label: "表格视图" });
@@ -2397,6 +2432,13 @@ async function main() {
       assert(measured.channelWidth <= 210, `渠道列 ${measured.channelWidth}px，太宽`);
     });
 
+    const selectFilter = async (label, value) => {
+      const trigger = `.log-toolbar button[aria-label="${label}"]`;
+      await page.click(trigger);
+      const panel = await page.evaluate((selector) => document.querySelector(selector).getAttribute("aria-controls"), trigger);
+      await page.click(`#${panel}:popover-open [data-select-value="${value}"]`);
+    };
+
     await check("客户端筛选包含服务端全库清单", async () => {
       const clients = await page.evaluate(async () => {
         const response = await fetch("/api/admin/logs/clients", {
@@ -2406,11 +2448,13 @@ async function main() {
         return (await response.json()).client_types;
       });
       assert(clients.length > 0, "没有客户端清单可验证");
+      await page.click("#log-client-select-trigger");
       const options = await page.waitFor((clients) => {
-        const select = document.querySelector('.log-toolbar select[aria-label="按客户端筛选日志"]');
-        const values = [...select.options].map((option) => option.value);
+        const items = document.querySelectorAll("#log-client-select-panel:popover-open [role=option]");
+        const values = [...items].map((option) => option.dataset.selectValue);
         return clients.every((client) => values.includes(client)) ? values : false;
       }, { label: "全库客户端清单" }, clients);
+      await page.click("#log-client-select-trigger");
       assertEqual(options[0], "", "默认项应表示全部客户端");
       assertEqual(new Set(options).size, options.length, "客户端选项不能重复");
     });
@@ -2422,29 +2466,16 @@ async function main() {
       const collect = (event) => seen.push(event.request.url);
       cdp.on("Network.requestWillBeSent", collect);
 
-      await page.evaluate(() => {
-        const select = [...document.querySelectorAll(".log-toolbar select")].find((node) =>
-          node.textContent.includes("全部状态"),
-        );
-        const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set;
-        setter.call(select, "5xx");
-        select.dispatchEvent(new Event("change", { bubbles: true }));
-      });
-      await sleepInPage(page, 600);
-
-      const hit = seen.some((url) => url.includes("/api/admin/logs/") && url.includes("status=5xx"));
-      assert(hit, `没发出带 status=5xx 的请求：${seen.filter((u) => u.includes("logs/")).slice(-3)}`);
-
-      // 换回全部，别把后续检查留在空结果上。
-      await page.evaluate(() => {
-        const select = [...document.querySelectorAll(".log-toolbar select")].find((node) =>
-          node.textContent.includes("全部状态"),
-        );
-        const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set;
-        setter.call(select, "");
-        select.dispatchEvent(new Event("change", { bubbles: true }));
-      });
-      await sleepInPage(page, 600);
+      try {
+        await selectFilter("按状态码筛选日志", "5xx");
+        await sleepInPage(page, 600);
+        const hit = seen.some((url) => url.includes("/api/admin/logs/") && url.includes("status=5xx"));
+        assert(hit, `没发出带 status=5xx 的请求：${seen.filter((u) => u.includes("logs/")).slice(-3)}`);
+      } finally {
+        cdp.off("Network.requestWillBeSent", collect);
+        await selectFilter("按状态码筛选日志", "");
+        await sleepInPage(page, 600);
+      }
     });
 
     await check("搜索框防抖后带上 search 参数", async () => {
@@ -2462,30 +2493,42 @@ async function main() {
 
     /* 渠道不再给下拉：ID 就写在每行的渠道格里，输入框只要把数字送进
        upstream_id。先从行上读一个真 ID，再把它打进去。 */
-    await check("渠道 ID 输入框按 ID 筛并带上 upstream_id 参数", async () => {
+    await check("渠道 ID 筛选框紧凑，点击清空后移除 upstream_id", async () => {
       const channelID = await page.evaluate(() => {
         const strong = document.querySelector("table.log-table tbody tr .channel-stack strong");
         return (strong?.textContent ?? "").replace(/^#/, "").trim();
       });
       assert(/^\d+$/.test(channelID), `渠道格里没读到 ID：「${channelID}」`);
 
+      const clear = '.log-filter-channel button[aria-label="清空渠道 ID"]';
+      assertEqual(await page.count(clear), 0, "空输入框不显示清空按钮");
+
       const seen = [];
-      const collect = (event) => seen.push(event.request.url);
+      const collect = (event) => {
+        const url = new URL(event.request.url);
+        if (url.pathname === "/api/admin/logs/") seen.push(url.searchParams);
+      };
       cdp.on("Network.requestWillBeSent", collect);
       try {
-        await page.fill(".log-filter-channel input", channelID);
+        await page.fill(".log-filter-channel input", `#00${channelID}`);
         await sleepInPage(page, 900);
-        const hits = seen.filter(
-          (url) => url.includes("/api/admin/logs/") && url.includes(`upstream_id=${channelID}`),
-        );
-        assert(hits.length > 0, `没发出带 upstream_id=${channelID} 的请求`);
+        assertEqual(seen.at(-1)?.get("upstream_id"), channelID, "按渠道 ID 查询");
+
+        const width = await page.evaluate(() => document.querySelector(".log-filter-channel input").offsetWidth);
+        assert(width > 0 && width <= 96, `渠道 ID 框宽度异常：${width}px`);
+        assertEqual(await page.text(".log-filter-prefix"), "#", "渠道 ID 使用框内 # 前缀");
+        await page.click(clear);
+        assertEqual(await page.count(clear), 0, "清空后隐藏按钮");
+        assert(await page.evaluate(() => {
+          const input = document.querySelector(".log-filter-channel input");
+          return input.value === "" && document.activeElement === input;
+        }), "清空后应聚焦渠道 ID 输入框");
+
+        await sleepInPage(page, 900);
+        assertEqual(seen.at(-1)?.has("upstream_id"), false, "清空后查询不带 upstream_id");
       } finally {
         cdp.off("Network.requestWillBeSent", collect);
       }
-
-      // 清空，后面的检查要靠完整列表。
-      await page.fill(".log-filter-channel input", "");
-      await sleepInPage(page, 900);
     });
 
 
@@ -2793,11 +2836,6 @@ async function main() {
           .map((node) => Number(node.textContent.replace(/^#/, ""))).sort((a, b) => a - b);
         return JSON.stringify(shown) === JSON.stringify(ids);
       }, { label: `在途渠道 ${expected}`, timeout: 5000 }, [...expected].sort((a, b) => a - b));
-      const selectFilter = async (label, value) => page.evaluate((name, next) => {
-        const select = document.querySelector(`.log-toolbar select[aria-label="${name}"]`);
-        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(select, next);
-        select.dispatchEvent(new Event("change", { bubbles: true }));
-      }, label, value);
       const elapsed = async () => page.evaluate(() =>
         parseFloat(document.querySelector("tr.log-row--active .duration-time")?.textContent ?? ""));
 
@@ -2849,6 +2887,23 @@ async function main() {
         await page.fill(".log-filter-channel input", "");
         await channelIDs(all);
 
+        await page.fill("#log-tokenName", first.tokenName);
+        await channelIDs([first.id]);
+        await page.fill("#log-model", second.model);
+        await channelIDs([]);
+        await page.fill("#log-model", first.model);
+        await channelIDs([first.id]);
+        await page.fill("#log-upstreamName", second.name);
+        await channelIDs([]);
+        await page.fill("#log-upstreamName", first.name);
+        await channelIDs([first.id]);
+        await page.fill("#log-clientIP", "not-an-ip");
+        await channelIDs([]);
+        for (const field of ["tokenName", "model", "upstreamName", "clientIP"]) {
+          await page.fill(`#log-${field}`, "");
+        }
+        await channelIDs(all);
+
         for (const search of [first.name, first.model, first.tokenName]) {
           await page.fill("#log-search", search);
           await channelIDs([first.id]);
@@ -2879,8 +2934,9 @@ async function main() {
       } finally {
         for (const release of heldFilterResponses) release();
         await Promise.all(pending);
-        await page.fill(".log-filter-channel input", "");
-        await page.fill("#log-search", "");
+        for (const field of ["tokenName", "model", "upstreamName", "clientIP", "upstreamId", "search"]) {
+          await page.fill(`#log-${field}`, "");
+        }
         await selectFilter("按客户端筛选日志", "");
         await selectFilter("按状态码筛选日志", "");
         await channelIDs([]);

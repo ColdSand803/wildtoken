@@ -10,7 +10,7 @@ import {
   getUpstream,
   revealUpstreamKey,
   importUpstreams,
-  listGroups,
+  listGroupsFull,
   listUpstreams,
   setUpstreamArchived,
   setUpstreamEnabled,
@@ -30,6 +30,7 @@ import {
   ChannelImportDialog,
   QuickImportDialog,
 } from "../components/ImportExportDialogs";
+import { FilterSelect } from "../components/FilterSelect";
 import { ModelTestDialog } from "../components/ModelTestDialog";
 import { UpstreamDialog } from "../components/UpstreamDialog";
 import type { UpstreamPayload } from "../components/UpstreamDialog";
@@ -57,7 +58,14 @@ import type {
   UpstreamStats,
 } from "../types";
 
-type StatusFilter = "" | "enabled" | "disabled" | "effective-zero";
+const STATUS_OPTIONS = [
+  { value: "", label: "全部状态" },
+  { value: "enabled", label: "启用" },
+  { value: "disabled", label: "停用" },
+  { value: "effective-zero", label: "有效权重为 0" },
+] as const;
+
+type StatusFilter = typeof STATUS_OPTIONS[number]["value"];
 
 /** 把渠道的每把 key 取回明文：复制和撤销删除要带着它们建新渠道。 */
 async function revealAllKeys(upstream: Upstream): Promise<DraftKey[]> {
@@ -81,7 +89,8 @@ const VIEW_STORAGE_KEY = "wildtoken_upstream_view";
  */
 export function UpstreamsPage({ onUnauthorized }: { onUnauthorized: (message: string) => void }) {
   const { items: upstreams, update: setUpstreams, loading, error, refreshing, reload } = useListResource(listUpstreams, onUnauthorized);
-  const [groups, setGroups] = useState<Array<{ id: number; name: string }>>([]);
+  const { items: groups, reload: reloadGroups, error: groupError } = useListResource(listGroupsFull, onUnauthorized);
+  const [groupFilter, setGroupFilter] = useState("");
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<StatusFilter>("");
   const { pendingIds, run: runRowAction } = useKeyedActions<number>();
@@ -136,12 +145,11 @@ export function UpstreamsPage({ onUnauthorized }: { onUnauthorized: (message: st
   const confirm = useConfirm();
   const fail = useFailure(onUnauthorized);
 
-  /* 分组只为表单里的多选服务，拿不到不影响列表。 */
-  useEffect(() => {
-    listGroups()
-      .then(setGroups)
-      .catch(() => setGroups([]));
-  }, []);
+  const groupOptions = [
+    { value: "", label: "全部分组" },
+    ...groups.map(({ id, name }) => ({ value: String(id), label: name })),
+  ];
+  const groupId = groups.find(({ id }) => String(id) === groupFilter)?.id;
 
   /* 统计和健康只给卡片视图用，列表视图不请求——省两次没人看的往返。 */
   const reloadCards = useCallback(() => {
@@ -160,6 +168,7 @@ export function UpstreamsPage({ onUnauthorized }: { onUnauthorized: (message: st
   /** 「刷新」按钮：卡片视图下连统计和健康一起重拉。 */
   function refresh() {
     void reload();
+    void reloadGroups();
     if (view === "grid") reloadCards();
   }
 
@@ -172,6 +181,7 @@ export function UpstreamsPage({ onUnauthorized }: { onUnauthorized: (message: st
   const active = upstreams.filter((u) => !u.archived);
 
   const matchesQuery = (upstream: Upstream) => {
+    if (groupId !== undefined && !upstream.group_ids.includes(groupId)) return false;
     const q = query.trim().toLowerCase();
     if (!q) return true;
     return [
@@ -186,8 +196,7 @@ export function UpstreamsPage({ onUnauthorized }: { onUnauthorized: (message: st
       .includes(q);
   };
 
-  /* 归档区只吃搜索词：状态筛选描述的是路由状态，而归档渠道本就不参与
-     路由，拿它去筛只会把折叠区筛成空的。 */
+  // 归档区按分组和搜索词筛选，忽略路由状态。
   const archived = upstreams.filter((u) => u.archived && matchesQuery(u));
   // 摘要里的归档数是总数，和「渠道」「启用」一样不随搜索词变。
   const archivedTotal = upstreams.length - active.length;
@@ -284,9 +293,7 @@ export function UpstreamsPage({ onUnauthorized }: { onUnauthorized: (message: st
       setImportResult(result);
       await reload();
       // 导入可能按名字新建了分组；不重拉的话分组列显示成 #id，编辑时也选不到。
-      void listGroups()
-        .then(setGroups)
-        .catch(() => undefined);
+      void reloadGroups();
       const tone = result.failed > 0 ? "warn" : "ok";
       toast(`新建 ${result.created} · 更新 ${result.updated} · 跳过 ${result.skipped} · 失败 ${result.failed}`, { tone });
     } catch (err) {
@@ -524,28 +531,40 @@ export function UpstreamsPage({ onUnauthorized }: { onUnauthorized: (message: st
         </div>
 
         <div className="view-toolbar upstream-toolbar">
-          <label className="filter-field">
+          <form className="filter-field" role="search" autoComplete="off" onSubmit={(event) => event.preventDefault()}>
             <input
+              id="upstream-search"
+              name="q"
               type="search"
+              inputMode="search"
+              enterKeyHint="search"
               autoComplete="off"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              data-1p-ignore="true"
+              data-lpignore="true"
+              data-form-type="other"
               aria-label="搜索渠道"
               placeholder="名称、Base URL、模型…"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
-          </label>
-          <label className="filter-field">
-            <select
-              aria-label="按状态筛选渠道"
-              value={status}
-              onChange={(event) => setStatus(event.target.value as StatusFilter)}
-            >
-              <option value="">全部</option>
-              <option value="enabled">启用</option>
-              <option value="disabled">停用</option>
-              <option value="effective-zero">有效权重为 0</option>
-            </select>
-          </label>
+          </form>
+          <FilterSelect
+            id="upstream-group"
+            label="按分组筛选渠道"
+            value={String(groupId ?? "")}
+            options={groupOptions}
+            onChange={setGroupFilter}
+          />
+          <FilterSelect
+            id="upstream-status"
+            label="按状态筛选渠道"
+            value={status}
+            options={STATUS_OPTIONS}
+            onChange={(value) => setStatus(value as StatusFilter)}
+          />
           {/* 批量条只在有选中时出现，和旧版一致。 */}
           <div className="toolbar-batch" hidden={visibleSelected.length === 0}>
             <button type="button" className="secondary" disabled={pendingBatches.has("enabled")} onClick={() => void batchSetEnabled(true)}>
@@ -624,6 +643,7 @@ export function UpstreamsPage({ onUnauthorized }: { onUnauthorized: (message: st
         </div>
 
         <LoadError error={error} label="渠道" onRetry={refresh} />
+        <LoadError error={groupError} label="分组" onRetry={reloadGroups} />
 
         {/* 卡片视图和表格视图二选一。两边用同一份 filtered，筛选和排序不分家。 */}
         {view === "grid" ? (
@@ -636,7 +656,7 @@ export function UpstreamsPage({ onUnauthorized }: { onUnauthorized: (message: st
                 <p className="cards-empty-sub">
                   {active.length === 0
                     ? "还没有配置上游渠道。创建后即可按优先级与模型规则路由请求。"
-                    : "当前筛选条件下没有结果。可调整搜索词或状态筛选。"}
+                    : "可调整搜索词、分组或状态筛选。"}
                 </p>
               </div>
             ) : (
