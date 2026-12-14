@@ -1,12 +1,16 @@
 package app
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/liguangsheng/wildtoken/internal/config"
+	"github.com/liguangsheng/wildtoken/internal/db"
 	"github.com/liguangsheng/wildtoken/internal/models"
 )
 
@@ -48,6 +52,53 @@ func TestARedirectDowngradingToHTTPIsRefused(t *testing.T) {
 	downgraded, _ := http.NewRequest(http.MethodGet, "http://api.example.com/v1", nil)
 	if err := guardRedirect(downgraded, original); err == nil {
 		t.Error("a redirect from https to http was followed")
+	}
+}
+
+// Opening a connection takes no lock. With auto_vacuum among the connection
+// parameters every new pooled connection opened a write transaction, so while a
+// long writer held the lock a plain read failed with SQLITE_BUSY.
+func TestANewConnectionReadsWhileAWriterHoldsTheLock(t *testing.T) {
+	ctx := context.Background()
+	settings := config.Default().Database
+	settings.URL = "sqlite:" + filepath.Join(t.TempDir(), "wildtoken.db") + "?mode=rwc"
+	database, err := openDatabase(ctx, settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	if err := db.Init(ctx, database); err != nil {
+		t.Fatal(err)
+	}
+
+	// Set once by Init, the mode still reaches a new file.
+	var mode int64
+	if err := database.QueryRow("PRAGMA auto_vacuum").Scan(&mode); err != nil || mode != 2 {
+		t.Fatalf("auto_vacuum = %d (%v), want 2 (incremental)", mode, err)
+	}
+
+	writer, err := database.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Rollback()
+	if _, err := writer.Exec("UPDATE runtime_settings SET revision = revision + 1"); err != nil {
+		t.Fatal(err)
+	}
+
+	// A second pool, so the read has to open a connection of its own.
+	started := time.Now()
+	reader, err := openDatabase(ctx, settings)
+	if err != nil {
+		t.Fatalf("open while the write lock is held: %v", err)
+	}
+	defer reader.Close()
+	var channels int64
+	if err := reader.QueryRow("SELECT COUNT(*) FROM upstreams").Scan(&channels); err != nil {
+		t.Fatalf("read on a new connection: %v", err)
+	}
+	if waited := time.Since(started); waited > time.Second {
+		t.Errorf("the read waited %v for the write lock", waited)
 	}
 }
 

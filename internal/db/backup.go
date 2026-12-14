@@ -26,7 +26,7 @@ func Backup(ctx context.Context, database *sql.DB, path string) error {
 	}
 	file.Close()
 
-	if _, err := database.ExecContext(ctx, "VACUUM INTO ?", path); err != nil {
+	if err := vacuum(ctx, database, "VACUUM INTO ?", path); err != nil {
 		return fmt.Errorf("copy the database: %w", err)
 	}
 

@@ -193,7 +193,7 @@ func SealSecrets(ctx context.Context, db *sql.DB, key, previous *secret.Cipher) 
 // failure only leaves the old copies where they were.
 func scrubPlaintext(ctx context.Context, db *sql.DB) {
 	started := time.Now()
-	if _, err := db.ExecContext(ctx, "VACUUM"); err != nil {
+	if err := vacuum(ctx, db, "VACUUM"); err != nil {
 		slog.Warn("could not vacuum plaintext credentials out of free space", "error", err)
 		return
 	}

@@ -56,6 +56,9 @@ func seedPromptTemplatesOnce(ctx context.Context, db *sql.DB) error {
 // SQLite runtime settings WildToken depends on.
 func Init(ctx context.Context, db *sql.DB) error {
 	statements := []string{
+		// First: journal_mode or the first table would write page 1 of a new
+		// file and fix it without auto-vacuum.
+		incrementalVacuum,
 		"PRAGMA journal_mode=WAL;",
 		"PRAGMA foreign_keys=ON;",
 		createUpstreams,
@@ -290,6 +293,30 @@ func widenRuntimeSettingsLimits(ctx context.Context, db *sql.DB) error {
 		}
 	}
 	return tx.Commit()
+}
+
+// incrementalVacuum asks for incremental auto-vacuum. The mode belongs to the
+// file, and asking opens a write transaction that rewrites page 1 even when the
+// mode is already set, so it is asked only where a file is made or rebuilt,
+// never once per connection.
+const incrementalVacuum = "PRAGMA auto_vacuum = INCREMENTAL;"
+
+// vacuum runs a VACUUM statement on a connection that asked for incremental
+// auto-vacuum. VACUUM gives the file it builds the mode its connection asked
+// for, or the source's mode when it asked for none, so this is what turns a
+// database from before incremental mode into one.
+func vacuum(ctx context.Context, database *sql.DB, statement string, args ...any) error {
+	conn, err := database.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+
+	if _, err := conn.ExecContext(ctx, incrementalVacuum); err != nil {
+		return err
+	}
+	_, err = conn.ExecContext(ctx, statement, args...)
+	return err
 }
 
 // CheckAutoVacuum warns when incremental auto-vacuum is not active, which means
