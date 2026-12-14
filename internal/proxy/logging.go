@@ -41,7 +41,7 @@ const (
 	// hundreds of entries, so past the budget a body keeps only its length.
 	logQueueBodyBudget = 256 << 20
 	// chunkCollectionInterval spaces out chunk collection, which reads every
-	// stored body record.
+	// stored body record and every chunk id.
 	chunkCollectionInterval = 10 * time.Minute
 )
 

@@ -202,12 +202,12 @@ func TestCollectingChunksKeepsWhatAStoredBodyLists(t *testing.T) {
 
 	// What the kept row lists, shared prefix included, is all still there.
 	var listed int64
-	marks, _, last, err := markLogChunks(ctx, database)
+	mark, err := markLogChunks(ctx, database)
 	if err != nil {
 		t.Fatalf("mark: %v", err)
 	}
-	for id := int64(1); id <= last; id++ {
-		if marks.has(id) {
+	for id := int64(1); id <= mark.lastChunk; id++ {
+		if mark.marks.has(id) {
 			listed++
 		}
 	}
@@ -250,6 +250,75 @@ func TestCollectionSparesAChunkListedDuringItsSweep(t *testing.T) {
 	if err := json.Unmarshal([]byte(readSnapshot(t, database, reused, LogSnapshotDownstreamRequest)), &got); err != nil ||
 		got.Body.Text != body {
 		t.Fatalf("the row written during the sweep lost its body (%v)", err)
+	}
+}
+
+// The collector lists chunk ids from the hash index. Read from the table, the
+// ids cost every page of stored body data.
+func TestChunkIDsAreReadFromTheHashIndex(t *testing.T) {
+	if plan := queryPlan(t, memoryDB(t), selectChunkIDs); !strings.Contains(plan, "COVERING INDEX") {
+		t.Errorf("plan = %q, want a covering index scan", plan)
+	}
+}
+
+// The collector's write transactions leave other writers a way in. A writer
+// that finds the lock taken retries now and then; transactions back to back
+// left it no free moment, and it failed once its busy timeout ran out.
+func TestCollectionLetsAWriterInBetweenItsTransactions(t *testing.T) {
+	database := openContendedDB(t, SQLiteTxLock)
+	ctx := context.Background()
+
+	// Unlisted chunks for several sweeps.
+	const chunks = 6 * chunkSweepBatchSize
+	tx, err := database.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range chunks {
+		if _, err := tx.Exec("INSERT INTO log_chunks (hash, size, codec, data) VALUES (?, 1, 0, x'00')",
+			[]byte(fmt.Sprintf("%032d", i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+
+	// A writer that gives up well before the sweeps are done, on a connection
+	// taken before they start.
+	writer, err := database.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	if _, err := writer.ExecContext(ctx, "PRAGMA busy_timeout = 600"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Each sweep holds the lock the way one deleting large chunks would.
+	sweeping := make(chan struct{})
+	var once sync.Once
+	duringChunkSweep = func() {
+		once.Do(func() { close(sweeping) })
+		time.Sleep(150 * time.Millisecond)
+	}
+	defer func() { duringChunkSweep = nil }()
+
+	collected := make(chan error, 1)
+	go func() {
+		n, err := CollectLogChunks(ctx, database)
+		if err == nil && n != chunks {
+			err = fmt.Errorf("collected %d chunks, want %d", n, chunks)
+		}
+		collected <- err
+	}()
+
+	<-sweeping
+	if _, err := writer.ExecContext(ctx, "UPDATE runtime_settings SET revision = revision + 1"); err != nil {
+		t.Errorf("a writer failed while the collector ran: %v", err)
+	}
+	if err := <-collected; err != nil {
+		t.Fatal(err)
 	}
 }
 
