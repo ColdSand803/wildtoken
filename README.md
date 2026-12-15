@@ -289,6 +289,9 @@ curl http://127.0.0.1:3100/v1/chat/completions \
   -d '{"model":"gpt-4o-mini","messages":[{"role":"user","content":"hello"}]}'
 ```
 
+A client no built-in rule recognizes is logged under the first product name in
+its User-Agent: `curl/8.13.0` becomes `curl`.
+
 A request may name the client actually sending it in `X-Real-Client: evo`.
 When that differs from the type read from the other headers, the log's client
 column shows `evo → pi`. The header is not forwarded: the upstream sees only

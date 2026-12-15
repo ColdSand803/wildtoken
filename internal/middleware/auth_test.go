@@ -161,15 +161,80 @@ func TestRecognizesDeepseekHarnessOnEitherProtocol(t *testing.T) {
 // happens to contain them.
 func TestClientsContainingPiAreNotMistakenForIt(t *testing.T) {
 	for userAgent, want := range map[string]string{
-		"GitHubCopilotChat/0.35.0": "unknown",
-		"rapidapi-client/1.0":      "unknown",
-		"happing/2.0":              "unknown",
+		"GitHubCopilotChat/0.35.0": "githubcopilotchat",
+		"rapidapi-client/1.0":      "rapidapi-client",
+		"happing/2.0":              "happing",
+		"pie/0.0.0":                "pie",
 		"opencode/1.0":             "opencode",
 	} {
 		request := requestWithHeaders(map[string]string{"user-agent": userAgent})
 		if got := DetectClientType(request, false); got != want {
 			t.Errorf("user-agent %q gave %q, want %q", userAgent, got, want)
 		}
+	}
+}
+
+// A client no rule knows is named by the first product in its user-agent. The
+// user-agents are ones observed in production.
+func TestAnUnknownClientIsNamedByItsUserAgent(t *testing.T) {
+	for userAgent, want := range map[string]string{
+		"evo/0.1.0":           "evo",
+		"spore/0.1.1":         "spore",
+		"Python-urllib/3.14":  "python-urllib",
+		"undici":              "undici",
+		"pie-cache-check/1.0": "pie-cache-check",
+		// Only the first product counts.
+		"WorkBuddy/5.9.3 WorkBuddy/5.9.3 CLI/2.165.0": "workbuddy",
+		// A space ends a token, even one the client meant to go on.
+		"DeepSeek Harness/0.1": "deepseek",
+	} {
+		request := requestWithHeaders(map[string]string{"user-agent": userAgent})
+		if got := DetectClientType(request, false); got != want {
+			t.Errorf("user-agent %q gave %q, want %q", userAgent, got, want)
+		}
+	}
+}
+
+// A label is a whole name the client sent: never a version, a comment, or a
+// name cut short.
+func TestAUserAgentThatNamesNothingStaysUnknown(t *testing.T) {
+	longest := strings.Repeat("a", 32)
+	for _, userAgent := range []string{
+		" \t ",
+		"/1.0",
+		"(compatible; bot)",
+		"轻享/1.0",
+		longest + "a/1.0",
+	} {
+		request := requestWithHeaders(map[string]string{"user-agent": userAgent})
+		if got := DetectClientType(request, false); got != "unknown" {
+			t.Errorf("user-agent %q gave %q, want unknown", userAgent, got)
+		}
+	}
+
+	request := requestWithHeaders(map[string]string{"user-agent": longest + "/1.0"})
+	if got := DetectClientType(request, false); got != longest {
+		t.Errorf("a %d-character name gave %q, want it whole", len(longest), got)
+	}
+}
+
+// The Anthropic branch keys on the protocol, so it yields to any name the
+// user-agent gives and labels only a caller that names nothing.
+func TestAUserAgentNameOutranksTheAnthropicProtocol(t *testing.T) {
+	spore := requestWithHeaders(map[string]string{
+		"user-agent":        "spore/0.1.1",
+		"anthropic-version": "2023-06-01",
+	})
+	if got := DetectClientType(spore, true); got != "spore" {
+		t.Errorf("spore on the Anthropic path gave %q, want spore", got)
+	}
+
+	nameless := requestWithHeaders(map[string]string{
+		"user-agent":        "(compatible)",
+		"anthropic-version": "2023-06-01",
+	})
+	if got := DetectClientType(nameless, true); got != "claude" {
+		t.Errorf("a nameless caller on the Anthropic path gave %q, want claude", got)
 	}
 }
 

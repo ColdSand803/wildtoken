@@ -232,6 +232,8 @@ curl http://127.0.0.1:3100/v1/chat/completions \
   -d '{"model":"gpt-4o-mini","messages":[{"role":"user","content":"hello"}]}'
 ```
 
+内置规则认不出的客户端，日志按 User-Agent 的第一个产品名记：`curl/8.13.0` 记为 `curl`。
+
 请求可以用 `X-Real-Client: evo` 声明实际发起的客户端。它与按其他请求头识别的类型不同时，日志的「客户端」一栏显示 `evo → pi`。这个头不转发给上游，上游只看到 User-Agent；值最多 64 个字符，超长或含控制字符时整个丢弃。
 
 ## 🧭 路由模型

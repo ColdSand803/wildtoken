@@ -390,6 +390,36 @@ func isPiUserAgent(userAgent string) bool {
 		strings.HasPrefix(userAgent, "pi-coding-agent")
 }
 
+// maxProductLen bounds a label taken from a user-agent, which is stored on every
+// log row. Product names run well short of it.
+const maxProductLen = 32
+
+// userAgentProduct returns the first product name in a user-agent, lowercased:
+// the token before its version, comment or next product (RFC 9110 §10.1.5).
+// A user-agent that opens with anything else, or with a token too long to be a
+// name, gives "", so a label is always a whole name the client sent.
+//
+// "evo/0.1.0" → "evo", "pi (linux; x64)" → "pi", "DeepSeek Harness/0.1" → "deepseek"
+func userAgentProduct(userAgent string) string {
+	userAgent = strings.TrimSpace(userAgent)
+	end := strings.IndexFunc(userAgent, func(r rune) bool { return !isTokenChar(r) })
+	if end < 0 {
+		end = len(userAgent)
+	}
+
+	if end == 0 || end > maxProductLen {
+		return ""
+	}
+	return strings.ToLower(userAgent[:end])
+}
+
+// isTokenChar reports a character an HTTP token may hold (RFC 9110 §5.6.2).
+// All are ASCII, so a token's byte length is its length in characters.
+func isTokenChar(r rune) bool {
+	return 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' ||
+		strings.ContainsRune("!#$%&'*+-.^_`|~", r)
+}
+
 // declaredClientHeader names the client behind a request whose user-agent
 // speaks for another one, e.g. evo sending "pi/1.9.0". The gateway logs it and
 // never forwards it.
@@ -448,11 +478,21 @@ func DetectClientType(r *http.Request, anthropic bool) string {
 		return "dsh"
 	case strings.Contains(originator, "codex") || strings.Contains(userAgent, "codex"):
 		return "codex"
-	case anthropic || strings.Contains(userAgent, "claude") || r.Header.Get("anthropic-version") != "":
+	case strings.Contains(userAgent, "claude"):
 		return "claude"
-	default:
-		return "unknown"
 	}
+
+	// A client no rule knows goes by the name its user-agent gives.
+	if product := userAgentProduct(r.Header.Get("user-agent")); product != "" {
+		return product
+	}
+
+	// The protocol says how a caller speaks, not who it is, so it labels only a
+	// caller whose user-agent names nothing.
+	if anthropic || r.Header.Get("anthropic-version") != "" {
+		return "claude"
+	}
+	return "unknown"
 }
 
 // extractDownstreamToken reads a bearer token, falling back to x-api-key for
