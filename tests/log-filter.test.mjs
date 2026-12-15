@@ -177,6 +177,6 @@ test("日志页对新日志、SSE 在途和断线快照套同一组筛选", () =
 
 test("切筛选不重置在途计时基准", () => {
   const table = readFileSync(new URL("../web/src/components/logs/LogTable.tsx", import.meta.url), "utf8");
-  assert.match(table, /<ActiveRows active=\{active\} snapshot=\{activeLatest\}/);
+  assert.match(table, /<ActiveRows\s+active=\{active\}\s+snapshot=\{activeLatest\}/);
   assert.match(table, /const signature = snapshot\.map\(/);
 });

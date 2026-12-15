@@ -89,6 +89,7 @@ var commands = []Command{
 	command("logs list", "GET", "/logs/", false),
 	command("logs get", "GET", "/logs/{id}", false),
 	streamCommand("logs stream", "GET", "/logs/stream", false),
+	command("logs cancel-active", "POST", "/logs/active/{id}/cancel", false),
 	command("logs attempts", "GET", "/logs/{id}/attempts", false),
 	command("logs snapshot", "GET", "/logs/{id}/snapshots/{field}", false),
 	command("logs token-usage", "GET", "/logs/token-usage", false),

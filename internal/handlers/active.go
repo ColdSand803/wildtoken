@@ -9,6 +9,27 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/appstate"
 )
 
+// AdminCancelActiveRequest interrupts one live proxy request. An expired ID is
+// a no-op because the console can act on a snapshot that is one poll old.
+func AdminCancelActiveRequest(state *appstate.State) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := pathID(r)
+		if err != nil {
+			apperr.WriteError(w, err)
+			return
+		}
+		if id <= 0 {
+			apperr.WriteError(w, apperr.BadRequest("id must be positive"))
+			return
+		}
+
+		// A live-stream row can outlast the request by one poll interval.
+		// Cancelling an already-finished ID is therefore an idempotent no-op.
+		state.ActiveRequests.Cancel(id)
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
 // ActiveCount answers how many requests are being proxied, so a deploy can wait
 // for a quiet moment before it swaps the container.
 //

@@ -54,6 +54,15 @@ test("进行中的行与日志行共用同一套单元格渲染", () => {
   );
 });
 
+test("进行中的详情列提供取消请求的操作", () => {
+  const source = read(LOGS_SOURCE);
+  const start = source.indexOf("active.map((request) =>");
+  const activeRow = source.slice(start, source.indexOf("</tr>", start));
+  const details = activeRow.slice(activeRow.indexOf('data-col="detail"'));
+  assert.match(details, /<button[\s\S]*?onClick=\{\(\) => void cancelRequest\(request\.id\)\}[\s\S]*?取消中…/);
+  assert.match(read("web/src/api.ts"), /\/api\/admin\/logs\/active\/\$\{id\}\/cancel/);
+});
+
 test("在途登记与 abort 日志从同一处取走 prepared 的全部字段", () => {
   // 两者同源；分开取就是上一次漏掉思考强度的原因。
   const handler = read("internal/handlers/proxy.go");

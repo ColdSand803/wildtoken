@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -25,6 +26,7 @@ import (
 func proxyRateLimitState(t *testing.T) *appstate.State {
 	t.Helper()
 	state := upstreamTestState(t)
+	state.ActiveRequests = proxy.NewActiveRegistry()
 	state.HTTPClient = &http.Client{}
 	state.TokenRateLimiter = ratelimit.NewLimiter()
 	state.UpstreamRateLimiter = ratelimit.NewLimiter()
@@ -94,6 +96,51 @@ func sendProxyRequest(router http.Handler, token string) *httptest.ResponseRecor
 	recorder := httptest.NewRecorder()
 	router.ServeHTTP(recorder, request)
 	return recorder
+}
+
+type cancellationTransport struct {
+	started chan struct{}
+	stopped chan struct{}
+}
+
+func (transport cancellationTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	close(transport.started)
+	<-request.Context().Done()
+	close(transport.stopped)
+	return nil, request.Context().Err()
+}
+
+func TestAdminCancellationStopsAnInFlightUpstreamRequest(t *testing.T) {
+	state := proxyRateLimitState(t)
+	transport := cancellationTransport{started: make(chan struct{}), stopped: make(chan struct{})}
+	state.HTTPClient = &http.Client{Transport: transport}
+
+	insertCallerToken(t, state.DB, "caller-token")
+	createChannel(t, state, "waiting", "https://upstream.test", 100, nil)
+	router := proxyRateLimitRouter(state)
+	response := make(chan int, 1)
+	go func() { response <- sendProxyRequest(router, "caller-token").Code }()
+
+	select {
+	case <-transport.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the proxy did not reach the upstream")
+	}
+	active := state.ActiveRequests.Snapshot().Requests
+	if len(active) != 1 || !state.ActiveRequests.Cancel(active[0].ID) {
+		t.Fatalf("expected the live proxy request to be cancellable: %+v", active)
+	}
+
+	select {
+	case <-transport.stopped:
+	case <-time.After(5 * time.Second):
+		t.Fatal("cancellation did not stop the upstream request")
+	}
+	select {
+	case <-response:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the proxy handler did not finish after cancellation")
+	}
 }
 
 func TestARateLimitedChannelFailsOverToTheNextCandidate(t *testing.T) {

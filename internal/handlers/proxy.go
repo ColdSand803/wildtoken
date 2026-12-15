@@ -435,8 +435,17 @@ func proxyHandler(state *appstate.State, admin *middleware.DownstreamAuth) http.
 		// The path after /v1/, for example "chat/completions".
 		path := models.ProxyPath(r.URL.Path)
 
-		guard := newAbortLogGuard(state.LogWriter,
-			state.ActiveRequests.Begin(r.Method, path), r.Method, path)
+		ctx, cancel := context.WithCancel(r.Context())
+		defer cancel()
+		r = r.WithContext(ctx)
+		cancelRequest := func() {
+			cancel()
+			if r.Body != nil {
+				_ = r.Body.Close()
+			}
+		}
+		active := state.ActiveRequests.BeginCancelable(r.Method, path, cancelRequest)
+		guard := newAbortLogGuard(state.LogWriter, active, r.Method, path)
 		defer guard.finish()
 		guard.setDownstreamToken(auth.TokenID, auth.TokenName)
 		guard.setClientType(auth.ClientType)

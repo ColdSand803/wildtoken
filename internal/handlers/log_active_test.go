@@ -6,12 +6,15 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	_ "modernc.org/sqlite"
+
+	"github.com/go-chi/chi/v5"
 
 	"github.com/liguangsheng/wildtoken/internal/appstate"
 	"github.com/liguangsheng/wildtoken/internal/authstate"
@@ -102,6 +105,37 @@ func TestListLogsReportsInFlightRequestsOnTheNewestPage(t *testing.T) {
 	if page := listLogsPage(t, state, "limit=50"); len(page.Active) != 0 {
 		t.Fatalf("a finished request is still reported as in flight: %d", len(page.Active))
 	}
+}
+
+func TestAdminCancelActiveRequestCancelsTheMatchingContext(t *testing.T) {
+	state := activeLogTestState(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	request := state.ActiveRequests.BeginCancelable("POST", "chat/completions", cancel)
+	id := state.ActiveRequests.Snapshot().Requests[0].ID
+
+	router := chi.NewRouter()
+	router.Post("/api/admin/logs/active/{id}/cancel", AdminCancelActiveRequest(state))
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost,
+		"/api/admin/logs/active/"+strconv.FormatInt(id, 10)+"/cancel", nil))
+
+	if recorder.Code != http.StatusNoContent {
+		t.Fatalf("cancel returned %d: %s", recorder.Code, recorder.Body.String())
+	}
+	select {
+	case <-ctx.Done():
+	default:
+		t.Fatal("matching request context was not cancelled")
+	}
+
+	// A request can disappear between the stream update and the operator click.
+	recorder = httptest.NewRecorder()
+	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost,
+		"/api/admin/logs/active/999/cancel", nil))
+	if recorder.Code != http.StatusNoContent {
+		t.Fatalf("stale cancel returned %d, want idempotent success", recorder.Code)
+	}
+	request.Release()
 }
 
 func TestWriteActiveRequestsEmitsAnSSEFrame(t *testing.T) {

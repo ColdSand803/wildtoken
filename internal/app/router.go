@@ -125,6 +125,7 @@ func mountAdminRoutes(router chi.Router, state *appstate.State) {
 		})
 
 		admin.Route("/logs", func(logs chi.Router) {
+			logs.Post("/active/{id}/cancel", handlers.AdminCancelActiveRequest(state))
 			logs.Get("/", handlers.AdminListLogs(state))
 			logs.Get("/stream", handlers.AdminStreamLogs(state))
 			logs.Get("/token-usage", handlers.AdminTokenUsageStats(state))

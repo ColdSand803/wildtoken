@@ -421,6 +421,10 @@ export function getLogSnapshot(id: number, field: LogSnapshotField): Promise<unk
   return api<unknown>(`/api/admin/logs/${id}/snapshots/${field}`);
 }
 
+export function cancelActiveRequest(id: number): Promise<null> {
+  return api<null>(`/api/admin/logs/active/${id}/cancel`, { method: "POST" });
+}
+
 /**
  * 日志列表。
  *

@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"sort"
 	"sync"
 	"time"
@@ -50,6 +51,7 @@ type ActiveRequest struct {
 	clientIP                *string
 	clientType              string
 	declaredClient          *string
+	cancel                  context.CancelFunc
 	upstreamID              *int64
 	upstreamName            *string
 	upstreamKeyID           int64
@@ -68,6 +70,12 @@ type ActiveRequest struct {
 // A nil registry returns a nil handle, and every handle method tolerates one,
 // so a caller assembled without a registry needs no branch of its own.
 func (r *ActiveRegistry) Begin(method, path string) *ActiveRequest {
+	return r.BeginCancelable(method, path, nil)
+}
+
+// BeginCancelable registers a request with the function that interrupts it.
+// A nil registry returns a nil handle, and every handle method tolerates one.
+func (r *ActiveRegistry) BeginCancelable(method, path string, cancel context.CancelFunc) *ActiveRequest {
 	if r == nil {
 		return nil
 	}
@@ -83,6 +91,7 @@ func (r *ActiveRegistry) Begin(method, path string) *ActiveRequest {
 		method:     method,
 		path:       path,
 		clientType: "unknown",
+		cancel:     cancel,
 	}
 	r.entries[request.id] = request
 	r.version++
@@ -150,6 +159,25 @@ func (r *ActiveRegistry) Len() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return len(r.entries)
+}
+
+// Cancel interrupts a request that is still registered.
+func (r *ActiveRegistry) Cancel(id int64) bool {
+	if r == nil {
+		return false
+	}
+
+	r.mu.Lock()
+	request, ok := r.entries[id]
+	if !ok || request.cancel == nil {
+		r.mu.Unlock()
+		return false
+	}
+	cancel := request.cancel
+	r.mu.Unlock()
+
+	cancel()
+	return true
 }
 
 func (a *ActiveRequest) snapshotLocked(now time.Time) models.ActiveRequestOut {
@@ -293,6 +321,7 @@ func (a *ActiveRequest) Release() {
 		return
 	}
 	a.released = true
+	a.cancel = nil
 	delete(a.registry.entries, a.id)
 	a.registry.version++
 }

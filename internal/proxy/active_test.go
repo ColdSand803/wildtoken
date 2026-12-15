@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"sync"
 	"testing"
 )
@@ -26,6 +27,26 @@ func TestActiveRequestCarriesTheDeclaredClient(t *testing.T) {
 				t.Errorf("unnamed request declared %q", *entry.DeclaredClient)
 			}
 		}
+	}
+}
+
+func TestActiveRegistryCancelsOnlyLiveRequests(t *testing.T) {
+	registry := NewActiveRegistry()
+	ctx, cancel := context.WithCancel(context.Background())
+	request := registry.BeginCancelable("POST", "chat/completions", cancel)
+
+	if !registry.Cancel(request.id) {
+		t.Fatal("a live request was not cancelled")
+	}
+	select {
+	case <-ctx.Done():
+	default:
+		t.Fatal("the request context was not cancelled")
+	}
+
+	request.Release()
+	if registry.Cancel(request.id) {
+		t.Fatal("a released request was cancelled")
 	}
 }
 
