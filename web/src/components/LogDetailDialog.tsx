@@ -4,6 +4,7 @@ import { Component, useEffect, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 
 import { UnauthorizedError, getLogSnapshot, listLogAttempts } from "../api";
+import { clientLabel } from "../clientTypes";
 import {
   normalizeSnapshotBody,
   parseConversationRequest,
@@ -529,7 +530,7 @@ function metaRows(log: RequestLog, sensitiveHidden = false): Array<{ label: stri
   const relative = formatRelativeTime(log.created_at);
   push("时间", `${formatTimestamp(log.created_at)}${relative ? `（${relative}）` : ""}`);
   push("请求", `${log.method} ${log.path}`);
-  push("客户端", log.client_type);
+  push("客户端", clientLabel(log));
   push("来源 IP", sensitiveHidden && log.client_ip ? SENSITIVE_MASK : log.client_ip ?? "-");
   push("令牌", sensitiveHidden && log.downstream_token_name ? SENSITIVE_MASK : log.downstream_token_name ?? "-");
   push("渠道", sensitiveHidden && log.upstream_name ? SENSITIVE_MASK : log.upstream_name ?? "-");

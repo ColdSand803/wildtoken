@@ -76,14 +76,11 @@
   text-transform: uppercase;
 }
 
-.log-pager .pager-size-field select {
-  font-size: var(--text-md);
-  font-weight: 400;
+.log-pager .filter-select-trigger {
   letter-spacing: 0;
   min-height: var(--control-h-sm);
   min-width: 72px;
-  text-transform: none;
-  width: auto;
+  padding-inline: 8px 25px;
 }
 
 .log-pager .pager-actions {

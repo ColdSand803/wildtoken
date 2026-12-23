@@ -1149,6 +1149,17 @@ func AdminDailyUsage(state *appstate.State) http.HandlerFunc {
 	}
 }
 
+func AdminLogOptions(state *appstate.State) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		options, err := db.RecentLogOptions(r.Context(), state.DB)
+		if err != nil {
+			apperr.WriteError(w, err)
+			return
+		}
+		apperr.WriteJSON(w, http.StatusOK, options)
+	}
+}
+
 type logClientTypesResponse struct {
 	ClientTypes []string `json:"client_types"`
 }
@@ -1378,15 +1389,18 @@ const maxLogRangeDays = 366
 // contract exists to prevent — so they read their parameters here rather than
 // each keeping their own copy of the parsing.
 func parseLogFilter(query url.Values) (db.LogFilter, error) {
+	term := func(key string) *string {
+		return boundedQueryString(query.Get(key), maxLogSearchChars)
+	}
 	filter := db.LogFilter{
 		UpstreamID:        optionalQueryInt64(query.Get("upstream_id")),
 		DownstreamTokenID: optionalQueryInt64(query.Get("downstream_token_id")),
-		// The search term becomes eight LIKE patterns evaluated against every
-		// row the query examines, so its length is a multiplier on the cost of
-		// the whole scan. Nothing an operator types to find a request is longer
-		// than this.
-		Search:     boundedQueryString(query.Get("search"), maxLogSearchChars),
-		ClientType: boundedQueryString(query.Get("client_type"), maxLogSearchChars),
+		UpstreamName:      term("upstream_name"),
+		TokenName:         term("token_name"),
+		Model:             term("model"),
+		ClientIP:          term("client_ip"),
+		Search:            term("search"),
+		ClientType:        term("client_type"),
 	}
 
 	if rawStatus, present := query["status"]; present && len(rawStatus) > 0 {

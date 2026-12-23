@@ -289,6 +289,15 @@ curl http://127.0.0.1:3100/v1/chat/completions \
   -d '{"model":"gpt-4o-mini","messages":[{"role":"user","content":"hello"}]}'
 ```
 
+A client no built-in rule recognizes is logged under the first product name in
+its User-Agent: `curl/8.13.0` becomes `curl`.
+
+A request may name the client actually sending it in `X-Real-Client: evo`.
+When that differs from the type read from the other headers, the log's client
+column shows `evo → pi`. The header is not forwarded: the upstream sees only
+the User-Agent. A value over 64 characters, or carrying control characters, is
+dropped whole.
+
 ## 🧭 Routing Model
 
 WildToken chooses an upstream in this order:
@@ -364,21 +373,22 @@ curl 'http://127.0.0.1:3100/v1/models?upstream=openai' \
 
 ## 🧠 Reasoning Effort Mapping
 
-Providers do not agree on which reasoning efforts exist, so a channel can
-translate the effort a client asked for into one its upstream accepts. Configure
-it per channel under **Advanced settings**, one rewrite per line:
+Configure one mapping per line under **Model rules → Reasoning effort mapping**
+in the channel editor.
 
 ```text
-max => xhigh
+default => max
+low => high
 ```
 
-A request asking for `max` reaches that upstream asking for `xhigh`. An effort
-with no entry is forwarded unchanged, and the match ignores case.
+When the client omits the effort or sends `null` or a blank string, `default`
+is used; `*` is the fallback if `default` is absent. `*` also maps any explicit
+effort, such as `none`, to `max`. An exact explicit mapping takes precedence,
+so `low => high` still maps `low` to `high`. Matching ignores case.
 
-All three shapes a request can state its effort in are rewritten: the top-level
-`reasoning_effort`, the nested `reasoning.effort`, and the nested
-`output_config.effort`. Everything beside the effort — `thinking`, `verbosity`,
-`summary` — is left as the client sent it.
+Chat Completions defaults to the `reasoning_effort` field, Responses to
+`reasoning.effort`, and Anthropic Messages to `output_config.effort`. Exact
+mappings also support all three fields.
 
 Logs record all three stages: the effort the client asked for, the effort
 actually sent upstream, and the effort the response reported. Consecutive
@@ -401,8 +411,8 @@ the channel API key, so channel configuration wins on duplicate names.
 
 `{client_header:<Header-Name>}` copies a downstream header only when that value
 exists. It cannot copy downstream `Authorization` or `x-api-key`, and transport
-or internal headers such as `Host`, `Content-Length`, and
-`X-WildToken-Upstream` cannot be overridden.
+or internal headers such as `Host`, `Content-Length`, `X-WildToken-Upstream`,
+and `X-Real-Client` cannot be overridden.
 
 Static overrides apply to normal forwarding, channel tests, model fetching,
 model tests, and balance queries. Client-header passthrough only applies during

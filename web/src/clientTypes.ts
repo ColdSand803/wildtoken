@@ -39,3 +39,20 @@ export function clientTypeOptions(
     probes: sorted.filter((type) => PROBE_CLIENT_TYPES.has(type)),
   };
 }
+
+/**
+ * 日志“客户端”一栏的字。
+ *
+ * client_type 按请求头认，是上游看到的样子；declared_client 是客户端在
+ * X-Real-Client 里自报的名字。两者不是同一个时都写，否则只写一个。
+ *
+ * 例：{ declared_client: "evo", client_type: "pi" } → "evo → pi"
+ *     { declared_client: "Pi", client_type: "pi" }  → "Pi"
+ *     { declared_client: null, client_type: "" }    → "unknown"
+ */
+export function clientLabel(log: { client_type: string; declared_client?: string | null }): string {
+  const detected = log.client_type || "unknown";
+  const declared = log.declared_client?.trim();
+  if (!declared) return detected;
+  return declared.toLowerCase() === detected.toLowerCase() ? declared : `${declared} → ${detected}`;
+}

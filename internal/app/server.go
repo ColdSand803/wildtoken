@@ -375,9 +375,12 @@ func sqliteDSN(settings config.DatabaseSettings) (string, error) {
 	// default, and it rejects the parameter outside a file: URI.
 	values.Del("mode")
 
+	// Settings of the connection only. auto_vacuum belongs to the file and
+	// db.Init sets it once: here it opened a write transaction on every new
+	// pooled connection, so a plain read queued for the write lock and failed
+	// with SQLITE_BUSY while a long writer held it.
 	pragmas := []string{
 		"foreign_keys(1)",
-		"auto_vacuum(2)",
 		fmt.Sprintf("cache_size(-%d)", max(settings.SQLiteCacheSizeKiB, 256)),
 		fmt.Sprintf("mmap_size(%d)", max(settings.SQLiteMmapSizeBytes, 0)),
 		"busy_timeout(5000)",

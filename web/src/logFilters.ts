@@ -7,6 +7,10 @@ export interface LogFilters {
   clientType?: string;
   status?: string;
   upstreamId?: string;
+  upstreamName?: string;
+  tokenName?: string;
+  model?: string;
+  clientIP?: string;
   tokenId?: string;
   start?: string;
   end?: string;
@@ -17,12 +21,31 @@ export interface LogFilters {
 /** List and SSE must receive exactly the same filters. */
 export function logFilterQuery(filters: LogFilters): URLSearchParams {
   const query = new URLSearchParams();
-  const names: Record<keyof LogFilters, string> = { search: "search", clientType: "client_type", status: "status", upstreamId: "upstream_id", tokenId: "downstream_token_id", start: "start", end: "end", stream: "stream", minDurationMs: "min_duration_ms" };
+  const names: Record<keyof LogFilters, string> = {
+    search: "search",
+    clientType: "client_type",
+    status: "status",
+    upstreamId: "upstream_id",
+    upstreamName: "upstream_name",
+    tokenName: "token_name",
+    model: "model",
+    clientIP: "client_ip",
+    tokenId: "downstream_token_id",
+    start: "start",
+    end: "end",
+    stream: "stream",
+    minDurationMs: "min_duration_ms",
+  };
   for (const [key, name] of Object.entries(names)) {
     const value = filters[key as keyof LogFilters]?.trim();
     if (value) query.set(name, value);
   }
   return query;
+}
+
+function containsTerm(term: string | undefined, ...values: (string | number | null | undefined)[]): boolean {
+  const needle = term?.trim().toLowerCase();
+  return !needle || values.some((value) => value != null && String(value).toLowerCase().includes(needle));
 }
 
 export function matchesLogFilters(log: RequestLog, filters: LogFilters): boolean {
@@ -42,8 +65,11 @@ export function matchesLogFilters(log: RequestLog, filters: LogFilters): boolean
   const at = parseLogTime(log.created_at)?.getTime();
   if (filters.start && (at === undefined || at < Date.parse(filters.start))) return false;
   if (filters.end && (at === undefined || at >= Date.parse(filters.end))) return false;
-  const needle = filters.search?.trim().toLowerCase();
-  return !needle || [log.id, log.model, log.request_model, log.upstream_model, log.upstream_name, log.downstream_token_name, log.client_ip, log.error, log.status_code].some((value) => value != null && String(value).toLowerCase().includes(needle));
+  if (!containsTerm(filters.upstreamName, log.upstream_name)) return false;
+  if (!containsTerm(filters.tokenName, log.downstream_token_name)) return false;
+  if (!containsTerm(filters.clientIP, log.client_ip)) return false;
+  if (!containsTerm(filters.model, log.model, log.request_model, log.upstream_model)) return false;
+  return containsTerm(filters.search, log.id, log.model, log.request_model, log.upstream_model, log.upstream_name, log.downstream_token_name, log.client_ip, log.error, log.status_code);
 }
 
 /** Match only facts present in an in-flight snapshot, never a made-up log id. */

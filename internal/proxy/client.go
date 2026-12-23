@@ -134,6 +134,9 @@ func mappedReasoningEffort(requestEffort *string, mappings map[string]string,
 		return nil
 	}
 	mapped, ok := mappings[strings.ToLower(*requestEffort)]
+	if !ok {
+		mapped, ok = mappings["*"]
+	}
 	if !ok || mapped == *requestEffort {
 		return requestEffort
 	}
@@ -160,70 +163,95 @@ func EffortMappingsFromRow(stored string) map[string]string {
 	return mappings
 }
 
-// rewriteEffort reads one stored effort value and returns the JSON to put back
-// in its place, reporting false when the channel maps it to nothing or to what
-// it already says.
-//
-// The lookup is on the lower-cased value because that is the shape the stored
-// keys are normalized to; the replacement goes upstream exactly as written. It
-// is always written as a string, which is what every effort field these APIs
-// define accepts, even where the caller stated theirs as a number.
-func rewriteEffort(raw json.RawMessage, mappings map[string]string) (json.RawMessage, bool) {
-	var current any
-	if err := json.Unmarshal(raw, &current); err != nil {
-		return nil, false
-	}
-	formatted, ok := formatEffort(current)
-	if !ok {
-		return nil, false
-	}
-	replacement, ok := mappings[strings.ToLower(formatted)]
-	if !ok || replacement == formatted {
-		return nil, false
-	}
-	encoded, err := json.Marshal(replacement)
-	if err != nil {
-		return nil, false
-	}
-	return encoded, true
-}
-
-// effortEdits rewrites every place a request states its reasoning effort.
-//
-// All three locations are rewritten rather than only the first one found. Which
-// of them an upstream reads is its own business, so leaving one still holding
-// the downstream value would let the original effort through — and a request
-// that states two different efforts is one no upstream promises to resolve the
-// way the gateway happened to guess.
-func effortEdits(body []byte, members []member, mappings map[string]string) []jsonEdit {
+// effortEdits applies exact mappings in all three effort locations and detects
+// whether the caller supplied any effort, including across duplicate fields.
+func effortEdits(body []byte, members []member, mappings map[string]string) ([]jsonEdit, bool) {
 	if len(mappings) == 0 {
-		return nil
+		return nil, false
 	}
 
 	var edits []jsonEdit
+	specified := false
+	rewrite := func(start, end int) {
+		raw := body[start:end]
+		value, ok := formatEffortJSON(raw)
+		if !ok {
+			// Null and blank strings are unset. Forward other invalid values as sent.
+			specified = specified || (raw[0] != '"' && string(raw) != "null")
+			return
+		}
+		specified = true
+		replacement, mapped := mappings[strings.ToLower(value)]
+		if !mapped {
+			replacement, mapped = mappings["*"]
+		}
+		if mapped && replacement != value {
+			encoded, _ := json.Marshal(replacement)
+			edits = append(edits, jsonEdit{start: start, end: end, text: encoded})
+		}
+	}
 	for _, m := range members {
 		switch m.name {
 		case "reasoning_effort":
-			if replacement, ok := rewriteEffort(body[m.start:m.end], mappings); ok {
-				edits = append(edits, jsonEdit{start: m.start, end: m.end, text: replacement})
-			}
+			rewrite(m.start, m.end)
 		case "reasoning", "output_config":
-			// A non-object here is left alone: rewriting it would mean inventing
-			// a shape the caller did not send.
-			nested, _, ok := objectMembers(body[m.start:m.end])
-			if !ok {
-				continue
-			}
+			nested, _, _ := objectMembers(body[m.start:m.end])
 			for _, n := range nested {
-				if n.name != "effort" {
-					continue
-				}
-				start, end := m.start+n.start, m.start+n.end
-				if replacement, ok := rewriteEffort(body[start:end], mappings); ok {
-					edits = append(edits, jsonEdit{start: start, end: end, text: replacement})
+				if n.name == "effort" {
+					rewrite(m.start+n.start, m.start+n.end)
 				}
 			}
 		}
+	}
+	return edits, specified
+}
+
+func defaultEffortEdits(body []byte, members []member, closing int, path, effort string) []jsonEdit {
+	encoded, _ := json.Marshal(effort)
+	var parent string
+	switch models.ProxyPath(path) {
+	case "chat/completions":
+		return setEffortMember(nil, 0, members, closing, "reasoning_effort", encoded)
+	case "responses":
+		parent = "reasoning"
+	case "messages":
+		parent = "output_config"
+	default:
+		return nil
+	}
+
+	object := `{"effort":` + string(encoded) + `}`
+	var edits []jsonEdit
+	for _, m := range members {
+		if m.name != parent {
+			continue
+		}
+		value := body[m.start:m.end]
+		if string(value) == "null" {
+			edits = append(edits, jsonEdit{start: m.start, end: m.end, text: []byte(object)})
+			continue
+		}
+		nested, nestedClosing, ok := objectMembers(value)
+		if !ok {
+			return nil
+		}
+		edits = setEffortMember(edits, m.start, nested, nestedClosing, "effort", encoded)
+	}
+	if len(edits) == 0 {
+		edits = append(edits, insertMember(0, members, closing, `"`+parent+`":`+object))
+	}
+	return edits
+}
+
+func setEffortMember(edits []jsonEdit, base int, members []member, closing int, name string, value []byte) []jsonEdit {
+	before := len(edits)
+	for _, m := range members {
+		if m.name == name {
+			edits = append(edits, jsonEdit{start: base + m.start, end: base + m.end, text: value})
+		}
+	}
+	if len(edits) == before {
+		edits = append(edits, insertMember(base, members, closing, `"`+name+`":`+string(value)))
 	}
 	return edits
 }
@@ -299,28 +327,40 @@ func usageEdits(body []byte, members []member, closing int) []jsonEdit {
 // streaming chat completion needs. Every other byte reaches the upstream as
 // the caller sent it.
 //
-// effortMappings replaces the reasoning effort the caller asked for with the one
-// the channel's upstream understands, so a downstream naming an effort its
-// provider does not have is translated rather than refused.
+// effortMappings rewrites explicit efforts and can supply a default when absent.
 func PrepareUpstreamBody(body []byte, forwardModel *string, path string,
 	effortMappings map[string]string) []byte {
 	members, closing, ok := objectMembers(body)
 	if !ok {
 		return body
 	}
-	return applyEdits(body, requestEdits(body, members, closing, forwardModel, path, effortMappings))
+	edits, _ := requestEdits(body, members, closing, forwardModel, path, effortMappings)
+	return applyEdits(body, edits)
 }
 
 func requestEdits(body []byte, members []member, closing int,
-	forwardModel *string, path string, effortMappings map[string]string) []jsonEdit {
-	edits := effortEdits(body, members, effortMappings)
+	forwardModel *string, path string, effortMappings map[string]string) ([]jsonEdit, *string) {
+	edits, specified := effortEdits(body, members, effortMappings)
+	var addedEffort *string
+	if !specified {
+		value := strings.TrimSpace(effortMappings["default"])
+		if value == "" {
+			value = strings.TrimSpace(effortMappings["*"])
+		}
+		if value != "" {
+			edits = defaultEffortEdits(body, members, closing, path, value)
+			if len(edits) != 0 {
+				addedEffort = &value
+			}
+		}
+	}
 	if forwardModel != nil {
 		edits = append(edits, modelEdits(body, members, *forwardModel)...)
 	}
 	if strings.Trim(path, "/") == "chat/completions" && requestsStreaming(body, members) {
 		edits = append(edits, usageEdits(body, members, closing)...)
 	}
-	return edits
+	return edits, addedEffort
 }
 
 // requestsStreaming reads "stream" as json.Unmarshal would: the last one wins.
@@ -345,9 +385,8 @@ type PreparedRequest struct {
 	URL            string
 	ForwardHeaders map[string]string
 	upstreamBody   replayBody
-	// ReasoningEffort is what the caller asked for; UpstreamReasoningEffort is
-	// what the upstream was actually sent, which differ once the channel's
-	// effort mapping has rewritten one into the other.
+	// ReasoningEffort is what the caller asked for. UpstreamReasoningEffort is
+	// what the upstream was sent after any exact or default mapping.
 	ReasoningEffort         *string
 	UpstreamReasoningEffort *string
 	DownstreamSnapshot      *logbody.Snapshot
@@ -393,13 +432,11 @@ func PrepareRequestWithParsedBody(downstreamHeaders http.Header, upstream *model
 	}
 
 	effortMappings := EffortMappingsFromRow(upstream.EffortMappings)
-	upstreamBody, err := body.prepare(forwardModel, path, effortMappings)
+	upstreamBody, upstreamEffort, err := body.prepare(forwardModel, path, effortMappings)
 	if err != nil {
 		return nil, err
 	}
 
-	requestEffort := body.ReasoningEffort()
-	upstreamEffort := mappedReasoningEffort(requestEffort, effortMappings, upstreamBody)
 	requestCapture, forwardedCapture := upstreamBody.capturePair(body.raw, logBodyMaxBytes)
 
 	return &PreparedRequest{
@@ -407,7 +444,7 @@ func PrepareRequestWithParsedBody(downstreamHeaders http.Header, upstream *model
 		URL:                     url,
 		ForwardHeaders:          forwardHeaders,
 		upstreamBody:            upstreamBody,
-		ReasoningEffort:         requestEffort,
+		ReasoningEffort:         body.ReasoningEffort(),
 		UpstreamReasoningEffort: upstreamEffort,
 		DownstreamSnapshot:      requestSnapshot(method, downstreamTarget, flattenHeaders(downstreamHeaders), requestCapture),
 		UpstreamSnapshot:        requestSnapshot(method, url, forwardHeaders, forwardedCapture),
@@ -455,11 +492,13 @@ type RequestContext struct {
 	// whichever one is current when the row commits.
 	QuotaPeriodStamp string
 	ClientType       string
-	RequestModel     *string
-	ForwardModel     *string
-	Method           string
-	Path             string
-	LogBodyMaxBytes  int
+	// DeclaredClient is the client named in X-Real-Client; empty when none.
+	DeclaredClient  string
+	RequestModel    *string
+	ForwardModel    *string
+	Method          string
+	Path            string
+	LogBodyMaxBytes int
 	// RequestUID is shared by every attempt this downstream request makes, so
 	// the rows they each write can be recognised as one request's chain. Empty
 	// leaves the column NULL, which is what a caller that does not track
@@ -916,6 +955,11 @@ func baseLogEntry(requestCtx RequestContext, upstream *models.UpstreamRow,
 		address := requestCtx.ClientIP
 		clientIP = &address
 	}
+	var declaredClient *string
+	if requestCtx.DeclaredClient != "" {
+		name := requestCtx.DeclaredClient
+		declaredClient = &name
+	}
 
 	entry := LogEntry{
 		Method:                  requestCtx.Method,
@@ -924,6 +968,7 @@ func baseLogEntry(requestCtx RequestContext, upstream *models.UpstreamRow,
 		DownstreamTokenName:     tokenName,
 		ClientIP:                clientIP,
 		ClientType:              &clientType,
+		DeclaredClient:          declaredClient,
 		UpstreamID:              &upstreamID,
 		UpstreamName:            &upstreamName,
 		UpstreamKeyID:           requestCtx.UpstreamKeyID,

@@ -77,7 +77,9 @@ test("channel ID input retains saved drill-down, incoming navigation and clear a
   const stream = { connected: true, logs: [], active: [], activeTotal: 0, evictedNewestId: 0 };
   const { LogsPage } = loadTS("web/src/pages/LogsPage.tsx", { overrides: {
     "web/src/api.ts": { UnauthorizedError: class extends Error {},
-      listLogClientTypes: async () => [], listLogs: async (filters) => {
+      listLogClientTypes: async () => [],
+      listLogOptions: async () => ({ upstreamName: [], tokenName: [], model: [], clientIP: [] }),
+      listLogs: async (filters) => {
         calls.push(filters);
         return { items: [], has_more: false, active: [], active_total: 0 };
       } },
@@ -86,7 +88,7 @@ test("channel ID input retains saved drill-down, incoming navigation and clear a
   } });
   const view = ui.render(h(LogsPage, { onUnauthorized() {} }));
   try {
-    const channel = view.getByRole("textbox", { name: "按渠道 ID 筛选日志" });
+    const channel = view.getByRole("textbox", { name: /按渠道 ID\s*筛选日志/ });
     assert.equal(channel.value, "7");
     await ui.act(async () => new Promise((resolve) => setTimeout(resolve, 450)));
     assert.ok(calls.some((filters) => filters.upstreamId === "7" && filters.tokenId === "9"));
@@ -120,13 +122,17 @@ test("stream overflow keeps the page capped while allowing the next page", async
     "web/src/components/feedback.tsx": feedbackStub,
     "web/src/useLogStream.ts": { useLogStream: () => stream },
     "web/src/api.ts": { UnauthorizedError: class extends Error {}, listLogClientTypes: async () => [],
+      listLogOptions: async () => ({ upstreamName: [], tokenName: [], model: [], clientIP: [] }),
       listLogs: async () => ({ items: [], has_more: false, active: [], active_total: 0 }) },
   } });
   const view = ui.render(h(LogsPage, { onUnauthorized() {} }));
   try {
     await ui.waitFor(() => assert.equal(view.container.querySelectorAll("tbody > tr").length, 50));
     assert.equal(view.getByRole("button", { name: "下一页" }).disabled, false);
-    ui.fireEvent.change(view.getByRole("combobox", { name: "日志每页条数" }), { target: { value: "20" } });
+    const pageSizeButton = view.getByRole("combobox", { name: "日志每页条数" });
+    pageSizeButton.getBoundingClientRect = () => ({ left: 100, top: 100, right: 200, bottom: 134, width: 100, height: 34, x: 100, y: 100, toJSON() {} });
+    ui.fireEvent.click(pageSizeButton);
+    ui.fireEvent.click(view.getByRole("option", { name: "20", hidden: true }));
     await ui.waitFor(() => assert.equal(view.container.querySelectorAll("tbody > tr").length, 20));
     assert.equal(view.getByRole("button", { name: "下一页" }).disabled, false);
   } finally { ui.cleanup(); clearLogDrilldown(); }

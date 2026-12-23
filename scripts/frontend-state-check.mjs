@@ -80,7 +80,10 @@ function installMocks() {
     const method = init.method ?? "GET";
     state.requests.push({ path: url.pathname, query: url.search, method, body: init.body });
     if (state.failures.has(url.pathname)) return json({ detail: "simulated failure" }, 503);
-    if (url.pathname === "/api/admin/logs/clients") return json({ client_types: ["client-0", "client-1"] });
+    if (url.pathname === "/api/admin/logs/clients") return json({ client_types: ["balance", "client-0", "client-1"] });
+    if (url.pathname === "/api/admin/logs/options") return json({
+      upstream_names: ["archived-channel"], token_names: ["old-token"], models: ["old-model"], client_ips: ["192.0.2.1"],
+    });
     if (url.pathname === "/api/admin/logs/stream") {
       state.streamConnections += 1;
       return new Response(new ReadableStream({ start(controller) {
@@ -97,7 +100,14 @@ function installMocks() {
         const status = params.get("status");
         if (status === "none" && log.status_code !== null) return false;
         if (status && status !== "none" && Math.floor(log.status_code / 100) !== Number(status[0])) return false;
-        return !params.get("search") || [log.id, log.model, log.upstream_name, log.downstream_token_name].join(" ").includes(params.get("search"));
+        const matches = (key, ...fields) => {
+          const needle = params.get(key)?.toLowerCase();
+          return !needle || fields.some((value) => value != null && String(value).toLowerCase().includes(needle));
+        };
+        const models = [log.model, log.request_model, log.upstream_model];
+        return matches("model", ...models) && matches("client_ip", log.client_ip)
+          && matches("token_name", log.downstream_token_name) && matches("upstream_name", log.upstream_name)
+          && matches("search", ...models, log.id, log.status_code, log.error, log.upstream_name, log.downstream_token_name, log.client_ip);
       });
       const limit = Number(params.get("limit") ?? 50);
       const snapshot = structuredClone({ items: rows.slice(0, limit), has_more: rows.length > limit, active: [], active_total: 0, recent_rpm: 1, recent_tpm: 30 });
@@ -128,6 +138,8 @@ function installMocks() {
         slow_db_operations_total: 0, cleanup: { active: false, current_rows_cleared: 0, current_batches: 0 },
       },
     });
+    if (url.pathname === "/api/admin/upstreams/stats") return json({ stats: {} });
+    if (url.pathname === "/api/admin/upstreams/health") return json({ entries: {} });
     const tables = {
       "/api/admin/upstreams/": state.channels,
       "/api/admin/tokens/": state.tokens,
@@ -145,7 +157,7 @@ function installMocks() {
         return save();
       }
       const snapshot = structuredClone(rows);
-      if (state.holdLists) return new Promise((done) => state.holds.push({
+      if (state.holdLists === true || state.holdLists === url.pathname) return new Promise((done) => state.holds.push({
         path: url.pathname, signal: init.signal, release: () => done(json(snapshot)),
       }));
       return json(snapshot);
@@ -381,12 +393,118 @@ addCase("quick-import-paste", async (page, open) => {
   assert.deepEqual(await page.evaluate(() => window.__test.errors), []);
 });
 
+addCase("upstream-mobile-search", async (page, open) => {
+  await page.cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+  await page.cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  try {
+    await open("upstreams");
+    await page.waitForSelector(".upstream-row-check");
+    const selector = '.upstream-toolbar input[aria-label="搜索渠道"]';
+    const tapSearch = async () => {
+      const point = await page.evaluate(async (selector) => {
+        await Promise.all(document.querySelector(".panel").getAnimations().map((animation) => animation.finished));
+        const box = document.querySelector(selector).getBoundingClientRect();
+        return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+      }, selector);
+      await page.cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+      await page.cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await page.waitFor((selector) => document.activeElement.matches(selector), { label: "渠道搜索焦点" }, selector);
+      const state = await page.evaluate(() => {
+        const input = document.activeElement;
+        return {
+          type: input.type, mode: input.inputMode, enter: input.enterKeyHint, autocomplete: input.autocomplete,
+          form: input.form?.getAttribute("role"), fields: input.form?.elements.length,
+          passwords: [...document.querySelectorAll('input[type="password"]')].map((el) => el.id || el.getAttribute("aria-label")),
+        };
+      });
+      assert.deepEqual(state, { type: "search", mode: "search", enter: "search", autocomplete: "off", form: "search", fields: 1, passwords: [] });
+    };
+    await tapSearch();
+    await page.cdp.send("Input.insertText", { text: "channel-2" });
+    await page.waitFor(() => document.querySelectorAll(".upstream-row-check").length === 1);
+    await logKey(page, "Enter");
+    assert.equal(await page.text('.upstream-table td[data-col="id"]'), "2");
+    assert.equal(await page.count("dialog[open]"), 0);
+    await page.evaluate(() => [...document.querySelectorAll(".upstream-toolbar button")]
+      .find((button) => button.textContent.trim() === "快速导入").click());
+    await page.waitForSelector('dialog[open] #quick-import-apikey[type="password"]');
+    await page.click("dialog.quick-import-recognition[open] .icon-close");
+    await page.waitFor(() => !document.querySelector("dialog[open]"));
+    await tapSearch();
+    await page.fill(selector, "");
+    await page.waitFor(() => document.querySelectorAll(".upstream-row-check").length === 2);
+  } finally {
+    await page.cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+    await page.cdp.send("Emulation.clearDeviceMetricsOverride");
+  }
+});
+
+addCase("upstream-group-filter", async (page, open) => {
+  await open("upstreams");
+  const rows = () => page.evaluate(() => [...document.querySelectorAll('.upstream-table td[data-col="id"]')]
+    .map((cell) => Number(cell.textContent)).sort());
+  const select = async (field, value) => {
+    await page.click(`#upstream-${field}-trigger`);
+    await page.click(`#upstream-${field}-panel:popover-open [data-select-value="${value}"]`);
+  };
+  await page.waitForSelector(".upstream-row-check");
+  await page.evaluate(() => {
+    const { channels } = window.__test;
+    channels[1].group_ids = [1, 2];
+    channels.push(
+      { ...channels[0], id: 3, group_ids: [2], name: "third", enabled: false },
+      { ...channels[0], id: 4, group_ids: [2], name: "third-archived", enabled: false, archived: true },
+    );
+  });
+  await refreshList(page, "upstreams");
+  await page.waitForSelector(".archived-panel");
+  const summary = await page.text("#upstream-summary");
+  assert.equal(await page.text("#upstream-group-trigger"), "全部分组");
+  assert.deepEqual(await rows(), [1, 2, 3]);
+  await select("group", 1);
+  assert.deepEqual(await rows(), [1, 2]);
+  assert.equal(await page.count(".archived-panel"), 0);
+  await select("group", 2);
+  assert.deepEqual(await rows(), [2, 3]);
+  assert.equal(await page.text(".archived-count"), "1");
+  assert.equal(await page.text("#upstream-summary"), summary);
+  await page.click('[aria-label="全选当前筛选渠道"]');
+  await select("group", "");
+  assert.equal(await page.count(".upstream-row-check:checked"), 2);
+  await select("group", 2);
+  await select("status", "enabled");
+  assert.deepEqual(await rows(), [2]);
+  await page.fill('.upstream-toolbar input[type="search"]', "third");
+  assert.deepEqual(await rows(), []);
+  assert.equal(await page.count(".toolbar-batch:not([hidden])"), 0);
+  assert.equal(await page.text(".archived-count"), "1");
+  await page.fill('.upstream-toolbar input[type="search"]', "");
+  await page.click('[aria-label="卡片视图"]');
+  assert.equal(await page.count(".channel-card"), 1);
+  assert.equal(await page.count('[data-card-upstream-id="2"]'), 1);
+  await page.click('[aria-label="列表视图"]');
+  await select("status", "");
+  assert.deepEqual(await rows(), [2, 3]);
+  await page.evaluate(() => { window.__test.groups[1].name = "renamed-group"; });
+  await refreshList(page, "upstreams");
+  await page.waitFor(() => document.querySelector("#upstream-group-trigger").textContent === "renamed-group");
+  assert.deepEqual(await rows(), [2, 3]);
+  await page.evaluate(() => {
+    window.__test.groups.pop();
+    window.__test.channels.forEach((channel) => { channel.group_ids = [1]; });
+  });
+  await refreshList(page, "upstreams");
+  await page.waitFor(() => document.querySelector("#upstream-group-trigger").textContent === "全部分组");
+  assert.deepEqual(await rows(), [1, 2, 3]);
+  assert.deepEqual(await page.evaluate(() => window.__test.errors), []);
+});
+
 addCase("list-lifecycle", async (page, open) => {
   for (const [view, label, key] of [["tokens", "令牌", "tokens"], ["groups", "分组", "groups"], ["upstreams", "渠道", "channels"]]) {
     const path = `/api/admin/${view}/`;
     await open(view);
     await page.waitFor(() => document.querySelectorAll(".view tbody tr").length === 2);
-    await page.evaluate(() => { window.__test.holdLists = true; });
+    await page.evaluate((path) => { window.__test.holdLists = path; }, path);
     await refreshList(page, view);
     await page.waitFor(() => window.__test.holds.length === 1);
     assert.equal(await page.count(".view tbody tr"), 2, "刷新时保留列表");
@@ -409,7 +527,7 @@ addCase("list-lifecycle", async (page, open) => {
     await page.waitFor((selector) => !document.querySelector(selector), {}, retry);
 
     if (view !== "groups") {
-      await page.evaluate(() => { window.__test.holdLists = true; window.__test.holds = []; });
+      await page.evaluate((path) => { window.__test.holdLists = path; window.__test.holds = []; }, path);
       await refreshList(page, view);
       await page.waitFor(() => window.__test.holds.length === 1);
       const toggle = ".view tbody tr:first-child .status-switch";
@@ -584,7 +702,27 @@ addCase("logs-visibility-resume", async (page, open) => {
 addCase("logs-pagination", async (page, open) => {
   await open("logs");
   await page.waitFor(() => document.querySelectorAll("[data-log-id]").length === 50 && window.__test.emit);
-  await choose(page, "select[aria-label=日志每页条数]", "20");
+  await page.evaluate(() => document.querySelector("#log-page-size-trigger").scrollIntoView({ block: "end" }));
+  await page.click("#log-page-size-trigger");
+  await page.waitFor(() => document.querySelector("#log-page-size-panel")?.matches(":popover-open"));
+  const pageSizePanel = await page.evaluate(() => {
+    const panel = document.querySelector("#log-page-size-panel");
+    const style = getComputedStyle(panel);
+    const rect = panel.getBoundingClientRect();
+    return {
+      open: panel.matches(":popover-open"),
+      background: style.backgroundColor,
+      border: style.borderTopStyle,
+      shadow: style.boxShadow,
+      above: rect.bottom <= document.querySelector("#log-page-size-trigger").getBoundingClientRect().top,
+      options: [...panel.querySelectorAll('[role="option"]')].map((node) => node.textContent.trim()),
+    };
+  });
+  assert(pageSizePanel.open && pageSizePanel.background !== "rgba(0, 0, 0, 0)" && pageSizePanel.border === "solid" && pageSizePanel.shadow !== "none");
+  assert(pageSizePanel.above, "页尾菜单应向上展开");
+  assert.deepEqual(pageSizePanel.options, ["20", "50", "100", "200"]);
+  await page.click('#log-page-size-panel [data-select-value="20"]');
+  assert.equal(await page.text("#log-page-size-trigger"), "20");
   await page.waitFor(() => document.querySelectorAll("[data-log-id]").length === 20);
   await page.evaluate(() => window.__test.pushLog());
   await page.waitFor(() => document.querySelector("[data-log-id]")?.dataset.logId === "81");
@@ -610,17 +748,33 @@ addCase("logs-filter-race", async (page, open) => {
   await open("logs");
   await page.waitFor(() => document.querySelectorAll("[data-log-id]").length === 50);
   await page.evaluate(() => { window.__test.holdLogQueries = true; });
-  const client = "select[aria-label=按客户端筛选日志]";
-  await choose(page, client, "client-0");
+  await page.click("#log-client-select-trigger");
+  await page.waitFor(() => document.querySelector("#log-client-select-panel")?.matches(":popover-open"));
+  const grouped = await page.evaluate(() => ({
+    labels: [...document.querySelectorAll("#log-client-select-panel .select-panel-group-label")].map((node) => node.textContent.trim()),
+    options: [...document.querySelectorAll('#log-client-select-panel [role="option"]')].map((node) => node.textContent.trim()),
+  }));
+  assert.deepEqual(grouped.labels, ["控制台探测"]);
+  assert.deepEqual(grouped.options, ["全部客户端", "client-0", "client-1", "balance"]);
+  await page.click('#log-client-select-panel [data-select-value="client-0"]');
+  assert.match(await page.text("#log-client-select-trigger"), /client-0/);
   await page.waitFor(() => window.__test.holds.length === 1);
-  await choose(page, client, "client-1");
+  await page.click("#log-client-select-trigger");
+  await page.waitForSelector("#log-client-select-panel:popover-open");
+  await logKey(page, "ArrowDown");
+  await logKey(page, "Enter");
+  assert.equal(await page.text("#log-client-select-trigger"), "client-1");
   await page.waitFor(() => window.__test.holds.length === 2);
+  assert.deepEqual(await page.evaluate(() => window.__test.holds.map((item) => new URLSearchParams(item.query).get("client_type"))),
+    ["client-0", "client-1"]);
   await page.evaluate(() => window.__test.holds[1].release());
   await page.waitFor(() => document.querySelectorAll("[data-log-id]").length === 40 && document.querySelector("[data-log-id]")?.dataset.logId === "79");
   await page.evaluate(() => window.__test.holds[0].release());
   assert.equal((await shownLogIds(page)).every((id) => id % 2 === 1), true);
   await page.evaluate(() => { window.__test.holdLogQueries = false; });
-  await choose(page, "select[aria-label=按状态码筛选日志]", "5xx");
+  await page.click("#log-status-select-trigger");
+  await page.click('#log-status-select-panel:popover-open [data-select-value="5xx"]');
+  assert.equal(await page.text("#log-status-select-trigger"), "5xx");
   await page.waitFor(() => window.__test.requests.some((item) => item.query.includes("status=5xx")));
   await page.evaluate(() => { window.__test.pushLog({ status_code: 200 }); window.__test.pushLog({ status_code: 503, client_type: "client-1" }); });
   await page.waitFor(() => document.querySelector("[data-log-id]")?.dataset.logId === "82");
@@ -629,6 +783,298 @@ addCase("logs-filter-race", async (page, open) => {
   await page.waitFor(() => window.__test.requests.some((item) => item.query.includes("search=model-1")));
   const last = await page.evaluate(() => window.__test.requests.filter((item) => item.path === "/api/admin/logs/").at(-1));
   assert.equal(new URLSearchParams(last.query).get("before_id"), null);
+});
+
+async function logKey(page, key) {
+  const code = { ArrowDown: 40, ArrowUp: 38, Enter: 13, Escape: 27, Tab: 9 }[key];
+  for (const type of ["keyDown", "keyUp"]) {
+    await page.cdp.send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: code });
+  }
+}
+
+addCase("logs-search-layout", async (page, open) => {
+  await open("logs");
+  await page.waitForSelector('#log-model[role="combobox"]');
+  await page.fill("#log-upstreamId", "#12345");
+  try {
+    for (const width of [360, 540, 760, 1024, 1440, 1600]) {
+      await page.cdp.send("Emulation.setDeviceMetricsOverride", { width, height: 850, deviceScaleFactor: 1, mobile: false });
+      const layout = await page.evaluate(() => {
+        const toolbar = document.querySelector(".log-toolbar");
+        const rect = (selector) => toolbar.querySelector(selector).getBoundingClientRect();
+        const input = toolbar.querySelector("#log-upstreamId");
+        const field = input.getBoundingClientRect();
+        const prefix = rect(".log-filter-prefix");
+        const clear = rect(".log-filter-channel button");
+        const global = rect("#log-search");
+        const text = getComputedStyle(input);
+        return {
+          first: toolbar.querySelector("input").id,
+          aligned: global.left === toolbar.getBoundingClientRect().left && global.right < field.left && global.top === field.top,
+          prefixInside: prefix.left > field.left && prefix.right <= field.left + parseFloat(text.paddingLeft) + 1,
+          clearInside: clear.right < field.right && clear.left >= field.right - parseFloat(text.paddingRight) - 1,
+          fits: input.value === "12345" && input.scrollWidth <= input.clientWidth && field.width === 88,
+          overflow: toolbar.scrollWidth > toolbar.clientWidth,
+          smallest: Math.min(...[...toolbar.querySelectorAll(".log-filter-option input")].map((el) => el.offsetWidth)),
+        };
+      });
+      assert.equal(layout.first, "log-search");
+      assert(layout.aligned && layout.prefixInside && layout.clearInside && layout.fits && !layout.overflow && layout.smallest >= 96,
+        `${width}px 日志工具栏布局异常 ${JSON.stringify(layout)}`);
+    }
+  } finally {
+    await page.cdp.send("Emulation.clearDeviceMetricsOverride");
+  }
+});
+
+addCase("logs-dropdown-appearance", async (page, open) => {
+  await open("logs");
+  await page.waitForSelector('#log-model[role="combobox"]');
+  const themeStylesheet = async (theme) => page.evaluate(async (name) => {
+    document.documentElement.dataset.theme = name;
+    document.getElementById("theme-pack-css")?.remove();
+    if (name === "dark" || name === "light") return;
+    await new Promise((resolve, reject) => {
+      const link = document.createElement("link");
+      link.id = "theme-pack-css";
+      link.rel = "stylesheet";
+      link.href = `/theme-packs/${name}/theme.css`;
+      link.onload = resolve;
+      link.onerror = reject;
+      document.head.append(link);
+    });
+  }, theme);
+
+  for (const theme of ["dark", "light", "ark", "endfield", "gojo"]) {
+    await themeStylesheet(theme);
+    await page.evaluate(() => document.querySelector("#log-model").focus());
+    await page.waitFor(() => document.querySelector("#log-model-options")?.matches(":popover-open"));
+    const inputMenu = await page.evaluate(() => {
+      const panel = document.querySelector("#log-model-options");
+      const style = getComputedStyle(panel);
+      const rect = panel.getBoundingClientRect();
+      return {
+        open: panel.matches(":popover-open"),
+        position: style.position,
+        background: style.backgroundImage === "none" ? style.backgroundColor : style.backgroundImage,
+        border: style.borderTopStyle,
+        radius: style.borderTopLeftRadius,
+        width: rect.width,
+        option: panel.querySelector('[role="option"]')?.textContent.trim(),
+      };
+    });
+    assert(inputMenu.open && inputMenu.position === "fixed" && inputMenu.background !== "rgba(0, 0, 0, 0)" && inputMenu.border === "solid" && inputMenu.width >= 240 && inputMenu.option,
+      `${theme} 文本候选菜单缺少主题弹层样式：${JSON.stringify(inputMenu)}`);
+    await logKey(page, "ArrowDown");
+    assert.equal(await page.count("#log-model-options-0.is-active"), 1, `${theme} 键盘高亮丢失`);
+    await logKey(page, "Escape");
+    assert.equal(await page.count("#log-model-options"), 0);
+    await page.evaluate(() => document.querySelector("#log-model").blur());
+
+    await page.click("#log-client-select-trigger");
+    await page.waitFor(() => document.querySelector("#log-client-select-panel")?.matches(":popover-open"));
+    const selectMenu = await page.evaluate(() => {
+      const panel = document.querySelector("#log-client-select-panel");
+      const style = getComputedStyle(panel);
+      const rect = panel.getBoundingClientRect();
+      const active = panel.querySelector('[data-select-value=""]');
+      return {
+        open: panel.matches(":popover-open"),
+        background: style.backgroundImage === "none" ? style.backgroundColor : style.backgroundImage,
+        border: style.borderTopStyle,
+        radius: style.borderTopLeftRadius,
+        width: rect.width,
+        active: getComputedStyle(active).backgroundColor,
+        groups: [...panel.querySelectorAll(".select-panel-group-label")].map((node) => node.textContent.trim()),
+      };
+    });
+    assert(selectMenu.open && selectMenu.background !== "rgba(0, 0, 0, 0)" && selectMenu.border === "solid" && selectMenu.width >= 200 && selectMenu.active !== "rgba(0, 0, 0, 0)",
+      `${theme} 原生选择菜单没有切换为项目主题弹层：${JSON.stringify(selectMenu)}`);
+    assert.deepEqual(selectMenu.groups, ["控制台探测"]);
+    await page.click('#log-client-select-panel [data-select-value="client-0"]');
+    assert.equal(await page.text("#log-client-select-trigger"), "client-0");
+    if (theme === "light") assert.match(inputMenu.background, /linear-gradient/);
+    assert.equal(inputMenu.background, selectMenu.background, `${theme} 两种下拉应共用主题面板`);
+    assert.equal(inputMenu.radius, selectMenu.radius);
+    await page.waitFor(() => document.querySelectorAll("[data-log-id]").length === 40);
+    await page.click("#log-client-select-trigger");
+    await page.click('#log-client-select-panel:popover-open [data-select-value=""]');
+    await page.waitFor(() => document.querySelectorAll("[data-log-id]").length === 50);
+    assert.equal(await page.text("#log-client-select-trigger"), "全部客户端");
+  }
+});
+
+async function clickVisible(page, selector) {
+  const point = await page.evaluate(async (selector) => {
+    const node = document.querySelector(selector);
+    node.scrollIntoView({ block: "nearest" });
+    await new Promise(requestAnimationFrame);
+    const box = node.getBoundingClientRect();
+    const x = box.left + box.width / 2;
+    const y = box.top + box.height / 2;
+    const hit = document.elementFromPoint(x, y);
+    if (!node.contains(hit)) throw new Error(`${selector} 被 ${hit?.tagName}.${hit?.className} 遮挡 (${x}, ${y})`);
+    return { x, y };
+  }, selector);
+  for (const type of ["mousePressed", "mouseReleased"]) {
+    await page.cdp.send("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
+  }
+}
+
+addCase("upstream-group-layout", async (page, open) => {
+  await open("upstreams");
+  await page.waitForSelector(".upstream-row-check");
+  await page.click(".upstream-row-check");
+  await page.waitForSelector(".toolbar-batch:not([hidden])");
+  await page.evaluate(() => Promise.all(document.querySelector(".panel").getAnimations().map((animation) => animation.finished)));
+  try {
+    for (const width of [320, 360, 760, 1024, 1440]) {
+      await page.cdp.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false });
+      await clickVisible(page, "#upstream-group-trigger");
+      await page.waitForSelector("#upstream-group-panel:popover-open");
+      const fits = await page.evaluate(() => {
+        const toolbar = document.querySelector(".upstream-toolbar");
+        const menu = document.querySelector("#upstream-group-panel").getBoundingClientRect();
+        const controls = toolbar.querySelectorAll("input[type=search], [role=combobox], .toolbar-batch button, .view-toggle-btn");
+        const boxes = [...controls].map((node) => node.getBoundingClientRect());
+        return menu.left >= 0 && menu.right <= innerWidth && toolbar.scrollWidth <= toolbar.clientWidth
+          && boxes.every((a, i) => boxes.slice(i + 1).every((b) =>
+            a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom));
+      });
+      assert(fits, `${width}px 渠道工具栏溢出或控件重叠`);
+      await clickVisible(page, '#upstream-group-panel [data-select-value="1"]');
+      await page.waitFor(() => document.querySelector("#upstream-group-trigger").textContent === "default");
+      await clickVisible(page, "#upstream-group-trigger");
+      await clickVisible(page, '#upstream-group-panel [data-select-value=""]');
+      assert.equal(await page.text("#upstream-group-trigger"), "全部分组");
+    }
+  } finally {
+    await page.cdp.send("Emulation.clearDeviceMetricsOverride");
+  }
+});
+
+addCase("logs-dropdown-pointer", async (page, open) => {
+  await page.cdp.send("Emulation.setDeviceMetricsOverride", { width: 360, height: 760, deviceScaleFactor: 1, mobile: false });
+  try {
+    await open("logs");
+    await page.waitForSelector("[data-log-id]");
+    await page.evaluate(() => Promise.all(document.querySelector(".panel").getAnimations().map((animation) => animation.finished)));
+    for (const [id, value] of [
+      ["tokenName", "test-token"], ["model", "model-1"], ["upstreamName", "channel-1"], ["clientIP", "127.0.0.1"],
+      ["client-select-trigger", "client-1"], ["status-select-trigger", "5xx"], ["page-size-trigger", "20"],
+    ]) {
+      const selector = `#log-${id}`;
+      await clickVisible(page, selector);
+      await page.waitForSelector(".filter-select-options:popover-open");
+      assert(await page.evaluate(() => {
+        const box = document.querySelector(".filter-select-options:popover-open").getBoundingClientRect();
+        return box.left >= 7 && box.right <= innerWidth - 7 && box.top >= 7 && box.bottom <= innerHeight - 7;
+      }), `${selector} 的弹层超出视口`);
+      await clickVisible(page, `.filter-select-options:popover-open [data-select-value="${value}"]`);
+      await page.waitFor((selector, value) => {
+        const control = document.querySelector(selector);
+        return control.getAttribute("aria-expanded") === "false" && (control.value || control.textContent) === value;
+      }, { label: `点选 ${selector}` }, selector, value);
+    }
+    await page.waitFor(() => document.querySelectorAll("[data-log-id]").length === 20);
+    await open("logs");
+    await page.waitFor(() => Boolean(window.__test.emit) && document.querySelectorAll("[data-log-id]").length === 50);
+    await page.evaluate(() => {
+      for (let i = 0; i < 30; i++) window.__test.pushLog({ model: `long-${i}-${"x".repeat(100)}` });
+    });
+    await page.waitForSelector('[data-log-id="110"]');
+    await page.evaluate(() => document.querySelector("#log-model").focus());
+    await page.waitForSelector("#log-model-options:popover-open");
+    await logKey(page, "ArrowUp");
+    assert(await page.evaluate(() => {
+      const list = document.querySelector("#log-model-options");
+      const last = list.querySelector(".is-active").getBoundingClientRect();
+      const box = list.getBoundingClientRect();
+      return list.scrollTop > 0 && list.scrollWidth <= list.clientWidth && last.top >= box.top && last.bottom <= box.bottom;
+    }), "长列表应跟随键盘高亮滚动且无横向溢出");
+    await logKey(page, "Enter");
+    assert.equal(await page.evaluate(() => document.querySelector("#log-model").value), "old-model");
+    await clickVisible(page, "#log-model");
+    await page.waitForSelector("#log-model-options:popover-open");
+    await logKey(page, "Tab");
+    assert.equal(await page.count(".filter-select-options"), 0);
+    assert.deepEqual(await page.evaluate(() => window.__test.errors), []);
+  } finally {
+    await page.cdp.send("Emulation.clearDeviceMetricsOverride");
+  }
+});
+
+addCase("logs-search-fields", async (page, open) => {
+  await open("logs");
+  await page.waitFor(() => document.querySelectorAll("[data-log-id]").length === 50 && window.__test.emit);
+  const options = async (field) => {
+    const input = `#log-${field}`;
+    await page.evaluate((selector) => document.querySelector(selector).focus(), input);
+    await page.click(input);
+    const values = await page.evaluate((selector) => [...document.querySelectorAll(`${selector}-options:popover-open [role=option]`)]
+      .map((item) => item.textContent.trim()), input);
+    await page.evaluate((selector) => document.querySelector(selector).blur(), input);
+    return values;
+  };
+  assert.deepEqual(await options("tokenName"), ["test-token", "old-token"]);
+  assert.deepEqual(await options("model"), ["model-0", "model-1", "old-model"]);
+  assert.deepEqual(await options("upstreamName"), ["channel-0", "channel-1", "archived-channel"]);
+  assert.deepEqual(await options("clientIP"), ["127.0.0.1", "192.0.2.1"]);
+
+  await page.click(".log-pager .pager-actions button:last-child");
+  await page.waitFor(() => document.querySelector(".pager-meta-text").textContent.includes("第 2 页"));
+  await page.fill("#log-search", "503");
+  await page.fill("#log-upstreamId", "#002");
+  await page.fill("#log-tokenName", " TOKEN ");
+  await page.fill("#log-model", "model-1");
+  await page.fill("#log-upstreamName", "channel-1");
+  await page.fill("#log-clientIP", "127.0");
+  await page.waitFor(() => document.querySelectorAll("[data-log-id]").length === 40);
+  const params = await page.evaluate(() => Object.fromEntries(new URLSearchParams(
+    window.__test.requests.filter((item) => item.path === "/api/admin/logs/").at(-1).query,
+  )));
+  assert.deepEqual(params, {
+    limit: "50", search: "503", upstream_id: "2", token_name: "TOKEN", model: "model-1",
+    upstream_name: "channel-1", client_ip: "127.0",
+  });
+  assert.match(await page.text(".pager-meta-text"), /第 1 页/);
+  assert((await shownLogIds(page)).every((id) => id % 2 === 1));
+  await page.click(".log-sensitive-toggle");
+  for (const field of ["tokenName", "upstreamName"]) {
+    assert.deepEqual(await options(field), []);
+    assert.equal(await page.evaluate((key) => document.querySelector(`#log-${key}`).value, field), "******");
+  }
+  const clear = await page.evaluate(() => {
+    const button = document.querySelector('button[aria-label="清空令牌"]');
+    const rect = button.getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  });
+  for (const type of ["mousePressed", "mouseReleased"]) {
+    await page.cdp.send("Input.dispatchMouseEvent", { type, ...clear, button: "left", clickCount: 1 });
+  }
+  await page.waitFor(() => document.activeElement.id === "log-tokenName" && document.activeElement.value === "");
+  await page.cdp.send("Input.insertText", { text: "test-token" });
+  for (const type of ["keyDown", "keyUp"]) {
+    await page.cdp.send("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+  }
+  await page.waitFor(() => window.__test.requests.some(({ query }) => new URLSearchParams(query).get("token_name") === "test-token"));
+  assert.equal(await page.evaluate(() => document.querySelector("#log-tokenName").value), "******");
+  await page.click(".log-sensitive-toggle");
+  await page.fill("#log-model", "model-0");
+  await page.waitFor(() => document.querySelectorAll("[data-log-id]").length === 0);
+  await page.click('button[aria-label="清空模型"]');
+  await page.waitFor(() => document.querySelectorAll("[data-log-id]").length === 40);
+  assert.equal(await page.evaluate(() => document.activeElement.id), "log-model");
+  assert.equal(await page.evaluate(() => document.querySelector("#log-tokenName").value), "test-token");
+  await page.evaluate(() => {
+    const row = { ...window.__test.logs.find((item) => item.status_code === 503), model: "just-arrived" };
+    delete row.id;
+    window.__test.pushLog({ ...row, downstream_token_name: "different" });
+    window.__test.pushLog(row);
+  });
+  await page.waitFor(() => document.querySelector("[data-log-id]")?.dataset.logId === "82");
+  assert(!(await shownLogIds(page)).includes(81));
+  assert((await options("model")).includes("just-arrived"));
 });
 
 addCase("logs-gap", async (page, open) => {

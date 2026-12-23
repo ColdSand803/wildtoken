@@ -232,6 +232,10 @@ curl http://127.0.0.1:3100/v1/chat/completions \
   -d '{"model":"gpt-4o-mini","messages":[{"role":"user","content":"hello"}]}'
 ```
 
+内置规则认不出的客户端，日志按 User-Agent 的第一个产品名记：`curl/8.13.0` 记为 `curl`。
+
+请求可以用 `X-Real-Client: evo` 声明实际发起的客户端。它与按其他请求头识别的类型不同时，日志的「客户端」一栏显示 `evo → pi`。这个头不转发给上游，上游只看到 User-Agent；值最多 64 个字符，超长或含控制字符时整个丢弃。
+
 ## 🧭 路由模型
 
 WildToken 按以下顺序选择上游：
@@ -279,15 +283,16 @@ curl 'http://127.0.0.1:3100/v1/models?upstream=openai' \
 
 ## 🧠 思考强度映射
 
-各家上游支持的思考强度并不一致，渠道可以把下游请求的强度改写成上游认识的那个。在渠道编辑的 **高级设置** 里配置，每行一条：
+各家上游支持的思考强度并不一致。渠道可在 **模型规则 → 思考强度映射** 中配置，每行一条。
 
 ```text
-max => xhigh
+default => max
+low => high
 ```
 
-下游请求 `max`，发给该上游时变成 `xhigh`。未列出的强度原样转发，匹配不区分大小写。
+客户端省略强度或传 `null`、空白字符串时，使用 `default`；没有 `default` 时使用 `*`。`*` 也会把任意显式强度（例如 `none`）映射成 `max`。显式值的具体映射优先于 `*`，例如 `low => high`。匹配不区分大小写。
 
-请求里表达思考强度的三种写法都会被改写：顶层 `reasoning_effort`、嵌套 `reasoning.effort` 和嵌套 `output_config.effort`。强度旁边的其他字段（`thinking`、`verbosity`、`summary` 等）保持原样。
+缺省值按接口补入对应字段。Chat Completions 使用 `reasoning_effort`，Responses 使用 `reasoning.effort`，Anthropic Messages 使用 `output_config.effort`。显式映射也支持这三个字段。
 
 日志会同时记录三个环节：下游请求的强度、实际发往上游的强度、上游回报的强度。相邻重复的环节合并显示，所以没有发生改写时仍然只显示一个值，发生改写时显示成 `max ↳ xhigh`。
 
@@ -304,7 +309,7 @@ max => xhigh
 
 渠道配置 Header 会在下游 Header、协议默认 Header 和渠道 API Key 之后应用，所以同名 Header 以渠道配置为准。
 
-`{client_header:<Header-Name>}` 仅在下游请求存在对应 Header 时复制。它不能复制下游 `Authorization` 或 `x-api-key`，也不能覆盖 `Host`、`Content-Length`、`X-WildToken-Upstream` 等传输或内部 Header。
+`{client_header:<Header-Name>}` 仅在下游请求存在对应 Header 时复制。它不能复制下游 `Authorization` 或 `x-api-key`，也不能覆盖 `Host`、`Content-Length`、`X-WildToken-Upstream`、`X-Real-Client` 等传输或内部 Header。
 
 静态覆盖会用于正常转发、渠道测试、模型拉取、模型测试和余额查询。客户端 Header 透传只在正常转发中生效，因为只有这类请求有下游请求上下文。
 

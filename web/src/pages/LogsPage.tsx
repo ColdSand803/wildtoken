@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 
+import { cancelActiveRequest } from "../api";
 import { LoadError } from "../components/LoadError";
 import { LogDetailDialog } from "../components/LogDetailDialog";
 import { COLUMNS } from "../components/logs/columns";
@@ -8,6 +9,7 @@ import { LogPager, LogToolbar } from "../components/logs/LogToolbar";
 import { readStored, writeStored } from "../storage";
 import type { RequestLog } from "../types";
 import { useColumns } from "../useColumns";
+import { useFailure } from "../useFailure";
 import { useLogQuery } from "../useLogQuery";
 
 const COLUMNS_STORAGE_KEY = "wildtoken_log_columns";
@@ -15,10 +17,18 @@ const SENSITIVE_STORAGE_KEY = "wildtoken_log_sensitive_hidden";
 
 export function LogsPage({ onUnauthorized }: { onUnauthorized: (message: string) => void }) {
   const query = useLogQuery(onUnauthorized);
+  const fail = useFailure(onUnauthorized);
   const columns = useColumns(COLUMNS_STORAGE_KEY, COLUMNS);
   const [sensitiveHidden, setSensitiveHidden] = useState(() => readStored(SENSITIVE_STORAGE_KEY) === "true");
   const [detail, setDetail] = useState<RequestLog | null>(null);
   const openDetail = useCallback((log: RequestLog) => setDetail(log), []);
+  const cancelRequest = useCallback(async (id: number) => {
+    try {
+      await cancelActiveRequest(id);
+    } catch (error) {
+      fail(error, { prefix: "取消请求失败" });
+    }
+  }, [fail]);
 
   function toggleSensitive() {
     const next = !sensitiveHidden;
@@ -48,7 +58,8 @@ export function LogsPage({ onUnauthorized }: { onUnauthorized: (message: string)
           <button type="button" className="secondary" onClick={query.goLatest}>返回最新</button>
         </div>
         <LogTable logs={query.logs} loading={query.loading} active={query.active} activeLatest={query.activeLatest}
-          hiddenClasses={columns.hiddenClasses} sensitiveHidden={sensitiveHidden} onOpenDetail={openDetail} />
+          hiddenClasses={columns.hiddenClasses} sensitiveHidden={sensitiveHidden} onOpenDetail={openDetail}
+          onCancelRequest={cancelRequest} />
         <LogPager query={query} />
       </section>
       <LogDetailDialog open={detail !== null} log={detail} logs={query.logs} sensitiveHidden={sensitiveHidden} onSelect={openDetail} onClose={() => setDetail(null)} />

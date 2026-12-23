@@ -47,6 +47,7 @@ export function setupDOM() {
   dom.window.HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
   dom.window.HTMLElement.prototype.showPopover = function () { this.dataset.open = "true"; };
   dom.window.HTMLElement.prototype.hidePopover = function () { delete this.dataset.open; };
+  dom.window.Element.prototype.scrollIntoView = function () {};
   dom.window.HTMLCanvasElement.prototype.getContext = () => null;
   const ui = requireWeb("@testing-library/react");
   return { ...ui, dom, close: () => { ui.cleanup(); dom.window.close(); } };
