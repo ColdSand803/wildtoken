@@ -20,11 +20,12 @@ export function AdminTokenDialog({
   onSubmitted: () => void;
 }) {
   const [value, setValue] = useState("");
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   // showModal 而不是 hidden：原生 dialog 自带焦点陷阱和 Esc 关闭。
   useEffect(() => {
-    const dialog = inputRef.current?.closest("dialog");
+    const dialog = dialogRef.current;
     if (!dialog) return;
     if (open && !dialog.open) {
       if (typeof dialog.showModal === "function") dialog.showModal();
@@ -37,7 +38,7 @@ export function AdminTokenDialog({
   }, [open]);
 
   return (
-    <dialog className="admin-token-dialog" onCancel={onClose}>
+    <dialog ref={dialogRef} className="admin-token-dialog" onCancel={onClose}>
       <form
         className="admin-token-panel"
         onSubmit={(event) => {
@@ -60,17 +61,19 @@ export function AdminTokenDialog({
             <p>输入 Admin Token 进入控制台。</p>
           </div>
         </div>
-        <label className="field">
-          <span className="field-label">Admin Token</span>
-          <input
-            ref={inputRef}
-            type="password"
-            autoComplete="off"
-            value={value}
-            aria-label="Admin Token"
-            onChange={(event) => setValue(event.target.value)}
-          />
-        </label>
+        {open && (
+          <label className="field">
+            <span className="field-label">Admin Token</span>
+            <input
+              ref={inputRef}
+              type="password"
+              autoComplete="off"
+              value={value}
+              aria-label="Admin Token"
+              onChange={(event) => setValue(event.target.value)}
+            />
+          </label>
+        )}
         {/* 旧版把错误塞在一个 id 的 span 里。这里直接渲染——同一份信息，
             少一个 DOM 契约。 */}
         {error ? (

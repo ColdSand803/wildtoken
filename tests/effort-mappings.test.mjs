@@ -12,6 +12,8 @@ const parse = (value) => parseMappingLines(value, "思考强度映射");
 test("思考强度映射按行解析", () => {
   assert.deepEqual(parse("max => xhigh"), { max: "xhigh" });
   assert.deepEqual(parse("  max  =>  xhigh  "), { max: "xhigh" });
+  assert.deepEqual(parse("default => max"), { default: "max" });
+  assert.deepEqual(parse("* => max"), { "*": "max" });
   assert.deepEqual(parse("max => xhigh\nxhigh => high"), {
     max: "xhigh",
     xhigh: "high",

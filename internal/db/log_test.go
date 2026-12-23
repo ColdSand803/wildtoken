@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -110,6 +111,57 @@ func TestListLogsPaginatesByCursorAndAppliesFilters(t *testing.T) {
 	}
 	if len(none) != 0 {
 		t.Errorf("a literal %% matched %d rows, want 0", len(none))
+	}
+}
+
+func TestListLogsAppliesIndependentTextFiltersAndCrossSearch(t *testing.T) {
+	database := memoryDB(t)
+	ctx := context.Background()
+
+	_, err := database.Exec(`INSERT INTO request_logs
+        (id, method, path, client_type, client_ip, upstream_name, downstream_token_name,
+         model, request_model, upstream_model, status_code) VALUES
+        (1, 'POST', '/v1', 'codex', '192.0.2.10', 'OpenRouter-east', 'Alice+token',
+         'wire-model', 'gpt-4o', 'vendor/model_v2', 503),
+        (2, 'POST', '/v1', 'codex', '198.51.100.20', 'openrouter-west', 'Bob token',
+         'wire-model', 'claude-3', 'Acme%_cloud', 200)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	stringPtr := func(value string) *string { return &value }
+
+	for _, tc := range []struct {
+		name   string
+		filter LogFilter
+		want   []int64
+	}{
+		{"channel name", LogFilter{UpstreamName: stringPtr("OPENROUTER-EAST")}, []int64{1}},
+		{"token name", LogFilter{TokenName: stringPtr("alice+")}, []int64{1}},
+		{"model in request column", LogFilter{Model: stringPtr("GPT-4O")}, []int64{1}},
+		{"model in upstream column", LogFilter{Model: stringPtr("ACME%_")}, []int64{2}},
+		{"literal underscore", LogFilter{Model: stringPtr("model_v2")}, []int64{1}},
+		{"literal percent", LogFilter{Model: stringPtr("%")}, []int64{2}},
+		{"legacy model", LogFilter{Model: stringPtr("wire")}, []int64{2, 1}},
+		{"model only", LogFilter{Model: stringPtr("Alice")}, []int64{}},
+		{"token only", LogFilter{TokenName: stringPtr("gpt")}, []int64{}},
+		{"client IP", LogFilter{ClientIP: stringPtr("198.51.100")}, []int64{2}},
+		{"cross-search includes IP", LogFilter{Search: stringPtr("198.51.100")}, []int64{2}},
+		{"all filters intersect", LogFilter{
+			UpstreamName: stringPtr("east"), TokenName: stringPtr("alice"),
+			Model: stringPtr("gpt"), ClientIP: stringPtr("192.0.2"), Search: stringPtr("503"),
+		}, []int64{1}},
+		{"conflicting filters", LogFilter{TokenName: stringPtr("bob"), Model: stringPtr("gpt")}, []int64{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			entries, err := ListLogs(ctx, database, 10, 0, nil, tc.filter)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := logIDs(entries); !slices.Equal(got, tc.want) {
+				t.Fatalf("IDs = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
 

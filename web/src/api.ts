@@ -4,6 +4,7 @@ import type { LogFilters } from "./logFilters";
    wildtoken_admin_token，走 x-admin-token 头。同一个浏览器里两版
    共用一份令牌，切过去不用重新登录。 */
 
+import type { LogOptions } from "./logFilter";
 import type {
   APIToken,
   BalanceResponse,
@@ -379,6 +380,16 @@ export function listLogClientTypes(): Promise<string[]> {
   return api<{ client_types: string[] }>("/api/admin/logs/clients").then((body) => body.client_types);
 }
 
+export async function listLogOptions(signal: AbortSignal): Promise<LogOptions> {
+  const data = await api<{
+    upstream_names: string[];
+    token_names: string[];
+    models: string[];
+    client_ips: string[];
+  }>("/api/admin/logs/options", { signal });
+  return { upstreamName: data.upstream_names, tokenName: data.token_names, model: data.models, clientIP: data.client_ips };
+}
+
 export function listTokens(signal?: AbortSignal): Promise<APIToken[]> {
   return api<APIToken[]>("/api/admin/tokens/", { signal });
 }
@@ -417,6 +428,10 @@ export function getLogSnapshot(id: number, field: LogSnapshotField): Promise<unk
   return api<unknown>(`/api/admin/logs/${id}/snapshots/${field}`);
 }
 
+export function cancelActiveRequest(id: number): Promise<null> {
+  return api<null>(`/api/admin/logs/active/${id}/cancel`, { method: "POST" });
+}
+
 /**
  * 日志列表。
  *
@@ -429,14 +444,10 @@ export function getLogSnapshot(id: number, field: LogSnapshotField): Promise<unk
  * 筛选全部回服务端。在前端过滤当前页的话，选 5xx 看到的是「这 50 行里的
  * 5xx」而不是全库的，翻页时每页各筛各的，分页计数也对不上。
  */
-export function listLogs(params: LogFilters & {
+export function listLogs(params: Partial<LogFilters> & {
   limit: number;
   beforeCreatedAt?: string;
   beforeId?: number;
-  search?: string;
-  clientType?: string;
-  status?: string;
-  upstreamId?: string;
 }, signal?: AbortSignal): Promise<RequestLogPage> {
   const query = logFilterQuery(params);
   query.set("limit", String(params.limit));
@@ -444,10 +455,6 @@ export function listLogs(params: LogFilters & {
     query.set("before_created_at", params.beforeCreatedAt);
     query.set("before_id", String(params.beforeId));
   }
-  if (params.search?.trim()) query.set("search", params.search.trim());
-  if (params.clientType) query.set("client_type", params.clientType);
-  if (params.status) query.set("status", params.status);
-  if (params.upstreamId) query.set("upstream_id", params.upstreamId);
   return api<RequestLogPage>(`/api/admin/logs/?${query}`, { signal });
 }
 

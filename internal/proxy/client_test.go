@@ -361,6 +361,8 @@ func TestHeaderOverrideValidationRejectsAmbiguousOrTransportHeaders(t *testing.T
 		{"X-Test": "one\r\ntwo"},
 		{"X-Test": "prefix-{client_header:X-Request-Id}"},
 		{"X-Test": "{client_header:Authorization}"},
+		{"X-Real-Client": "evo"},
+		{"X-Test": "{client_header:X-Real-Client}"},
 	} {
 		if err := ValidateHeaderOverrides(overrides); err == nil {
 			t.Errorf("overrides %v were accepted", overrides)
@@ -372,6 +374,26 @@ func TestHeaderOverrideValidationRejectsAmbiguousOrTransportHeaders(t *testing.T
 		"X-Trace": "value", "X-Copy": "{client_header:X-Request-Id}",
 	}); err != nil {
 		t.Errorf("a valid override was rejected: %v", err)
+	}
+}
+
+// The client a caller declares is for the gateway's log. The upstream sees the
+// user-agent alone, which the declaration usually contradicts.
+func TestADeclaredClientIsNotForwarded(t *testing.T) {
+	downstream := http.Header{}
+	downstream.Set("user-agent", "pi/1.9.0")
+	downstream.Set("X-Real-Client", "evo")
+	upstream := upstreamWithHeaders(t, "https://example.test", "{}")
+
+	headers, err := BuildForwardHeaders(downstream, &upstream, "responses")
+	if err != nil {
+		t.Fatalf("build headers: %v", err)
+	}
+	if _, present := headers["x-real-client"]; present {
+		t.Error("the declared client reached the upstream")
+	}
+	if headers["user-agent"] != "pi/1.9.0" {
+		t.Errorf("user-agent = %q, want the caller's", headers["user-agent"])
 	}
 }
 
@@ -781,6 +803,98 @@ func TestPrepareRequestLeavesBothEffortsUnsetWhenTheRequestNamesNone(t *testing.
 	if prepared.ReasoningEffort != nil || prepared.UpstreamReasoningEffort != nil {
 		t.Errorf("efforts = %v / %v, want both unset",
 			prepared.ReasoningEffort, prepared.UpstreamReasoningEffort)
+	}
+}
+
+func TestPrepareRequestDefaultsOmittedReasoningEffort(t *testing.T) {
+	for _, tc := range []struct {
+		name, path, stored, body, wantBody string
+		wantRequested, wantForwarded       *string
+	}{
+		{
+			name: "chat completions composes with stream usage", path: "chat/completions",
+			stored: `{"default":"max","max":"xhigh"}`,
+			body:   `{"model":"m", "stream":true }`,
+			wantBody: `{"model":"m", "stream":true,"reasoning_effort":"max",` +
+				`"stream_options":{"include_usage":true} }`,
+			wantForwarded: ptrTo("max"),
+		},
+		{
+			name: "responses merges wildcard default", path: "responses",
+			stored:        `{"*":"max"}`,
+			body:          `{"model":"m","reasoning":{"summary": "auto" }}`,
+			wantBody:      `{"model":"m","reasoning":{"summary": "auto","effort":"max" }}`,
+			wantForwarded: ptrTo("max"),
+		},
+		{
+			name: "messages creates output config and prefers default", path: "messages",
+			stored:        `{"*":"high","default":"max"}`,
+			body:          `{"model":"m","thinking":{"type":"adaptive"}}`,
+			wantBody:      `{"model":"m","thinking":{"type":"adaptive"},"output_config":{"effort":"max"}}`,
+			wantForwarded: ptrTo("max"),
+		},
+		{
+			name: "null reasoning object", path: "responses",
+			stored: `{"default":"max"}`, body: `{"model":"m","reasoning":null}`,
+			wantBody: `{"model":"m","reasoning":{"effort":"max"}}`, wantForwarded: ptrTo("max"),
+		},
+		{
+			name: "blank nested effort", path: "messages",
+			stored: `{"*":"max"}`, body: `{"output_config":{"effort":"  ","verbosity":"low"}}`,
+			wantBody: `{"output_config":{"effort":"max","verbosity":"low"}}`, wantForwarded: ptrTo("max"),
+		},
+		{
+			name: "null direct effort", path: "chat/completions",
+			stored: `{"default":"max"}`, body: `{"reasoning_effort":null}`,
+			wantBody: `{"reasoning_effort":"max"}`, wantForwarded: ptrTo("max"),
+		},
+		{
+			name: "exact mapping wins for explicit effort", path: "messages",
+			stored: `{"default":"max","*":"max","low":"high"}`, body: `{"output_config":{"effort":"LOW"}}`,
+			wantBody: `{"output_config":{"effort":"high"}}`, wantRequested: ptrTo("LOW"), wantForwarded: ptrTo("high"),
+		},
+		{
+			name: "wildcard maps any explicit effort", path: "responses",
+			stored: `{"*":"max"}`, body: `{"reasoning":{"effort":"none"}}`,
+			wantBody: `{"reasoning":{"effort":"max"}}`, wantRequested: ptrTo("none"), wantForwarded: ptrTo("max"),
+		},
+		{
+			name: "exact mapping takes precedence over wildcard", path: "messages",
+			stored: `{"*":"max","low":"high"}`, body: `{"output_config":{"effort":"low"}}`,
+			wantBody: `{"output_config":{"effort":"high"}}`, wantRequested: ptrTo("low"), wantForwarded: ptrTo("high"),
+		},
+		{
+			name: "default fills an omitted effort even with wildcard present", path: "responses",
+			stored: `{"default":"medium","*":"max"}`, body: `{"model":"m"}`,
+			wantBody: `{"model":"m","reasoning":{"effort":"medium"}}`, wantForwarded: ptrTo("medium"),
+		},
+		{
+			name: "wildcard maps an explicit direct effort", path: "chat/completions",
+			stored: `{"*":"max"}`, body: `{"reasoning_effort":"none"}`,
+			wantBody: `{"reasoning_effort":"max"}`, wantRequested: ptrTo("none"), wantForwarded: ptrTo("max"),
+		},
+		{
+			name: "token counting skips default", path: "messages/count_tokens",
+			stored: `{"default":"max"}`, body: `{"model":"m"}`, wantBody: `{"model":"m"}`,
+		},
+		{
+			name: "invalid reasoning object is preserved", path: "responses",
+			stored: `{"*":"max"}`, body: `{"reasoning":"unexpected"}`, wantBody: `{"reasoning":"unexpected"}`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			upstream := models.UpstreamRow{
+				BaseURL: "https://api.example.test", ExtraHeaders: "{}", EffortMappings: tc.stored,
+			}
+			prepared, err := PrepareRequest(nil, &upstream, http.MethodPost, tc.path,
+				"", nil, []byte(tc.body), 4096)
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkPrepared(t, "upstream body", string(prepared.upstreamBody.bytes()), tc.wantBody)
+			assertStringPointer(t, "requested effort", prepared.ReasoningEffort, tc.wantRequested)
+			assertStringPointer(t, "forwarded effort", prepared.UpstreamReasoningEffort, tc.wantForwarded)
+		})
 	}
 }
 

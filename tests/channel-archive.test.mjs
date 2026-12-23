@@ -1,4 +1,4 @@
-// 归档渠道：从主列表移走，进折叠区，且只吃搜索词。
+// 归档区和主列表共用搜索词与分组筛选。
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -22,7 +22,7 @@ test("主列表排除归档渠道，归档区收留它们", () => {
 
 /* 状态筛选描述的是路由状态，而归档渠道本就不参与路由，拿它去筛只会把折叠区
    筛成空的。搜索词要生效，否则归档多了就翻不动。 */
-test("归档区只用搜索词，状态筛选不影响它", () => {
+test("归档区按搜索词和分组筛选，不受路由状态影响", () => {
   const block = splitBlock();
   assert.match(block, /u\.archived && matchesQuery\(u\)/, "归档区应按搜索词过滤");
 

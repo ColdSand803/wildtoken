@@ -12,6 +12,8 @@ import (
 	"net/netip"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/liguangsheng/wildtoken/internal/apperr"
 	"github.com/liguangsheng/wildtoken/internal/authstate"
@@ -47,6 +49,9 @@ type DownstreamAuth struct {
 	TokenID    int64
 	TokenName  string
 	ClientType string
+	// DeclaredClient is the client named in X-Real-Client; "" when the caller
+	// named none. ClientType is still read from the headers the upstream sees.
+	DeclaredClient string
 	// GroupID scopes which channels this token may reach.
 	GroupID int64
 	// UsedTokens and LimitTokens carry the quota state this request was admitted
@@ -293,13 +298,14 @@ func RequireDownstream(database *sql.DB, limiter *ratelimit.Limiter,
 			}
 
 			ctx := context.WithValue(r.Context(), downstreamAuthKey, DownstreamAuth{
-				TokenID:       credential.TokenID,
-				TokenName:     credential.TokenName,
-				ClientType:    DetectClientType(r, anthropic),
-				GroupID:       credential.GroupID,
-				UsedTokens:    usedThisPeriod,
-				LimitTokens:   credential.LimitTokens,
-				AllowedModels: credential.AllowedModels,
+				TokenID:        credential.TokenID,
+				TokenName:      credential.TokenName,
+				ClientType:     DetectClientType(r, anthropic),
+				DeclaredClient: declaredClient(r),
+				GroupID:        credential.GroupID,
+				UsedTokens:     usedThisPeriod,
+				LimitTokens:    credential.LimitTokens,
+				AllowedModels:  credential.AllowedModels,
 				// The stamp resolved at admission, carried so settlement applies
 				// this request's usage to the cycle it actually ran in.
 				QuotaPeriodStamp: periodStamp,
@@ -416,6 +422,58 @@ func isPiUserAgent(userAgent string) bool {
 		strings.HasPrefix(userAgent, "pi-coding-agent")
 }
 
+// maxProductLen bounds a label taken from a user-agent, which is stored on every
+// log row. Product names run well short of it.
+const maxProductLen = 32
+
+// userAgentProduct returns the first product name in a user-agent, lowercased:
+// the token before its version, comment or next product (RFC 9110 §10.1.5).
+// A user-agent that opens with anything else, or with a token too long to be a
+// name, gives "", so a label is always a whole name the client sent.
+//
+// "evo/0.1.0" → "evo", "pi (linux; x64)" → "pi", "DeepSeek Harness/0.1" → "deepseek"
+func userAgentProduct(userAgent string) string {
+	userAgent = strings.TrimSpace(userAgent)
+	end := strings.IndexFunc(userAgent, func(r rune) bool { return !isTokenChar(r) })
+	if end < 0 {
+		end = len(userAgent)
+	}
+
+	if end == 0 || end > maxProductLen {
+		return ""
+	}
+	return strings.ToLower(userAgent[:end])
+}
+
+// isTokenChar reports a character an HTTP token may hold (RFC 9110 §5.6.2).
+// All are ASCII, so a token's byte length is its length in characters.
+func isTokenChar(r rune) bool {
+	return 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' ||
+		strings.ContainsRune("!#$%&'*+-.^_`|~", r)
+}
+
+// declaredClientHeader names the client behind a request whose user-agent
+// speaks for another one, e.g. evo sending "pi/1.9.0". The gateway logs it and
+// never forwards it.
+const declaredClientHeader = "X-Real-Client"
+
+// maxDeclaredClientRunes bounds a declared name: caller-supplied text that is
+// stored on every log row.
+const maxDeclaredClientRunes = 64
+
+// declaredClient reads X-Real-Client. A value that is blank, too long, not
+// UTF-8, or carries control characters is dropped rather than cut, so a stored
+// name is always one the client actually sent.
+func declaredClient(r *http.Request) string {
+	name := strings.TrimSpace(r.Header.Get(declaredClientHeader))
+	if len(name) > maxDeclaredClientRunes*utf8.UTFMax || !utf8.ValidString(name) ||
+		utf8.RuneCountInString(name) > maxDeclaredClientRunes ||
+		strings.IndexFunc(name, unicode.IsControl) >= 0 {
+		return ""
+	}
+	return name
+}
+
 // DetectClientType labels the caller from its originator and user-agent headers.
 func DetectClientType(r *http.Request, anthropic bool) string {
 	originator := strings.ToLower(r.Header.Get("originator"))
@@ -448,11 +506,21 @@ func DetectClientType(r *http.Request, anthropic bool) string {
 		return "dsh"
 	case strings.Contains(originator, "codex") || strings.Contains(userAgent, "codex"):
 		return "codex"
-	case anthropic || strings.Contains(userAgent, "claude") || r.Header.Get("anthropic-version") != "":
+	case strings.Contains(userAgent, "claude"):
 		return "claude"
-	default:
-		return "unknown"
 	}
+
+	// A client no rule knows goes by the name its user-agent gives.
+	if product := userAgentProduct(r.Header.Get("user-agent")); product != "" {
+		return product
+	}
+
+	// The protocol says how a caller speaks, not who it is, so it labels only a
+	// caller whose user-agent names nothing.
+	if anthropic || r.Header.Get("anthropic-version") != "" {
+		return "claude"
+	}
+	return "unknown"
 }
 
 func isPiClient(originator, userAgent string) bool {

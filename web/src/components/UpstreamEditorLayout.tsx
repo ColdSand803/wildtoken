@@ -8,7 +8,7 @@ const tabs: Array<{ id: UpstreamTab; label: string }> = [
   { id: "connection", label: "连接与认证" }, { id: "models", label: "模型规则" }, { id: "traffic", label: "流量策略" },
 ];
 
-export function UpstreamEditorLayout({ editor, upstream, groups, busy }: UpstreamEditorProps & { editor: UpstreamEditorController }) {
+export function UpstreamEditorLayout({ editor, open, upstream, groups, busy }: UpstreamEditorProps & { editor: UpstreamEditorController }) {
   const { form, errors, changes } = editor;
   const title = upstream && upstream.id > 0 ? `编辑渠道 #${upstream.id}` : "新增渠道";
   const panelProps = { form, errors, busy, set: editor.set };
@@ -39,7 +39,7 @@ export function UpstreamEditorLayout({ editor, upstream, groups, busy }: Upstrea
       </div>
       <div className="upstream-dialog-body" ref={editor.bodyRef} onPointerDown={() => editor.hideReview()}>
         <section id="ue-panel-connection" role="tabpanel" aria-labelledby="ue-tab-connection" hidden={editor.tab !== "connection"} key={`connection-${editor.session}`}>
-          <UpstreamConnectionPanel {...panelProps} upstreamId={upstream?.id ?? 0} onKeys={editor.setKeys} />
+          {open && <UpstreamConnectionPanel {...panelProps} upstreamId={upstream?.id ?? 0} onKeys={editor.setKeys} />}
         </section>
         <section id="ue-panel-models" role="tabpanel" aria-labelledby="ue-tab-models" hidden={editor.tab !== "models"} key={`models-${editor.session}`}>
           <div hidden={editor.workspace}><UpstreamModelsPanel {...panelProps} onManage={editor.manageModels} /></div>

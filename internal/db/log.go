@@ -57,7 +57,7 @@ const countedRows = "retried = 0"
 // logListColumns is the projection backing RequestLogOut.
 const logListColumns = `id, created_at, method, path,
                 downstream_token_id, downstream_token_name,
-                client_ip, client_type,
+                client_ip, client_type, declared_client,
                 upstream_id, upstream_name, upstream_key_id, upstream_key_name,
                 model, request_model, upstream_model,
                 reasoning_effort, upstream_reasoning_effort, response_reasoning_effort,
@@ -246,6 +246,10 @@ func detachLogs(ctx context.Context, database *sql.DB, column string, id int64) 
 type LogFilter struct {
 	UpstreamID        *int64
 	DownstreamTokenID *int64
+	UpstreamName      *string
+	TokenName         *string
+	Model             *string
+	ClientIP          *string
 	Search            *string
 	Status            *string
 	ClientType        *string
@@ -316,7 +320,7 @@ func StatusMatches(status string, code *int32) bool {
 //
 // The live stream broadcasts every committed row, so without this the console's
 // filters only applied to the paginated history and live events arrived
-// unfiltered. Search compares the same fields as the SQL LIKE list.
+// unfiltered.
 func (f LogFilter) Matches(entry models.RequestLogOut) bool {
 	// Both sides are the fixed-width UTC models.TimestampFormat, so ordering
 	// by string is ordering by time. [Start, End) matches the SQL exactly.
@@ -346,17 +350,28 @@ func (f LogFilter) Matches(entry models.RequestLogOut) bool {
 		(entry.DurationMs == nil || int64(*entry.DurationMs) < *f.MinDurationMs) {
 		return false
 	}
-	if f.Search != nil {
-		needle := strings.ToLower(*f.Search)
-		fields := []*string{entry.Model, entry.RequestModel, entry.UpstreamModel,
-			entry.UpstreamName, entry.DownstreamTokenName, entry.Error}
-		matched := false
+	contains := func(term *string, fields ...*string) bool {
+		if term == nil {
+			return true
+		}
+		needle := strings.ToLower(*term)
 		for _, field := range fields {
 			if field != nil && strings.Contains(strings.ToLower(*field), needle) {
-				matched = true
-				break
+				return true
 			}
 		}
+		return false
+	}
+	if !contains(f.UpstreamName, entry.UpstreamName) ||
+		!contains(f.TokenName, entry.DownstreamTokenName) ||
+		!contains(f.ClientIP, entry.ClientIP) ||
+		!contains(f.Model, entry.Model, entry.RequestModel, entry.UpstreamModel) {
+		return false
+	}
+	if f.Search != nil {
+		needle := strings.ToLower(*f.Search)
+		matched := contains(f.Search, entry.Model, entry.RequestModel, entry.UpstreamModel,
+			entry.UpstreamName, entry.DownstreamTokenName, entry.ClientIP, entry.Error)
 		if !matched {
 			if strings.Contains(strconv.FormatInt(entry.ID, 10), needle) {
 				matched = true
@@ -396,23 +411,29 @@ func (f LogFilter) appendFilters(query *strings.Builder, args []any) []any {
 		query.WriteString(" AND downstream_token_id = ?")
 		args = append(args, *f.DownstreamTokenID)
 	}
-	if f.Search != nil {
-		// The wildcards are escaped so an operator searching for a literal '%'
-		// or '_' does not match every row.
-		escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(*f.Search)
-		pattern := "%" + escaped + "%"
-		query.WriteString(` AND (LOWER(model) LIKE LOWER(?) ESCAPE '\'` +
-			` OR LOWER(request_model) LIKE LOWER(?) ESCAPE '\'` +
-			` OR LOWER(upstream_model) LIKE LOWER(?) ESCAPE '\'` +
-			` OR LOWER(upstream_name) LIKE LOWER(?) ESCAPE '\'` +
-			` OR LOWER(downstream_token_name) LIKE LOWER(?) ESCAPE '\'` +
-			` OR LOWER(error) LIKE LOWER(?) ESCAPE '\'` +
-			` OR CAST(id AS TEXT) LIKE ? ESCAPE '\'` +
-			` OR CAST(status_code AS TEXT) LIKE ? ESCAPE '\')`)
-		for range 8 {
-			args = append(args, pattern)
+	// 每个框是一组条件。组内任一列命中即可，组间取交集。
+	contains := func(term *string, columns ...string) {
+		if term == nil {
+			return
 		}
+		query.WriteString(" AND (")
+		for i, column := range columns {
+			if i > 0 {
+				query.WriteString(" OR ")
+			}
+			// instr 按字面匹配，包括 %、_ 和反斜杠。
+			fmt.Fprintf(query, "instr(lower(%s), lower(?)) > 0", column)
+			args = append(args, *term)
+		}
+		query.WriteByte(')')
 	}
+	contains(f.UpstreamName, "upstream_name")
+	contains(f.TokenName, "downstream_token_name")
+	contains(f.ClientIP, "client_ip")
+	contains(f.Model, "model", "request_model", "upstream_model")
+	contains(f.Search, "model", "request_model", "upstream_model", "upstream_name",
+		"downstream_token_name", "client_ip", "error", "id", "status_code")
+
 	if f.Status != nil {
 		switch *f.Status {
 		case LogStatus2xx:
@@ -499,10 +520,10 @@ func scanLogListRow(row interface{ Scan(...any) error }) (models.RequestLogOut, 
 	var requestUID, failureStage sql.NullString
 	var attemptIndex, preUpstreamMs, upstreamHeadersMs sql.NullInt64
 	var failureRetryable sql.NullBool
-	var clientIP sql.NullString
+	var clientIP, declaredClient sql.NullString
 
 	err := row.Scan(&entry.ID, &entry.CreatedAt, &entry.Method, &entry.Path,
-		&downstreamTokenID, &downstreamTokenName, &clientIP, &entry.ClientType,
+		&downstreamTokenID, &downstreamTokenName, &clientIP, &entry.ClientType, &declaredClient,
 		&upstreamID, &upstreamName, &entry.UpstreamKeyID, &entry.UpstreamKeyName,
 		&model, &requestModel, &upstreamModel,
 		&reasoningEffort, &upstreamReasoningEffort, &responseReasoningEffort,
@@ -521,6 +542,7 @@ func scanLogListRow(row interface{ Scan(...any) error }) (models.RequestLogOut, 
 	entry.UpstreamID = nullInt64Ptr(upstreamID)
 	entry.DownstreamTokenName = nullStringPtr(downstreamTokenName)
 	entry.ClientIP = nullStringPtr(clientIP)
+	entry.DeclaredClient = nullStringPtr(declaredClient)
 	entry.UpstreamName = nullStringPtr(upstreamName)
 	entry.Model = nullStringPtr(model)
 	entry.RequestModel = nullStringPtr(requestModel)
@@ -561,7 +583,7 @@ func nullBoolPtr(value sql.NullBool) *bool {
 // LogQueryTimeout bounds how long one log listing may run.
 //
 // The status and search filters cannot use an index: status_code has none, and
-// the search is a leading-wildcard LIKE, which nothing can. LIMIT bounds the
+// the search matches substrings anywhere in the field. LIMIT bounds the
 // rows returned, not the rows examined, so a filter matching little or nothing
 // reads the whole table — holding one of the few pooled connections while the
 // proxy path waits for one. The deadline turns that into an error the operator

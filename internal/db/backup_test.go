@@ -77,6 +77,58 @@ func TestABackupKeepsTheDataAndDropsTheBodies(t *testing.T) {
 	}
 }
 
+// A file from before incremental auto-vacuum keeps its mode until it is rebuilt,
+// and a rebuild converts it: the backup copy comes out incremental, and so does
+// the file itself after a VACUUM.
+func TestRebuildingALegacyDatabaseMakesItIncremental(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "legacy.db")
+	database, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	// A table made first fixes the file without auto-vacuum.
+	if _, err := database.Exec("CREATE TABLE legacy (x)"); err != nil {
+		t.Fatal(err)
+	}
+	if err := Init(ctx, database); err != nil {
+		t.Fatal(err)
+	}
+
+	mode := func(database *sql.DB) int64 {
+		t.Helper()
+		var mode int64
+		if err := database.QueryRow("PRAGMA auto_vacuum").Scan(&mode); err != nil {
+			t.Fatal(err)
+		}
+		return mode
+	}
+	if got := mode(database); got != 0 {
+		t.Fatalf("auto_vacuum = %d before any rebuild, want 0", got)
+	}
+
+	backup := filepath.Join(t.TempDir(), "backup.db")
+	if err := Backup(ctx, database, backup); err != nil {
+		t.Fatalf("backup: %v", err)
+	}
+	copied, err := sql.Open("sqlite", backup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer copied.Close()
+	if got := mode(copied); got != 2 {
+		t.Errorf("the backup's auto_vacuum = %d, want 2", got)
+	}
+
+	if err := vacuum(ctx, database, "VACUUM"); err != nil {
+		t.Fatalf("vacuum: %v", err)
+	}
+	if got := mode(database); got != 2 {
+		t.Errorf("auto_vacuum = %d after VACUUM, want 2", got)
+	}
+}
+
 // A backup never writes over a file already there.
 func TestABackupDoesNotReplaceAFile(t *testing.T) {
 	database := memoryDB(t)

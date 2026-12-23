@@ -1,5 +1,6 @@
 import { memo, useEffect, useState } from "react";
 
+import { clientLabel } from "../../clientTypes";
 import { exactTokens, firstTokenTone, formatCount, formatSeconds, formatTimestamp } from "../../logFormat";
 import type { ActiveRequest, RequestLog } from "../../types";
 import { elapsedMs, formatElapsed, useTicker } from "../../useTicker";
@@ -27,6 +28,7 @@ export function LogTable({
   hiddenClasses,
   sensitiveHidden,
   onOpenDetail,
+  onCancelRequest,
 }: {
   logs: RequestLog[];
   active: ActiveRequest[];
@@ -35,6 +37,7 @@ export function LogTable({
   hiddenClasses: string[];
   sensitiveHidden: boolean;
   onOpenDetail: (log: RequestLog) => void;
+  onCancelRequest: (id: number) => Promise<void>;
 }) {
   return (
     <div className="table-wrap">
@@ -49,7 +52,12 @@ export function LogTable({
           </tr>
         </thead>
         <tbody>
-          <ActiveRows active={active} snapshot={activeLatest} sensitiveHidden={sensitiveHidden} />
+          <ActiveRows
+            active={active}
+            snapshot={activeLatest}
+            sensitiveHidden={sensitiveHidden}
+            onCancelRequest={onCancelRequest}
+          />
           <LogRows
             logs={logs}
             loading={loading}
@@ -68,15 +76,30 @@ function activeKeyName(request: ActiveRequest): string | undefined {
   return request.upstream_key_name || `#${request.upstream_key_id}`;
 }
 
-function ActiveRows({ active, snapshot, sensitiveHidden }: {
+function ActiveRows({ active, snapshot, sensitiveHidden, onCancelRequest }: {
   active: ActiveRequest[];
   snapshot: ActiveRequest[];
   sensitiveHidden: boolean;
+  onCancelRequest: (id: number) => Promise<void>;
 }) {
   const [receivedAt, setReceivedAt] = useState(() => Date.now());
+  const [cancelling, setCancelling] = useState<Set<number>>(() => new Set());
   const signature = snapshot.map((request) => `${request.id}:${request.elapsed_ms}`).join(",");
   useEffect(() => setReceivedAt(Date.now()), [signature]);
   const now = useTicker(active.length > 0);
+
+  async function cancelRequest(id: number) {
+    setCancelling((current) => new Set(current).add(id));
+    try {
+      await onCancelRequest(id);
+    } finally {
+      setCancelling((current) => {
+        const next = new Set(current);
+        next.delete(id);
+        return next;
+      });
+    }
+  }
 
   return (
     <>
@@ -104,7 +127,7 @@ function ActiveRows({ active, snapshot, sensitiveHidden }: {
           <td className="token-cell" data-col="token">
             <TokenCell log={request} sensitiveHidden={sensitiveHidden} />
           </td>
-          <td data-col="client"><span className="badge neutral">{request.client_type || "unknown"}</span></td>
+          <td data-col="client"><span className="badge neutral">{clientLabel(request)}</span></td>
           <td className="model-cell" data-col="model"><ModelCell log={request} /></td>
           <td className="col-reasoning" data-col="reasoning"><ReasoningCell log={request} /></td>
           <td data-col="status">
@@ -132,7 +155,18 @@ function ActiveRows({ active, snapshot, sensitiveHidden }: {
           <td className="ip-cell" data-col="ip">
             <IpCell ip={request.client_ip} sensitiveHidden={sensitiveHidden} />
           </td>
-          <td className="detail-cell" data-col="detail"><span className="muted">-</span></td>
+          <td className="detail-cell" data-col="detail">
+            <button
+              type="button"
+              className="danger small"
+              disabled={cancelling.has(request.id)}
+              aria-label={`取消请求 ${request.method} ${request.path}`}
+              title="取消这次请求"
+              onClick={() => void cancelRequest(request.id)}
+            >
+              {cancelling.has(request.id) ? "取消中…" : "取消"}
+            </button>
+          </td>
         </tr>
       ))}
     </>
@@ -195,7 +229,7 @@ const LogRow = memo(function LogRow({ log, sensitiveHidden, onOpenDetail }: {
       <td className="token-cell" data-col="token">
         <TokenCell log={log} sensitiveHidden={sensitiveHidden} />
       </td>
-      <td data-col="client"><span className="badge neutral">{log.client_type}</span></td>
+      <td data-col="client"><span className="badge neutral">{clientLabel(log)}</span></td>
       <td className="model-cell" data-col="model"><ModelCell log={log} /></td>
       <td className="col-reasoning" data-col="reasoning"><ReasoningCell log={log} /></td>
       <td data-col="status"><StatusBadge code={log.status_code} />{log.retried ? <RetriedMark /> : null}</td>

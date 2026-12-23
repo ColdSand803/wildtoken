@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"log/slog"
 	"math/bits"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/liguangsheng/wildtoken/internal/apperr"
 	"github.com/liguangsheng/wildtoken/internal/logbody"
@@ -21,6 +23,12 @@ const (
 	// chunkSweepBatchSize is how many unlisted chunks one collector transaction
 	// deletes, so the write lock is held briefly.
 	chunkSweepBatchSize = 1000
+	// chunkSweepBatchPause separates the collector's write transactions. A
+	// writer that finds the lock taken retries at most 100 ms apart and almost
+	// never lands in the instant between one commit and the next BEGIN, so
+	// transactions back to back starve it until busy_timeout gives up. A longer
+	// pause leaves every waiter at least one retry while the lock is free.
+	chunkSweepBatchPause = 150 * time.Millisecond
 )
 
 // placeholders returns "?, ?, ?" for n parameters.
@@ -478,20 +486,30 @@ func (m chunkMarks) markRecord(encoded []byte, highest int64) error {
 // to commit a write in that window.
 var afterChunkMark func()
 
+// duringChunkSweep runs inside each of the collector's write transactions.
+// Tests use it to hold the lock the way a slow sweep would.
+var duringChunkSweep func()
+
 // CollectLogChunks deletes the chunks no stored body lists any more and
 // reports how many went.
 //
-// It marks every chunk the stored records list, in one read snapshot, and then
-// deletes the unmarked ones in short write transactions. Each of those first
-// marks what records written since the snapshot list. That is enough because
-// write transactions never overlap, a record is only ever inserted or deleted,
-// never changed, and log ids only grow, so every record written since the
-// snapshot has an id above the highest the snapshot saw. Chunks stored since
-// then have ids above the highest it saw and are left alone. A chunk is
-// therefore deleted only when no record lists it at that moment.
+// In one read snapshot it marks every chunk the stored records list and takes
+// the ids of the stored chunks left unmarked. It then deletes those in short
+// write transactions, pausing between them. Each transaction first marks what
+// records written since the snapshot list. That is enough because write
+// transactions never overlap, a record is only ever inserted or deleted, never
+// changed, and log ids only grow, so every record written since the snapshot
+// has an id above the highest the snapshot saw. Chunks stored since then are
+// not among the ids taken and are left alone. A chunk is therefore deleted only
+// when no record lists it at that moment.
+//
+// The write transactions read no chunk rows. Walking log_chunks by id inside
+// them read every page of stored body data, gigabytes on a large database, and
+// the sweeps held the write lock back to back for minutes while every other
+// writer failed with SQLITE_BUSY.
 func CollectLogChunks(ctx context.Context, database *sql.DB) (int64, error) {
-	marks, lastLog, lastChunk, err := markLogChunks(ctx, database)
-	if err != nil || lastChunk == 0 {
+	mark, err := markLogChunks(ctx, database)
+	if err != nil || len(mark.unlisted) == 0 {
 		return 0, err
 	}
 	if afterChunkMark != nil {
@@ -499,68 +517,113 @@ func CollectLogChunks(ctx context.Context, database *sql.DB) (int64, error) {
 	}
 
 	var deleted int64
-	for cursor := int64(0); cursor < lastChunk; {
-		n, next, seen, err := sweepLogChunks(ctx, database, marks, lastLog, cursor, lastChunk)
+	lastLog := mark.lastLog
+	for start := 0; start < len(mark.unlisted); start += chunkSweepBatchSize {
+		if start > 0 {
+			select {
+			case <-ctx.Done():
+				return deleted, ctx.Err()
+			case <-time.After(chunkSweepBatchPause):
+			}
+		}
+		batch := mark.unlisted[start:min(start+chunkSweepBatchSize, len(mark.unlisted))]
+		n, seen, err := sweepLogChunks(ctx, database, mark.marks, lastLog, mark.lastChunk, batch)
 		deleted += n
 		if err != nil {
 			return deleted, err
 		}
-		cursor, lastLog = next, seen
+		lastLog = seen
 	}
 	return deleted, nil
 }
 
-// markLogChunks reads every stored record in one snapshot. It also returns the
-// highest log and chunk ids handed out by then; sqlite_sequence holds those,
-// and a row inserted later always gets a higher one.
-func markLogChunks(ctx context.Context, database *sql.DB) (chunkMarks, int64, int64, error) {
+// chunkMark is what the collector reads in its snapshot.
+type chunkMark struct {
+	marks chunkMarks
+	// lastLog and lastChunk are the highest log and chunk ids handed out by
+	// then. sqlite_sequence holds those, and a row inserted later always gets a
+	// higher one.
+	lastLog, lastChunk int64
+	// unlisted holds the ids of the stored chunks no record lists, ascending.
+	unlisted []int64
+}
+
+// selectChunkIDs lists every stored chunk id. The planner answers it from the
+// UNIQUE(hash) index, which pairs each id with a 32-byte hash: tens of
+// megabytes, where the table's rows carry the chunk data.
+const selectChunkIDs = "SELECT id FROM log_chunks"
+
+// markLogChunks reads every stored record and every chunk id in one snapshot.
+func markLogChunks(ctx context.Context, database *sql.DB) (chunkMark, error) {
 	tx, err := database.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
-		return nil, 0, 0, apperr.Database(err)
+		return chunkMark{}, apperr.Database(err)
 	}
 	defer tx.Rollback()
 
-	var lastLog, lastChunk int64
+	var mark chunkMark
 	if err := tx.QueryRowContext(ctx, `SELECT
             COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'request_logs'), 0),
             COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'log_chunks'), 0)`).
-		Scan(&lastLog, &lastChunk); err != nil {
-		return nil, 0, 0, apperr.Database(err)
+		Scan(&mark.lastLog, &mark.lastChunk); err != nil {
+		return chunkMark{}, apperr.Database(err)
 	}
-	marks := newChunkMarks(lastChunk)
+	mark.marks = newChunkMarks(mark.lastChunk)
 
 	rows, err := tx.QueryContext(ctx, "SELECT request_log_id, record FROM request_log_bodies")
 	if err != nil {
-		return nil, 0, 0, apperr.Database(err)
+		return chunkMark{}, apperr.Database(err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var logID int64
 		var encoded []byte
 		if err := rows.Scan(&logID, &encoded); err != nil {
-			return nil, 0, 0, apperr.Database(err)
+			return chunkMark{}, apperr.Database(err)
 		}
 		// A record that does not decode lists chunks nobody can name, so
 		// nothing may be collected until it is cleared.
-		if err := marks.markRecord(encoded, lastChunk); err != nil {
-			return nil, 0, 0, fmt.Errorf("log %d body record: %w", logID, err)
+		if err := mark.marks.markRecord(encoded, mark.lastChunk); err != nil {
+			return chunkMark{}, fmt.Errorf("log %d body record: %w", logID, err)
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, 0, 0, apperr.Database(err)
+		return chunkMark{}, apperr.Database(err)
 	}
-	return marks, lastLog, lastChunk, nil
+	rows.Close()
+
+	ids, err := tx.QueryContext(ctx, selectChunkIDs)
+	if err != nil {
+		return chunkMark{}, apperr.Database(err)
+	}
+	defer ids.Close()
+	for ids.Next() {
+		var id int64
+		if err := ids.Scan(&id); err != nil {
+			return chunkMark{}, apperr.Database(err)
+		}
+		// The snapshot holds no id above lastChunk; the bound keeps has()
+		// inside the bitmap regardless.
+		if id <= mark.lastChunk && !mark.marks.has(id) {
+			mark.unlisted = append(mark.unlisted, id)
+		}
+	}
+	if err := ids.Err(); err != nil {
+		return chunkMark{}, apperr.Database(err)
+	}
+	// In id order, so a batch deletes neighbouring rows.
+	slices.Sort(mark.unlisted)
+	return mark, nil
 }
 
-// sweepLogChunks catches up on records written since lastLog and deletes up to
-// chunkSweepBatchSize unmarked chunks above cursor, in one write transaction.
-// It returns how many it deleted, where the next sweep starts, and the highest
-// log id it has caught up to.
+// sweepLogChunks catches up on records written since lastLog and deletes the
+// chunks of batch that no record lists, in one write transaction. It returns
+// how many it deleted and the highest log id it has caught up to.
 func sweepLogChunks(ctx context.Context, database *sql.DB, marks chunkMarks,
-	lastLog, cursor, lastChunk int64) (int64, int64, int64, error) {
+	lastLog, lastChunk int64, batch []int64) (int64, int64, error) {
 	tx, err := database.BeginTx(ctx, nil)
 	if err != nil {
-		return 0, cursor, lastLog, apperr.Database(err)
+		return 0, lastLog, apperr.Database(err)
 	}
 	defer tx.Rollback()
 
@@ -568,7 +631,7 @@ func sweepLogChunks(ctx context.Context, database *sql.DB, marks chunkMarks,
 		"SELECT request_log_id, record FROM request_log_bodies WHERE request_log_id > ? ORDER BY request_log_id",
 		lastLog)
 	if err != nil {
-		return 0, cursor, lastLog, apperr.Database(err)
+		return 0, lastLog, apperr.Database(err)
 	}
 	seen := lastLog
 	for rows.Next() {
@@ -576,61 +639,46 @@ func sweepLogChunks(ctx context.Context, database *sql.DB, marks chunkMarks,
 		var encoded []byte
 		if err := rows.Scan(&logID, &encoded); err != nil {
 			rows.Close()
-			return 0, cursor, lastLog, apperr.Database(err)
+			return 0, lastLog, apperr.Database(err)
 		}
 		if err := marks.markRecord(encoded, lastChunk); err != nil {
 			rows.Close()
-			return 0, cursor, lastLog, fmt.Errorf("log %d body record: %w", logID, err)
+			return 0, lastLog, fmt.Errorf("log %d body record: %w", logID, err)
 		}
 		seen = logID
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return 0, cursor, lastLog, apperr.Database(err)
+		return 0, lastLog, apperr.Database(err)
 	}
 
-	// Walk the chunk ids in order, collecting unmarked ones until a batch is
-	// full or the walk reaches the last id the mark saw.
-	rows, err = tx.QueryContext(ctx,
-		"SELECT id FROM log_chunks WHERE id > ? AND id <= ? ORDER BY id LIMIT ?",
-		cursor, lastChunk, 8*chunkSweepBatchSize)
-	if err != nil {
-		return 0, cursor, lastLog, apperr.Database(err)
-	}
-	next := lastChunk
-	var doomed []any
-	scanned := 0
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return 0, cursor, lastLog, apperr.Database(err)
-		}
-		scanned++
+	doomed := make([]any, 0, len(batch))
+	for _, id := range batch {
 		if !marks.has(id) {
 			doomed = append(doomed, id)
 		}
-		if len(doomed) == chunkSweepBatchSize || scanned == 8*chunkSweepBatchSize {
-			next = id
-			break
-		}
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return 0, cursor, lastLog, apperr.Database(err)
-	}
-
+	var deleted int64
 	for start := 0; start < len(doomed); start += lookupBatchSize {
 		group := doomed[start:min(start+lookupBatchSize, len(doomed))]
-		if _, err := tx.ExecContext(ctx,
-			"DELETE FROM log_chunks WHERE id IN ("+placeholders(len(group))+")", group...); err != nil {
-			return 0, cursor, lastLog, apperr.Database(err)
+		result, err := tx.ExecContext(ctx,
+			"DELETE FROM log_chunks WHERE id IN ("+placeholders(len(group))+")", group...)
+		if err != nil {
+			return 0, lastLog, apperr.Database(err)
 		}
+		n, err := result.RowsAffected()
+		if err != nil {
+			return 0, lastLog, apperr.Database(err)
+		}
+		deleted += n
+	}
+	if duringChunkSweep != nil {
+		duringChunkSweep()
 	}
 	if err := tx.Commit(); err != nil {
-		return 0, cursor, lastLog, apperr.Database(err)
+		return 0, lastLog, apperr.Database(err)
 	}
-	return int64(len(doomed)), next, seen, nil
+	return deleted, seen, nil
 }
 
 // CollectLogMetas deletes metadata no snapshot refers to any more and reports

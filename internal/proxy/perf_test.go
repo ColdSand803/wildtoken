@@ -27,12 +27,12 @@ func BenchmarkRequestBodyPipeline(b *testing.B) {
 		if err != nil {
 			b.Fatal(err)
 		}
-		prepared, err := parsed.prepare(parsed.Model(), "chat/completions", mappings)
+		prepared, effort, err := parsed.prepare(parsed.Model(), "chat/completions", mappings)
 		if err != nil {
 			b.Fatal(err)
 		}
 		requestModelBenchmarkSink = parsed.Model()
-		requestEffortBenchmarkSink = mappedReasoningEffort(parsed.ReasoningEffort(), mappings, prepared)
+		requestEffortBenchmarkSink = effort
 		requestBodyBenchmarkSink = prepared
 	}
 }

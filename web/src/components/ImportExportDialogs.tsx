@@ -298,7 +298,7 @@ export function QuickImportDialog({
       onCancel={editor.cancel}
       actions={<QuickImportActions editor={editor} />}
     >
-      <QuickImportContent editor={editor} />
+      {open && <QuickImportContent editor={editor} />}
     </TransferDialog>
   );
 }

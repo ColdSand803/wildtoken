@@ -83,6 +83,8 @@ export interface RequestLog {
   /** 建列之前的旧行是 null。*/
   client_ip: string | null;
   client_type: string;
+  /** X-Real-Client 里声明的客户端。没声明的请求和建列之前的旧行是 null。*/
+  declared_client: string | null;
   upstream_id: number | null;
   upstream_name: string | null;
   /** 这次用的渠道 key。0 和 "" 表示渠道没配 key，或是有 key 之前的旧行。 */
@@ -129,6 +131,8 @@ export interface ActiveRequest {
   /** 建列之前的旧行是 null。*/
   client_ip: string | null;
   client_type: string;
+  /** X-Real-Client 里声明的客户端；没声明是 null。*/
+  declared_client: string | null;
   upstream_id: number | null;
   upstream_name: string | null;
   /** 当前这次尝试用的 Key。没配 Key 的渠道是 0 和 ""。 */

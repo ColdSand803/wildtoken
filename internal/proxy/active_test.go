@@ -1,9 +1,54 @@
 package proxy
 
 import (
+	"context"
 	"sync"
 	"testing"
 )
+
+// The in-flight row shows the declared client as the log row will; a caller
+// that named none leaves it null.
+func TestActiveRequestCarriesTheDeclaredClient(t *testing.T) {
+	registry := NewActiveRegistry()
+	named := registry.Begin("POST", "responses")
+	named.SetClientType("pi")
+	named.SetDeclaredClient("evo")
+	unnamed := registry.Begin("POST", "responses")
+	unnamed.SetDeclaredClient("")
+
+	for _, entry := range registry.Snapshot().Requests {
+		switch entry.ID {
+		case named.id:
+			if entry.DeclaredClient == nil || *entry.DeclaredClient != "evo" || entry.ClientType != "pi" {
+				t.Errorf("named request: declared %v, client type %q", entry.DeclaredClient, entry.ClientType)
+			}
+		case unnamed.id:
+			if entry.DeclaredClient != nil {
+				t.Errorf("unnamed request declared %q", *entry.DeclaredClient)
+			}
+		}
+	}
+}
+
+func TestActiveRegistryCancelsOnlyLiveRequests(t *testing.T) {
+	registry := NewActiveRegistry()
+	ctx, cancel := context.WithCancel(context.Background())
+	request := registry.BeginCancelable("POST", "chat/completions", cancel)
+
+	if !registry.Cancel(request.id) {
+		t.Fatal("a live request was not cancelled")
+	}
+	select {
+	case <-ctx.Done():
+	default:
+		t.Fatal("the request context was not cancelled")
+	}
+
+	request.Release()
+	if registry.Cancel(request.id) {
+		t.Fatal("a released request was cancelled")
+	}
+}
 
 func TestActiveRegistryTracksRequestUntilRelease(t *testing.T) {
 	registry := NewActiveRegistry()

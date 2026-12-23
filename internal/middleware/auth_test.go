@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"strings"
 	"testing"
 
 	_ "modernc.org/sqlite"
@@ -51,8 +52,8 @@ func TestFallsBackToUserAgentAndPreservesOtherClientTypes(t *testing.T) {
 		"pi/0.1.0":                   "pi",
 		"pi":                         "pi",
 		"pi-desktop/1.0":             "pi",
-		"pip/23.0":                   "unknown",
-		"api-client/1.0":             "unknown",
+		"pip/23.0":                   "pip",
+		"api-client/1.0":             "api-client",
 	} {
 		request := requestWithHeaders(map[string]string{"user-agent": userAgent})
 		if got := DetectClientType(request, false); got != want {
@@ -166,15 +167,122 @@ func TestRecognizesDeepseekHarnessOnEitherProtocol(t *testing.T) {
 // happens to contain them.
 func TestClientsContainingPiAreNotMistakenForIt(t *testing.T) {
 	for userAgent, want := range map[string]string{
-		"GitHubCopilotChat/0.35.0": "unknown",
-		"rapidapi-client/1.0":      "unknown",
-		"happing/2.0":              "unknown",
+		"GitHubCopilotChat/0.35.0": "githubcopilotchat",
+		"rapidapi-client/1.0":      "rapidapi-client",
+		"happing/2.0":              "happing",
+		"pie/0.0.0":                "pie",
 		"opencode/1.0":             "opencode",
 	} {
 		request := requestWithHeaders(map[string]string{"user-agent": userAgent})
 		if got := DetectClientType(request, false); got != want {
 			t.Errorf("user-agent %q gave %q, want %q", userAgent, got, want)
 		}
+	}
+}
+
+// A client no rule knows is named by the first product in its user-agent. The
+// user-agents are ones observed in production.
+func TestAnUnknownClientIsNamedByItsUserAgent(t *testing.T) {
+	for userAgent, want := range map[string]string{
+		"evo/0.1.0":           "evo",
+		"spore/0.1.1":         "spore",
+		"Python-urllib/3.14":  "python-urllib",
+		"undici":              "undici",
+		"pie-cache-check/1.0": "pie-cache-check",
+		// Only the first product counts.
+		"WorkBuddy/5.9.3 WorkBuddy/5.9.3 CLI/2.165.0": "workbuddy",
+		// A space ends a token, even one the client meant to go on.
+		"DeepSeek Harness/0.1": "deepseek",
+	} {
+		request := requestWithHeaders(map[string]string{"user-agent": userAgent})
+		if got := DetectClientType(request, false); got != want {
+			t.Errorf("user-agent %q gave %q, want %q", userAgent, got, want)
+		}
+	}
+}
+
+// A label is a whole name the client sent: never a version, a comment, or a
+// name cut short.
+func TestAUserAgentThatNamesNothingStaysUnknown(t *testing.T) {
+	longest := strings.Repeat("a", 32)
+	for _, userAgent := range []string{
+		" \t ",
+		"/1.0",
+		"(compatible; bot)",
+		"轻享/1.0",
+		longest + "a/1.0",
+	} {
+		request := requestWithHeaders(map[string]string{"user-agent": userAgent})
+		if got := DetectClientType(request, false); got != "unknown" {
+			t.Errorf("user-agent %q gave %q, want unknown", userAgent, got)
+		}
+	}
+
+	request := requestWithHeaders(map[string]string{"user-agent": longest + "/1.0"})
+	if got := DetectClientType(request, false); got != longest {
+		t.Errorf("a %d-character name gave %q, want it whole", len(longest), got)
+	}
+}
+
+// The Anthropic branch keys on the protocol, so it yields to any name the
+// user-agent gives and labels only a caller that names nothing.
+func TestAUserAgentNameOutranksTheAnthropicProtocol(t *testing.T) {
+	spore := requestWithHeaders(map[string]string{
+		"user-agent":        "spore/0.1.1",
+		"anthropic-version": "2023-06-01",
+	})
+	if got := DetectClientType(spore, true); got != "spore" {
+		t.Errorf("spore on the Anthropic path gave %q, want spore", got)
+	}
+
+	nameless := requestWithHeaders(map[string]string{
+		"user-agent":        "(compatible)",
+		"anthropic-version": "2023-06-01",
+	})
+	if got := DetectClientType(nameless, true); got != "claude" {
+		t.Errorf("a nameless caller on the Anthropic path gave %q, want claude", got)
+	}
+}
+
+// X-Real-Client names the client behind a borrowed user-agent. A value that
+// cannot be stored as sent is dropped whole, never cut.
+func TestDeclaredClientIsTrimmedAndRejectedWholeWhenUnusable(t *testing.T) {
+	longest := strings.Repeat("甲", 64)
+	for _, tc := range []struct {
+		name, value, want string
+	}{
+		{name: "absent"},
+		{name: "blank", value: " \t "},
+		{name: "client name", value: " \tevo\t ", want: "evo"},
+		{name: "Unicode at maximum length", value: longest, want: longest},
+		{name: "too long", value: longest + "乙"},
+		{name: "invalid UTF-8", value: "evo\xff"},
+		{name: "control character", value: "evo\x00pi"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+			if tc.value != "" {
+				request.Header.Set("X-Real-Client", tc.value)
+			}
+			if got := declaredClient(request); got != tc.want {
+				t.Errorf("declared client = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// The declaration sits beside the detected label, it does not replace it: the
+// label still says what the upstream was told.
+func TestADeclaredClientLeavesTheDetectedLabelAlone(t *testing.T) {
+	request := requestWithHeaders(map[string]string{
+		"user-agent":    "pi/1.9.0 (linux; node/v24.19.0; x64)",
+		"x-real-client": "evo",
+	})
+	if got := DetectClientType(request, false); got != "pi" {
+		t.Errorf("client type = %q, want pi", got)
+	}
+	if got := declaredClient(request); got != "evo" {
+		t.Errorf("declared client = %q, want evo", got)
 	}
 }
 
