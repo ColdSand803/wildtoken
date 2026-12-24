@@ -322,6 +322,11 @@ Explicit channel selection bypasses pool selection. Automatic retries re-run
 selection for each attempt; selecting another channel retries immediately, while
 selecting the same channel waits for the configured same-channel retry interval.
 
+A stream that fails before any content is retried on another channel too; when
+none answers, the client receives the failed stream. Some relays write an error
+into the stream as bare JSON, which clients skip and take for a dropped
+connection. WildToken turns it into the error event of the protocol.
+
 A channel may hold several API keys, and requests take its enabled keys in
 turn. A key the upstream answers with 401, 403 or 429 sits out for 10 seconds,
 twice as long with each refusal in a row up to 5 minutes (or as long as a

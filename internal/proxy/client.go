@@ -762,6 +762,9 @@ func ProxyRequest(ctx context.Context, deps Deps, policy AutoWeightPolicy,
 	}, nil
 }
 
+// upstreamRequestFailed is what the caller is told of an upstream's failure.
+const upstreamRequestFailed = "the upstream request failed"
+
 // attemptFailure is what the caller is told about an attempt that got no
 // answer. The transport's error names the upstream URL, query and all, which
 // is the operator's to read in the log; returned as is, it went to whoever
@@ -770,7 +773,7 @@ func attemptFailure(statusCode int32) error {
 	if statusCode == http.StatusGatewayTimeout {
 		return apperr.GatewayTimeout("the upstream did not respond in time")
 	}
-	return apperr.Upstream("the upstream request failed")
+	return apperr.Upstream(upstreamRequestFailed)
 }
 
 func buildUpstreamRequest(ctx context.Context, method string, prepared *PreparedRequest) (*http.Request, *uploadReplay, error) {

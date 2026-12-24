@@ -66,12 +66,13 @@ func newSSEStream(requestCtx context.Context, upstream io.ReadCloser, attempt *a
 	deps Deps, policy AutoWeightPolicy, autoWeightEnabled bool, upstreamID int64,
 	requestBody replayBody) *sseStream {
 	deps.Metrics.StartSSEStream()
+	observation := &sseObservation{}
 	return &sseStream{
-		upstream:          upstream,
+		upstream:          &errorFramer{ReadCloser: upstream, path: entry.Path, observation: observation},
 		requestCtx:        requestCtx,
 		attempt:           attempt,
 		capture:           newResponseCapture(captureBytes),
-		observation:       &sseObservation{},
+		observation:       observation,
 		start:             start,
 		upstreamStatus:    status,
 		responseHeaders:   responseHeaders,

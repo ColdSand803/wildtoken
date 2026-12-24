@@ -595,6 +595,10 @@ type sseObservation struct {
 	// that ended normally. streamErrorFault says whether it blames the channel.
 	streamError      *string
 	streamErrorFault bool
+	// upstreamFault is set by errorFramer once it framed an error that is not
+	// the request's own. The channel is charged for it, as for a stream that
+	// ends with nothing said.
+	upstreamFault bool
 	// overflowTail keeps the end of a line too long to buffer, where an
 	// oversized event carries its usage.
 	overflowTail []byte
@@ -662,7 +666,7 @@ func (o *sseObservation) observeLine(line []byte, elapsedMs func() int32) {
 	if o.streamError == nil {
 		if message, fault, ok := streamErrorFromValue(payload); ok {
 			o.streamError = &message
-			o.streamErrorFault = fault
+			o.streamErrorFault = fault || o.upstreamFault
 		}
 	}
 	if o.responseReasoningEffort == nil {

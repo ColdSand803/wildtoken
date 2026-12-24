@@ -316,3 +316,32 @@ func TestAFailedStreamIsReplayedWhenNothingElseCanFollowIt(t *testing.T) {
 	}
 	oneRequest(t, logged)
 }
+
+// A relay that fails after its keep-alive comments writes the error as a bare
+// body. When no channel answers, the client gets it as an event it can read.
+func TestABareErrorReachesTheClientAsAnEvent(t *testing.T) {
+	state := proxyRateLimitState(t)
+	insertCallerToken(t, state.DB, "caller-token")
+	relay := sseChannel(t, ": PING\n\n",
+		`{"type":"error","error":{"type":"new_api_error","message":"no answer"}}`)
+	createChannel(t, state, "first", relay.URL, 999, nil)
+	createChannel(t, state, "second", relay.URL, 100, nil)
+
+	code, body := streamThroughServer(t, proxyRateLimitRouter(state))
+	event := "event: error\ndata: " +
+		`{"error":{"code":"new_api_error","message":"the upstream request failed: no answer",` +
+		`"type":"api_error"},"type":"error"}` + "\n\n"
+	if code != http.StatusOK || !strings.HasSuffix(body, ": PING\n\n"+event) {
+		t.Fatalf("status %d body %q, want the error as an event", code, body)
+	}
+	if strings.Count(body, "no answer") != 1 {
+		t.Errorf("the client saw both channels' errors: %q", body)
+	}
+
+	logged := loggedAttempts(t, state)
+	want := []string{"first:Bad Gateway:retried", "second:Bad Gateway:final"}
+	if got := shape(logged); !slices.Equal(got, want) {
+		t.Fatalf("logged %v, want %v", got, want)
+	}
+	oneRequest(t, logged)
+}
