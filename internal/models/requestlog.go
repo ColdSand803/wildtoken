@@ -49,7 +49,8 @@ type RequestLogOut struct {
 	Retried bool `json:"retried"`
 }
 
-// RequestLogDetailOut 摊平 RequestLogOut 的字段，再加上记录下来的载荷。
+// RequestLogDetailOut 是一条日志的全部字段，加上记录下来的载荷。内嵌的字段和载荷
+// 在 JSON 里同一层，没存过的载荷为 null。
 type RequestLogDetailOut struct {
 	RequestLogOut
 	// Attempts 是同一个请求的各行，从旧到新，包括这一行；只尝试过一次的请求没有
@@ -59,31 +60,6 @@ type RequestLogDetailOut struct {
 	UpstreamRequest    json.RawMessage `json:"upstream_request"`
 	UpstreamResponse   json.RawMessage `json:"upstream_response"`
 	DownstreamResponse json.RawMessage `json:"downstream_response"`
-}
-
-// MarshalJSON 把内嵌的日志字段摊平，与各载荷放在同一层，和 serde 的
-// `#[serde(flatten)]` 输出一致。
-func (d RequestLogDetailOut) MarshalJSON() ([]byte, error) {
-	base, err := json.Marshal(d.RequestLogOut)
-	if err != nil {
-		return nil, err
-	}
-	var merged map[string]json.RawMessage
-	if err := json.Unmarshal(base, &merged); err != nil {
-		return nil, err
-	}
-	for key, value := range map[string]json.RawMessage{
-		"downstream_request":  d.DownstreamRequest,
-		"upstream_request":    d.UpstreamRequest,
-		"upstream_response":   d.UpstreamResponse,
-		"downstream_response": d.DownstreamResponse,
-	} {
-		if value == nil {
-			value = json.RawMessage("null")
-		}
-		merged[key] = value
-	}
-	return json.Marshal(merged)
 }
 
 type RequestLogCursorOut struct {

@@ -113,6 +113,21 @@ func TestAFailoverLogsTheReplacedAttemptAsRetried(t *testing.T) {
 		t.Errorf("detail lists attempts %+v, want the retried one, then this one", detail.Attempts)
 	}
 
+	// 接口输出的 JSON 也要带上这条链：以前手写的序列化漏了它。
+	response := adminCall(t, http.MethodGet, "/api/admin/logs/{id}",
+		"/api/admin/logs/"+strconv.FormatInt(logged[1].id, 10), AdminGetLogDetail(state), "")
+	var served struct {
+		ID       int64                  `json:"id"`
+		Attempts []models.RequestLogOut `json:"attempts"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &served); err != nil {
+		t.Fatalf("detail: %d %s", response.Code, response.Body.String())
+	}
+	if served.ID != logged[1].id || len(served.Attempts) != 2 || served.Attempts[0].ID != logged[0].id {
+		t.Errorf("the detail endpoint served id %d with attempts %+v, want both rows",
+			served.ID, served.Attempts)
+	}
+
 	// 控制台读到的是同一条尝试链，不带载荷。
 	router := chi.NewRouter()
 	router.Get("/api/admin/logs/{id}/attempts", AdminListLogAttempts(state))
