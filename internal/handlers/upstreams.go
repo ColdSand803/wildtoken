@@ -87,12 +87,14 @@ func parseJSONMap(stored, column string) (map[string]string, error) {
 	return values, nil
 }
 
+// validateOverrides 检查管理员填写的请求头覆盖，在保存和表单预览时用。
+//
+// accept-encoding 只在这里拒绝，不放进 proxy.ValidateHeaderOverrides：早先存了这
+// 一项的渠道，转发时只是忽略它，照常工作。
 func validateOverrides(overrides map[string]string) error {
 	if err := proxy.ValidateHeaderOverrides(overrides); err != nil {
 		return apperr.BadRequest(err.Error())
 	}
-	// 放在保存时拒绝，不放进 ValidateHeaderOverrides，因为后者每次请求也会跑：
-	// 已经存了这一项的渠道照常工作，只是忽略这条覆盖。
 	for name := range overrides {
 		if strings.EqualFold(name, "accept-encoding") {
 			return apperr.BadRequest("Header accept-encoding cannot be overridden: " +
@@ -100,6 +102,19 @@ func validateOverrides(overrides map[string]string) error {
 		}
 	}
 	return nil
+}
+
+// storedOverrides 读出渠道存下的请求头覆盖，供探测使用。规则和转发时一样：转发会
+// 拒绝的，探测也不发；accept-encoding 只是忽略，不算错。
+func storedOverrides(row *models.UpstreamRow) (map[string]string, error) {
+	overrides, err := parseExtraHeaders(row.ExtraHeaders)
+	if err != nil {
+		return nil, err
+	}
+	if err := proxy.ValidateHeaderOverrides(overrides); err != nil {
+		return nil, apperr.BadRequest(err.Error())
+	}
+	return overrides, nil
 }
 
 // buildChannelRequestHeaders 为渠道相关的管理请求组装请求头，优先级和正常转发
@@ -597,12 +612,10 @@ func AdminGetUpstream(state *appstate.State) http.HandlerFunc {
 			return
 		}
 
+		// 只解码，不检查内容：早先的规则放进来、现在通不过的覆盖也要显示出来，
+		// 管理员才能在表单里改掉。
 		extraHeaders, err := parseExtraHeaders(row.ExtraHeaders)
 		if err != nil {
-			apperr.WriteError(w, err)
-			return
-		}
-		if err := validateOverrides(extraHeaders); err != nil {
 			apperr.WriteError(w, err)
 			return
 		}
@@ -953,12 +966,8 @@ func AdminTestUpstream(state *appstate.State) http.HandlerFunc {
 		}
 		targetURL := buildProbeURL(row.BaseURL, targetPath, "")
 
-		overrides, err := parseExtraHeaders(row.ExtraHeaders)
+		overrides, err := storedOverrides(&row)
 		if err != nil {
-			apperr.WriteError(w, err)
-			return
-		}
-		if err := validateOverrides(overrides); err != nil {
 			apperr.WriteError(w, err)
 			return
 		}
@@ -1050,12 +1059,8 @@ func AdminTestUpstreamModel(state *appstate.State) http.HandlerFunc {
 		}
 		targetURL := buildProbeURL(row.BaseURL, targetPath, targetQuery)
 
-		overrides, err := parseExtraHeaders(row.ExtraHeaders)
+		overrides, err := storedOverrides(&row)
 		if err != nil {
-			apperr.WriteError(w, err)
-			return
-		}
-		if err := validateOverrides(overrides); err != nil {
 			apperr.WriteError(w, err)
 			return
 		}
@@ -1235,14 +1240,10 @@ func extractModelTestReply(body []byte) any {
 	return nil
 }
 
-// fetchModelsForTarget 列出一个 base URL 公布的模型。
+// fetchModelsForTarget 列出一个 base URL 公布的模型。extraHeaders 由调用方检查过。
 func fetchModelsForTarget(ctx context.Context, state *appstate.State, upstreamID *int64,
 	upstreamName *string, baseURL string, credential probeCredential, extraHeaders map[string]string,
 	timeoutSeconds float64) (models.ModelListOut, error) {
-	if err := validateOverrides(extraHeaders); err != nil {
-		return models.ModelListOut{}, err
-	}
-
 	targetURL := buildProbeURL(baseURL, "models", "")
 	headers := buildChannelRequestHeaders(nil, credential.apiKey, extraHeaders)
 
@@ -1293,7 +1294,7 @@ func AdminFetchUpstreamModels(state *appstate.State) http.HandlerFunc {
 			apperr.WriteError(w, apperr.NotFound("upstream not found"))
 			return
 		}
-		extra, err := parseExtraHeaders(row.ExtraHeaders)
+		extra, err := storedOverrides(&row)
 		if err != nil {
 			apperr.WriteError(w, err)
 			return
@@ -1415,12 +1416,8 @@ func serveBalances(state *appstate.State, read balanceReader) http.HandlerFunc {
 			return
 		}
 
-		extra, err := parseExtraHeaders(row.ExtraHeaders)
+		extra, err := storedOverrides(&row)
 		if err != nil {
-			apperr.WriteError(w, err)
-			return
-		}
-		if err := validateOverrides(extra); err != nil {
 			apperr.WriteError(w, err)
 			return
 		}

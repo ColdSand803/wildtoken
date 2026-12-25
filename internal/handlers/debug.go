@@ -64,12 +64,8 @@ func AdminDebugUpstream(state *appstate.State) http.HandlerFunc {
 			return
 		}
 
-		overrides, err := parseExtraHeaders(row.ExtraHeaders)
+		overrides, err := storedOverrides(&row)
 		if err != nil {
-			apperr.WriteError(w, err)
-			return
-		}
-		if err := validateOverrides(overrides); err != nil {
 			apperr.WriteError(w, err)
 			return
 		}

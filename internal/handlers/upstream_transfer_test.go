@@ -12,6 +12,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/liguangsheng/wildtoken/internal/appstate"
 	"github.com/liguangsheng/wildtoken/internal/db"
 	"github.com/liguangsheng/wildtoken/internal/models"
 )
@@ -384,6 +385,74 @@ func TestAnAcceptEncodingOverrideIsRefusedWhenSaved(t *testing.T) {
 	if err := validateOverrides(map[string]string{"X-Region": "eu"}); err != nil {
 		t.Errorf("an ordinary override was refused: %v", err)
 	}
+}
+
+// 早先存了 Accept-Encoding 覆盖的渠道转发正常，控制台也要打得开、探测得了，管理员
+// 才能去掉这一项。以前详情接口直接回 400，编辑表单打不开。
+func TestAStoredAcceptEncodingOverrideLeavesTheChannelEditable(t *testing.T) {
+	state := proxyRateLimitState(t)
+	received := make(chan http.Header, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		received <- r.Header.Clone()
+		w.Header().Set("content-type", "application/json")
+		w.Write([]byte(`{"data":[{"id":"gpt-4o"}]}`))
+	}))
+	defer server.Close()
+
+	overrides := map[string]string{"Accept-Encoding": "br", "X-Region": "eu"}
+	id := storeChannelWithHeaders(t, state, "legacy", server.URL, overrides)
+	if shown := getUpstreamDetail(t, state, id).ExtraHeaders; shown["Accept-Encoding"] != "br" {
+		t.Errorf("detail shows %v, want the stored override", shown)
+	}
+
+	path := "/api/admin/upstreams/" + itoa(id)
+	response := adminCall(t, http.MethodPost, "/api/admin/upstreams/{id}/models", path+"/models",
+		AdminFetchUpstreamModels(state), "")
+	if response.Code != http.StatusOK {
+		t.Fatalf("listing models returned %d: %s", response.Code, response.Body.String())
+	}
+	if headers := <-received; headers.Get("accept-encoding") == "br" || headers.Get("x-region") != "eu" {
+		t.Errorf("probe sent %v, want the region without the stored encoding", headers)
+	}
+
+	fields := fullUpdate("legacy")
+	fields["extra_headers"] = overrides
+	response = adminCall(t, http.MethodPut, "/api/admin/upstreams/{id}", path,
+		AdminUpdateUpstream(state), updateBody(t, fields, ""))
+	if response.Code != http.StatusBadRequest {
+		t.Errorf("saving the override again returned %d, want 400", response.Code)
+	}
+}
+
+// 旧规则放进来、现在通不过的头名，转发和探测都拒绝，但表单里要看得见才改得掉。
+func TestAStoredInvalidOverrideIsShownButNotProbed(t *testing.T) {
+	state := proxyRateLimitState(t)
+	id := storeChannelWithHeaders(t, state, "legacy", "http://127.0.0.1:1",
+		map[string]string{"X-(Region)": "eu"})
+
+	if shown := getUpstreamDetail(t, state, id).ExtraHeaders; shown["X-(Region)"] != "eu" {
+		t.Errorf("detail shows %v, want the stored override", shown)
+	}
+	response := adminCall(t, http.MethodPost, "/api/admin/upstreams/{id}/models",
+		"/api/admin/upstreams/"+itoa(id)+"/models", AdminFetchUpstreamModels(state), "")
+	if response.Code != http.StatusBadRequest {
+		t.Errorf("probing with an unusable override returned %d, want 400", response.Code)
+	}
+}
+
+// storeChannelWithHeaders 直接写库，绕过保存时的检查，得到旧版本留下的那种渠道。
+func storeChannelWithHeaders(t *testing.T, state *appstate.State, name, baseURL string,
+	headers map[string]string) int64 {
+	t.Helper()
+	input := models.DefaultUpstreamIn()
+	input.Name = name
+	input.BaseURL = baseURL
+	input.ExtraHeaders = headers
+	created, err := db.CreateUpstream(context.Background(), state.DB, &input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return created.ID
 }
 
 // 覆盖导入时，文档没写分组就保留渠道原有的分组，不能让它只剩默认分组。
