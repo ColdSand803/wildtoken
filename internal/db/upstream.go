@@ -46,9 +46,8 @@ func parseJSONMap(value string) (map[string]string, error) {
 func scanUpstreamRow(row interface{ Scan(...any) error }) (models.UpstreamRow, error) {
 	var upstream models.UpstreamRow
 	var apiKey, rateLimit sql.NullString
-	// effort_mappings 列有 NOT NULL 默认值，仍用 NullString 扫描：早于这个
-	// 字段的 UPDATE 仍可能写入 NULL，直接扫描进 string 会让整条查询失败，而
-	// 不只是那一个渠道。
+	// effort_mappings 列有 NOT NULL 约束，读到 NULL 只会是库被手工改过。仍用
+	// NullString 扫描：直接扫描进 string 会让整条查询失败，而不只是那一个渠道。
 	var effortMappings sql.NullString
 	err := row.Scan(&upstream.ID, &upstream.Name, &upstream.BaseURL, &apiKey,
 		&upstream.ModelNames, &upstream.ModelPrefixes, &upstream.ModelMappings,

@@ -286,7 +286,7 @@ func statsRawFacts() string {
 	return query.String()
 }
 
-// statsTotals 是各项计数在一个时间窗内的合计。
+// statsTotals 是请求的各项计数在一个时间窗内的合计，不含按尝试统计的几列。
 type statsTotals struct {
 	requests, errors, cancelled             int64
 	status2xx, status4xx, status5xx         int64

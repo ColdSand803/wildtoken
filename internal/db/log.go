@@ -24,8 +24,8 @@ const (
 	logBodyCleanupBatchPause       = 25 * time.Millisecond
 	// logDeleteBatchSize 是一次删除多少行过期日志。
 	//
-	// 比正文那边的批大，因为这里每行只是删除，不用重写 JSON，而且保留期清理要
-	// 处理整整一个窗口。
+	// 删一行要连带删掉它的快照行、正文行和各条索引项，比只清正文重，所以批比
+	// 那边的小。
 	logDeleteBatchSize  int64 = 500
 	logDeleteBatchPause       = 25 * time.Millisecond
 	// actualModelExpression 优先取实际发给上游的模型。`model` 留作兼容兜底，给

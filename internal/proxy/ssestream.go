@@ -340,8 +340,6 @@ func (s *sseStream) finishInterrupted(err error) {
 	}
 }
 
-// finishLog 只写一次请求日志，别的路径已经记过这个流时返回 false。
-//
 // snapshotResponse 生成写进日志的响应。图片流会整个捕获，好把图片存成文件；日志
 // 正文的上限只作用于剩下的部分。捕获超出上限的照旧记录，因为截断的事件解不了码。
 func (s *sseStream) snapshotResponse() *logbody.Snapshot {
@@ -354,6 +352,7 @@ func (s *sseStream) snapshotResponse() *logbody.Snapshot {
 		body, byteLength, s.logBodyMaxBytes)
 }
 
+// finishLog 只写一次请求日志，别的路径已经记过这个流时返回 false。
 func (s *sseStream) finishLog(statusCode int32, streamError *string) bool {
 	s.mu.Lock()
 	entry := s.entry

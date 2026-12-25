@@ -21,7 +21,8 @@ type UpstreamHealthBucketOut struct {
 // UpstreamHealthOut 汇总一个渠道在最近时间窗内的情况。
 //
 // SuccessRate 和 AvgMs 概括整个时间窗；Buckets 是按小时的序列，控制台用它画迷你
-// 趋势图。SuccessRate 的错误口径与看板相同：没有状态码，或状态码不是 2xx。
+// 趋势图。SuccessRate 的错误口径与看板相同：没有状态码，或状态码不是 2xx；
+// 客户端自己断开的 499 不算。
 type UpstreamHealthOut struct {
 	UpstreamID  int64                     `json:"upstream_id"`
 	Total       int64                     `json:"total"`
@@ -31,8 +32,8 @@ type UpstreamHealthOut struct {
 	Buckets     []UpstreamHealthBucketOut `json:"buckets"`
 }
 
-// UpstreamHealthHistory 给出各渠道最近 hours 小时的逐小时健康状况，直接从
-// request_logs 算出。读时计算让写入路径不必额外记账；时间窗短，又在 SQL 里分组，
+// UpstreamHealthHistory 给出各渠道最近 hours 小时的逐小时健康状况。整小时偏移的
+// 时区读 stats_hourly；其他时区从 request_logs 算，时间窗短，又在 SQL 里分组，
 // 开销也不大。
 //
 // offsetSeconds 是管理员时区相对 UTC 的偏移。小时按它对齐，只有偏移不是整小时的

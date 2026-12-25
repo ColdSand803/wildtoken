@@ -1,6 +1,6 @@
 /* 五条悟角色主题。眼罩化作导航侧栏，「六眼」管焦点和实时状态，「无下限」画成
-   一片错位的圆环。蓝色是日常强调色，红色只留给破坏性操作，紫色只出现在两种术式
-   交汇处。不用任何外部美术素材。 */
+   一片错位的圆环。蓝色是日常强调色，红色只留给破坏性操作，紫色用在两种术式交汇
+   处，以及 3xx 徽标和映射 chip。不用任何外部美术素材。 */
 
 @keyframes gojo-field-drift {
   from {
@@ -322,7 +322,8 @@ html[data-theme="gojo"] .brand-label {
 
 /* ── 导航 ──────────────────────────────────────────────────
    各行都是直接排在眼罩上的文字，只有选中行画出底板。竖标是本主题包自己的线条：
-   平时蓝色，选中时由蓝渐变到紫。要是每行都铺底板，侧栏就成了一摞输入框。 */
+   平时灰色，悬停变蓝，选中时由蓝渐变到紫。要是每行都铺底板，侧栏就成了一摞
+   输入框。 */
 
 html[data-theme="gojo"] .topbar-nav {
   background: none;
@@ -1192,7 +1193,7 @@ html[data-theme="gojo"] .ops-bar-track {
   overflow: hidden;
 }
 
-/* 填充条的前端是蓝与红相遇的地方，也是数据上唯一允许出现紫色的地方。 */
+/* 填充条的前端是蓝与红相遇的地方，所以收在紫色。 */
 html[data-theme="gojo"] .dashboard-rank-fill,
 html[data-theme="gojo"] .ops-bar-fill {
   background: linear-gradient(90deg, #1a86ad 0%, #63dcff 62%, var(--gojo-purple) 100%);

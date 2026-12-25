@@ -229,7 +229,7 @@ func TestConcurrentRequestsCannotEachSpendTheLastOfTheQuota(t *testing.T) {
 	database := authTestDB(t)
 	ctx := context.Background()
 
-	// 额度只够放下几笔暂估用量，容不下同时到来的五十个调用方。
+	// 额度只够放下几笔暂估用量，容不下同时到来的 64 个调用方。
 	limit := 4 * quota.ProvisionalCost
 	created, err := db.CreateToken(ctx, database, &models.APITokenIn{
 		Name: "limited", Enabled: true,

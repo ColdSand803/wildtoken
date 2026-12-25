@@ -122,8 +122,8 @@ type errString string
 
 func (e errString) Error() string { return string(e) }
 
-// cleanText 去掉清单字符串的首尾空白和控制字符，并限制长度，恶意清单就无法注入
-// 标记或无限长的文本。
+// cleanText 去掉清单字符串的首尾空白和控制字符，并限制长度，恶意清单就没法塞进
+// 无限长的文本。标记原样保留，由页面按纯文本显示。
 func cleanText(value, fallback string, maxChars int) string {
 	var cleaned strings.Builder
 	count := 0

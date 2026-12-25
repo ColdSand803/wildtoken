@@ -127,8 +127,8 @@ func (t *Tracker) Meter(tokenID int64, used int64) {
 	entry.metered = saturatingAdd(entry.metered, used)
 }
 
-// Settle 结清不必再占着的用量：或是日志行已提交，库里的累计值已包含它；或是
-// 放弃了写入，累计值永远不会包含它。
+// Settle 结清已经入库的用量：日志行提交之后，库里的累计值已包含它，不必再占着。
+// 没能写入的不能结清，由日志写入器结转给后面的批。
 func (t *Tracker) Settle(tokenID int64, used int64) {
 	if used <= 0 {
 		return

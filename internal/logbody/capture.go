@@ -20,15 +20,16 @@ const (
 	KindOmitted BodyKind = 3
 )
 
-// retainedSlack 是采集结果除自身字节外，最多还能连带留住调用方缓冲区的多少字节。
-// 采到整段正文时直接共用缓冲区；50 MiB 的正文只采 1 MiB 时则复制出来，排队的
-// 日志就不会把请求的其余部分留在内存里。
+// retainedSlack 是采集结果可以连带留住多少缓冲区的余量：缓冲区超过自身长度的两
+// 倍再加这么多，就复制出来。采到整段正文时直接共用缓冲区；50 MiB 的正文只采
+// 1 MiB 时则会复制，排队的日志就不会把请求的其余部分留在内存里。
 const retainedSlack = 64 << 10
 
 // Body 是采集到的请求或响应正文。
 type Body struct {
 	Kind BodyKind
-	// Data 是采集到的前缀，可能与调用方共用缓冲区，从不修改。
+	// Data 是采集到的前缀，可能与调用方共用缓冲区，从不修改。由多段拼成的正文
+	// 放在 parts 里，这时 Data 为 nil。
 	Data []byte
 	// Length 是整段正文的长度，没采到的部分也算。
 	Length    int64

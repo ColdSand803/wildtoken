@@ -37,7 +37,7 @@ func IsAnthropicMessages(proxyPath string) bool {
 // 以前 /v1 下的所有路径都会放行。文件、批处理、微调任务之类属于上游账号，而账号
 // 由所有令牌共用，网关也不知道它们归谁：任何令牌都能列出、下载、删除别的令牌
 // 存的东西。语音合成不报告用量，在额度限制下等于免费。已存储的响应仍可按 id
-// 访问，而 id 只有创建它的请求才持有。
+// 访问，但只限创建它的令牌，见 ResponseRoute。
 func ProxyEndpointAllowed(method, proxyPath string) bool {
 	// URL.Path 已经解码过一次；剩下的转义符或反斜杠，到了下一层代理可能又有
 	// 别的含义。

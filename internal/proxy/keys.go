@@ -18,7 +18,7 @@ const (
 
 // KeyPicker 把每个渠道的请求分摊到它的各把 Key 上，并让上游拒绝过的 Key 冷却。
 // 两者都只存在内存里：重启就忘，代价是每把坏 Key 多遭拒一次。nil 的 KeyPicker
-// 取第一把 Key，什么也不记。
+// 取第一把没有遭拒的 Key，什么也不记。
 type KeyPicker struct {
 	mu      sync.Mutex
 	next    map[int64]uint64   // 渠道 id → 轮换位置

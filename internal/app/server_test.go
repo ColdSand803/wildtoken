@@ -101,8 +101,8 @@ func TestANewConnectionReadsWhileAWriterHoldsTheLock(t *testing.T) {
 	}
 }
 
-// 数据库里的 Key 和令牌是明文，所以它和 journal 文件只归属主所有，不管是刚
-// 创建的，还是原来对别人开放的。
+// 数据库里有请求日志和加密保存的凭证，所以它和 journal 文件只归属主所有，不管是
+// 刚创建的，还是原来对别人开放的。
 func TestTheDatabaseIsReadableByItsOwnerAlone(t *testing.T) {
 	directory := t.TempDir()
 	fresh := filepath.Join(directory, "fresh.db")

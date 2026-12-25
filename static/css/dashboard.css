@@ -1375,8 +1375,7 @@ html[data-theme] button.wt-seg-btn.is-active:focus-visible {
   scrollbar-width: thin;
 }
 
-/* 放在分段按钮旁边而不是里面，日期输入框才点得到：那一排会横向滚动，上面还有
-   一层滑块，两者都会吞掉内嵌元素的点击。 */
+/* 自定义日期范围，排在分段按钮旁边，不放进分段里。 */
 /* 从选中的分段旁滑出：进场淡入并轻微过冲，退场略快地收住，切换范围显得利落。 */
 .dashboard-custom-range {
   align-items: center;

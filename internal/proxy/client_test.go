@@ -780,7 +780,7 @@ func TestPrepareRequestRecordsBothTheRequestedAndTheForwardedEffort(t *testing.T
 	}
 }
 
-// 请求没写思考强度，就不能只因渠道配了映射表，让日志里凭空多出一个。
+// 请求没写思考强度，映射表里又没有 "default" 或 "*" 时，日志里不能凭空多出一个。
 func TestPrepareRequestLeavesBothEffortsUnsetWhenTheRequestNamesNone(t *testing.T) {
 	upstream := models.UpstreamRow{
 		ID: 1, Name: "channel", BaseURL: "https://api.example.test",

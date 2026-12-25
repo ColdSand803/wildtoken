@@ -1,4 +1,5 @@
-// Package secret 负责加密存储凭证：渠道的 API Key，以及供控制台复制的令牌明文。
+// Package secret 负责加密存储凭证：渠道的 API Key、供控制台复制的令牌明文，以及
+// 渠道额外请求头里的敏感值。
 //
 // 方案沿用 faketoken 的，它加密的值补上前缀就能在这里解开：AES-256-GCM，密钥为
 // sha256(passphrase)，没有附加数据，存成 base64(nonce ‖ ciphertext)。

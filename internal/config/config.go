@@ -55,8 +55,8 @@ type DatabaseSettings struct {
 	SQLiteStatementCacheCapacity int    `toml:"sqlite_statement_cache_capacity"`
 	SQLiteMmapSizeBytes          int64  `toml:"sqlite_mmap_size_bytes"`
 	IdleTimeoutSeconds           int64  `toml:"idle_timeout_seconds"`
-	// EncryptionKey 是加密存储渠道 Key 和令牌明文用的密钥。留空则用数据库旁边的
-	// 密钥文件，首次启动时生成。
+	// EncryptionKey 是加密存储凭证用的密钥，凭证包括渠道 Key、令牌明文，以及
+	// 额外请求头里的敏感值。留空则用数据库旁边的密钥文件，首次启动时生成。
 	EncryptionKey string `toml:"encryption_key"`
 }
 

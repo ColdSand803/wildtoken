@@ -1,5 +1,6 @@
 /* ── 浅色主题细化 ───────────────────────────────────────────
-   有意限定作用域：深色控制台保持原有氛围。 */
+   有意限定在浅色主题内，深色控制台保持原有氛围；只有文件末尾那段手机端规则对
+   所有主题生效。 */
 html[data-theme="light"] body {
   background:
     radial-gradient(900px 460px at 8% -10%, rgb(88 163 181 / 9%), transparent 68%),
@@ -98,8 +99,8 @@ html[data-theme="light"] .topbar-brand h1 {
   letter-spacing: -0.02em;
 }
 
-/* 叠在字标下面时，它单独占一行，是让人读的，不只是扫一眼。继承来的强调色在浅色
-   侧栏上实测 3.41:1，这个字号下不到 AA，所以换成更深的青色，达到 5.09:1。 */
+/* 叠在字标下面时，它单独占一行，是让人读的，不只是扫一眼。字只有 9px，所以写死
+   一个在浅色侧栏上实测 5.09:1 的青色，不跟着强调色变。 */
 html[data-theme="light"] .brand-label {
   color: #0e7590;
   display: block;
@@ -172,7 +173,7 @@ html[data-theme="light"] .topbar-actions .density-toggle:hover {
 }
 
 /* 退出是侧栏里唯一的破坏性操作，所以只有这一行在悬停时换另一种颜色。#b42318 在
-   这层底色上实测 6.7:1。 */
+   这层底色上不低于 5.4:1。 */
 html[data-theme="light"] .topbar-actions .nav-logout:hover {
   background: rgb(220 38 38 / 8%);
   border: 0;

@@ -69,7 +69,8 @@ func GenerateAPIToken() (string, error) {
 }
 
 // TokenDigest 是鉴权时比对的形式，也是唯一保证每个令牌行都有的形式。控制台有了
-// 复制按钮之后签发的行，在 `token_plain` 里还留着明文，但请求路径上没有地方读它。
+// 复制按钮之后签发的行，`token_plain` 里还有一份加密的原值，但请求路径上没有
+// 地方读它。
 func TokenDigest(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
@@ -477,8 +478,8 @@ func CreateToken(ctx context.Context, db *sql.DB, input *models.APITokenIn) (mod
 
 // resolveTokenGroup 校验请求指定的分组，没指定就用默认分组。
 //
-// 令牌必须始终指向一个存在的分组：没有分组就用不了任何渠道，看上去像路由出错，
-// 而不是有意这样配置。
+// 令牌必须始终指向一个存在的分组：指着已删的分组，就用不了任何渠道，看上去像
+// 路由出错，而不是有意这样配置。
 func resolveTokenGroup(ctx context.Context, db Queryer, requested *int64) (int64, error) {
 	groupID := models.DefaultGroupID
 	if requested != nil && *requested > 0 {
@@ -605,10 +606,9 @@ func UpdateToken(ctx context.Context, db *sql.DB, id int64, input *models.APITok
 
 // plannedTokenReplacement 返回这次编辑要存入的凭证；沿用现有的则返回 ""。
 //
-// 控制台每次保存都会把令牌传回来，「没改」才是常态，不能当成编辑：重写这一行会
-// 白白改动摘要，还会让令牌与自己的唯一索引冲突。真改了值，除了写入也不用另做
-// 失效处理：鉴权每个请求都查 token_hash，前面没有缓存（见鉴权中间件里的查询），
-// 事务一提交旧值就失效。
+// 和现有值相同就不算改动：脚本常常先读出令牌，改几个字段再整个写回，不必为此
+// 重写凭证。真改了值，除了写入也不用另做失效处理：鉴权每个请求都查 token_hash，
+// 前面没有缓存（见鉴权中间件里的查询），事务一提交旧值就失效。
 //
 // 参数是 Queryer，因为下面的占用检查只有和随后的写入在同一个事务里才有意义。
 func plannedTokenReplacement(ctx context.Context, db Queryer, id int64,

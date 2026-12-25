@@ -217,8 +217,8 @@ func TestTogglingAChannelRefusesABodyThatNamesNothing(t *testing.T) {
 		return recorder.Code
 	}
 
-	// 这个字段不是指针，没传就读成 false。原先解码不严，空正文和拼错的键都成了
-	// 「停用这个渠道」，而本意相反的调用方收不到任何提示。
+	// 以前这个字段不是指针，没传就读成 false，解码又不严：空正文和拼错的键都
+	// 成了「停用这个渠道」，而本意相反的调用方收不到任何提示。
 	if status := patch(`{}`); status != http.StatusBadRequest {
 		t.Errorf("an empty body got %d, want 400", status)
 	}

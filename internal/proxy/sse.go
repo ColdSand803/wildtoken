@@ -541,8 +541,8 @@ func isTerminalSSEEventLine(line []byte) bool {
 	return found && isTerminalSSEEventType(strings.TrimSpace(string(name)))
 }
 
-// sseBytesLineIsTerminal 判断这一行是否结束了流，依据是 `event:` 的名字，或
-// data 载荷的 `type`。
+// sseBytesLineIsTerminal 判断这一行是否结束了流，依据是 `event:` 的名字、data
+// 载荷的 `type`，或 `[DONE]`。
 func sseBytesLineIsTerminal(line []byte) bool {
 	line = bytes.TrimSuffix(line, []byte("\r"))
 	if isTerminalSSEEventLine(line) {
@@ -845,7 +845,7 @@ func (c *responseCapture) push(chunk []byte) {
 	c.bytes = append(c.bytes, chunk[:min(len(chunk), remaining)]...)
 }
 
-// formatEffort 把思考强度的值转成文本，值可能是字符串或数字。
+// formatEffort 把思考强度的值转成文本，值可能是字符串、数字或布尔。
 func formatEffort(value any) (string, bool) {
 	switch typed := value.(type) {
 	case string:

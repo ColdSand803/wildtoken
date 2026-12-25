@@ -136,8 +136,8 @@ func validHeaderValue(value string) bool {
 	return !strings.ContainsAny(value, "\r\n\x00")
 }
 
-// ValidateHeaderOverrides 检查渠道的请求头覆盖表，保存之前和管理端用它发预览
-// 请求之前都要调用。
+// ValidateHeaderOverrides 检查渠道的请求头覆盖表。保存、探测和每次转发之前都会
+// 调用：旧规则下存进库的，用到时也要拦住。
 func ValidateHeaderOverrides(overrides map[string]string) error {
 	normalizedNames := map[string]bool{}
 
@@ -224,7 +224,8 @@ func ApplyHeaderOverrides(headers map[string]string, overrides map[string]string
 // Authorization 和 authorization）。许多反向代理遇到重复键会拒绝请求，直接回
 // 一个 HTTP 400 的 HTML 页面。
 //
-// 下游客户端的 Authorization 有意丢弃；上游 Key 只以小写的 authorization 注入一次。
+// 下游客户端的凭证有意丢弃；上游 Key 只注入一次，Messages 路径写进 x-api-key，
+// 其余写进 authorization。
 func BuildForwardHeaders(downstreamHeaders http.Header, upstream *models.UpstreamRow,
 	path string) (map[string]string, error) {
 	forwarded := map[string]string{}

@@ -15,7 +15,7 @@ type UpstreamRow struct {
 	Name    string
 	BaseURL string
 	// APIKey 是渠道第一个启用的 Key，从 upstream_keys 镜像而来，没有时为 nil。
-	// 探测、测试和余额查询用它；路由从所有启用的 Key 里选。
+	// 转发一次尝试时，会换成从启用的 Key 里选出的那一个。
 	APIKey            *string
 	ModelNames        string // JSON 数组字符串 "[]"
 	ModelPrefixes     string // JSON 数组字符串 "[]"
@@ -101,8 +101,9 @@ type UpstreamIn struct {
 	// GroupIDs 是渠道服务的分组。一个都没选时退回默认分组，因为不属于任何分组的
 	// 渠道谁都访问不到。
 	GroupIDs []int64 `json:"group_ids"`
-	// Archived 是写入时附带的归档状态，在同一个事务里生效；nil 表示保持原样。
-	// 撤销删除时用它重建已归档的渠道，中间不会出现未归档的状态。
+	// Archived 是写入时附带的归档状态，在同一个事务里生效。更新时为 nil 表示
+	// 保持原样，新建时为 nil 表示不归档。撤销删除时用它重建已归档的渠道，中间
+	// 不会出现未归档的状态。
 	Archived *bool `json:"archived"`
 }
 
@@ -279,7 +280,7 @@ func (u *UpstreamIn) Normalize() {
 	}
 }
 
-// UpstreamUpdate 是整体替换的载荷；ClearAPIKey 会删除已存储的 Key。
+// UpstreamUpdate 是整体替换的载荷；ClearAPIKey 删除渠道的全部 Key。
 type UpstreamUpdate struct {
 	UpstreamIn
 	ClearAPIKey bool `json:"clear_api_key"`
@@ -321,8 +322,8 @@ type UpstreamEnabledIn struct {
 
 // UpstreamArchivedIn 让渠道退出路由，或把它放回来。
 //
-// 字段用指针的原因与 UpstreamEnabledIn 相同：否则什么都没写明的请求体会误把
-// 渠道归档。
+// 字段用指针的原因与 UpstreamEnabledIn 相同：否则空请求体会读成 false，把归档的
+// 渠道误放回路由。
 type UpstreamArchivedIn struct {
 	Archived *bool `json:"archived"`
 }

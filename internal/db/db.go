@@ -18,17 +18,17 @@ type Queryer interface {
 
 // SQLiteTxLock 是驱动连接参数 `_txlock` 的取值，写在服务器拼出的 DSN 里。
 //
-// 本包的每个事务都要写，有几个还是先读后写。SQLite 默认延迟加锁（deferred）：
-// 这样的事务先取得读快照，后面才申请写锁，中间一旦有别人提交，它就以
-// SQLITE_BUSY_SNAPSHOT 失败。这个错误靠 busy_timeout 等不过去，因为快照已经
+// 除了两处只读快照，本包的事务都要写，有几个还是先读后写。SQLite 默认延迟加锁
+// （deferred）：这样的事务先取得读快照，后面才申请写锁，中间一旦有别人提交，它就
+// 以 SQLITE_BUSY_SNAPSHOT 失败。这个错误靠 busy_timeout 等不过去，因为快照已经
 // 过时。在 BEGIN 时就拿写锁，竞态变成了等待，存取函数才能相信自己刚读到的值。
 const SQLiteTxLock = "immediate"
 
 func trimSpace(value string) string { return strings.TrimSpace(value) }
 
 // IsUniqueViolation 判断错误是否因违反 UNIQUE 约束而起，调用方会把它换成业务
-// 错误：驱动的原话里带着控制台不认识的列名。按错误文本匹配，因为 SQLite 驱动
-// 返回的是普通 error，没有专门的类型。
+// 错误：驱动的原话里带着控制台不认识的列名。按错误文本匹配，本包就不用依赖具体
+// 驱动的错误类型。
 func IsUniqueViolation(err error) bool {
 	return err != nil && strings.Contains(strings.ToUpper(err.Error()), "UNIQUE")
 }

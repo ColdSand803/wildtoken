@@ -13,7 +13,7 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/models"
 )
 
-// fullTokenUpdate 是一次完整的令牌编辑，和控制台发出的一样。
+// fullTokenUpdate 带齐令牌编辑的必填字段。控制台还会带上 enabled。
 func fullTokenUpdate() map[string]any {
 	return map[string]any{
 		"name": "caller", "description": "", "expires_at": nil, "group_id": 1,

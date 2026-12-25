@@ -138,7 +138,7 @@ func TestRenamingOntoATakenNameIsABadRequest(t *testing.T) {
 	}
 }
 
-// fullUpdate 是一次完整的替换更新，和控制台发出的一样。
+// fullUpdate 带齐渠道更新的必填字段。控制台还会带上 keys 和 timeout_seconds。
 func fullUpdate(name string) map[string]any {
 	return map[string]any{
 		"name": name, "base_url": "https://api.example.com",

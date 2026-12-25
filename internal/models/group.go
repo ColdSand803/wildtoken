@@ -22,7 +22,8 @@ type Group struct {
 	Description string `json:"description"`
 	CreatedAt   string `json:"created_at"`
 	UpdatedAt   string `json:"updated_at"`
-	// UpstreamCount 和 TokenCount 让控制台能在删除前提醒，免得令牌失去归属。
+	// UpstreamCount 和 TokenCount 是分组里的渠道数和令牌数，控制台删除前据此
+	// 提醒：令牌会移到默认分组。
 	UpstreamCount int64 `json:"upstream_count"`
 	TokenCount    int64 `json:"token_count"`
 	// IsDefault 标记控制台不能提供删除入口的那个分组。

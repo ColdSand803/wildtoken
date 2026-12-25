@@ -51,8 +51,8 @@ type DebugRequest struct {
 	Body     json.RawMessage `json:"body"`
 }
 
-// debugBodyMaxBytes 限制手工编辑的请求体大小。取提示词上限的四倍，给系统提示词
-// 和工具定义留出空间。
+// debugBodyMaxBytes 限制手工编辑的请求体大小。比模型测试的提示词上限宽得多，
+// 系统提示词和工具定义都放得下。
 const debugBodyMaxBytes = 1 << 20
 
 func (r *DebugRequest) Validate() error {
@@ -116,7 +116,7 @@ func (r *AdminTokenRotateIn) ValidatedToken() (string, error) {
 // AdminTokenMinLen 是首次初始化时管理员令牌的最短长度。
 //
 // 限速约束的是猜令牌的速度；令牌足够长，猜得再快也没用。已有凭证不受影响：只有
-// 初始化和轮换会经过这里。
+// 初始化用它，轮换用 AdminTokenRotateMinLen。
 const AdminTokenMinLen = 24
 
 // AdminTokenRotateMinLen 是在控制台自选令牌时的最短长度。轮换要先通过当前凭证，
@@ -304,8 +304,8 @@ func (s *RuntimeSettings) Validate() error {
 	return nil
 }
 
-// validateProxyURL 只在代理停用时接受空值，否则必须是带主机名的
-// http/https/socks5 绝对 URL。
+// validateProxyURL 只在代理停用时接受空值，否则必须是带主机名的 http、https、
+// socks5 或 socks5h 绝对 URL。
 func validateProxyURL(value string, enabled bool) error {
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" {

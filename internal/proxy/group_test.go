@@ -11,7 +11,7 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/models"
 )
 
-// joinGroup 把渠道放进指定分组，替换掉迁移时补上的默认归属。
+// joinGroup 把渠道放进指定分组，替换掉 insertUpstream 写入的默认归属。
 func joinGroup(t *testing.T, database *sql.DB, upstreamName string, groupIDs ...int64) {
 	t.Helper()
 	var upstreamID int64

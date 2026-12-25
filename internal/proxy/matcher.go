@@ -267,8 +267,8 @@ func newSelection(upstream *parsedUpstream, model *string) *Selection {
 //  2. 否则考虑所有启用的上游，先只留下服务于调用方分组的。这一步排在其他筛选
 //     之前：某个模型在这个分组能用、在那个分组不能用，是分组本来的作用，不是
 //     路由故障。
-//  3. `exclude` 里的渠道当作停用，直接去掉：调用方发现它们这一轮限速已满，重新
-//     选择时就落到其余渠道。
+//  3. `exclude` 里的渠道当作停用，直接去掉：这个请求已经不能再用它们，例如限速
+//     已满、每把 Key 都遭拒，重新选择时就落到其余渠道。
 //  4. 候选渠道按模型匹配分筛选，只留最高分的。
 //  5. 优先级层从高到低依次看，在第一个有效权重总和为正的层里，按权重随机选一个。
 func SelectUpstream(
@@ -309,8 +309,8 @@ func selectFromSnapshot(
 	// 分组隔离放在模型匹配之前：令牌永远用不到分组以外的渠道；只有别的分组
 	// 才有的模型，表现为「没有路由」，不会泄露那个渠道的存在。
 	reachable := filterByGroup(snapshot.upstreams, groupID)
-	// 排除放在模型打分之前，理由和停用的渠道一样：限速已满的精确匹配不能挡住还
-	// 能路由的前缀匹配，否则跳过这个渠道的结果是「没有路由」，而不是故障切换。
+	// 排除放在模型打分之前，理由和停用的渠道一样：排除掉的精确匹配不能挡住还能
+	// 路由的前缀匹配，否则跳过这个渠道的结果是「没有路由」，而不是故障切换。
 	reachable = filterExcluded(reachable, exclude)
 	if len(reachable) == 0 {
 		return nil
@@ -327,8 +327,8 @@ func selectFromSnapshot(
 // selectDirect 解析直接指定的渠道，可以是 id 或名字。
 //
 // 模型匹配和分组归属照样要检查：指定渠道只是路由提示，不能借它绕过令牌分组的
-// 隔离。权重为零、健康分为零在这里都不拦，排除却照样生效，因为它意味着渠道的
-// 限速已经拒绝过这个请求。
+// 隔离。权重为零、健康分为零在这里都不拦，排除却照样生效：排除的是这个请求已经
+// 不能再用的渠道。
 func selectDirect(snapshot *routingSnapshot, selector string, model *string,
 	groupID int64, exclude map[int64]bool) *Selection {
 	if id, err := strconv.ParseInt(selector, 10, 64); err == nil {

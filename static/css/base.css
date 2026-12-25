@@ -61,7 +61,7 @@ html[data-theme="dark"] {
   --shadow: var(--shadow-sm);
   --glow-accent: 0 0 0 1px rgb(34 211 238 / 20%), 0 0 24px rgb(34 211 238 / 18%);
 
-  /* 代码框（一律偏深，保证对比度） */
+  /* 代码框：比面板更深，配浅色文字 */
   --code-frame-bg: #01040d;
   --code-bg: #0b1220;
   --code-text: #e2e8f0;
@@ -172,7 +172,7 @@ html[data-theme="light"] {
   --warning-strong: #92400e;
   --warning-text: #92400e;
 
-  /* 焦点沿用同一个加深后的青色：原来的 #22d3ee 轮廓在白底上实测只有 1.6:1，焦点
+  /* 焦点沿用同一个加深后的青色：原来的 #22d3ee 轮廓在白底上实测只有 1.8:1，焦点
      环根本看不见。 */
   --focus: #0e7490;
   --focus-ring: 0 0 0 3px rgb(14 116 144 / 22%);
@@ -463,9 +463,9 @@ select {
 }
 
 /* 原生 <select> 不重写样式，就一直是系统外观（箭头加弹出列表）。去掉系统箭头，
-   用 --muted 画一个，各主题就一致了；<option> 用和收起时的选择框相同的底面、
-   文字变量。主题要覆盖时必须写 background-color，不能用 background 简写，否则会
-   连画箭头的背景层一起清掉。 */
+   用 --muted 画一个，各主题就一致了；<option> 也用主题变量，底面取实色的
+   --panel-solid。主题要覆盖时必须写 background-color，不能用 background 简写，
+   否则会连画箭头的背景层一起清掉。 */
 select {
   -webkit-appearance: none;
   appearance: none;
@@ -487,8 +487,8 @@ select optgroup {
   color: var(--text);
 }
 
-/* 自制的下拉弹层：原生 <select> 的列表框不理会 border-radius。JS 按同一组选项
-   生成 .select-panel；控件本身保持原生，表单、required 和 change 处理都不用动。 */
+/* 自制的下拉弹层，用在 FilterSelect 上：原生 <select> 的列表框不理会
+   border-radius，也没法边输边筛。 */
 .select-panel {
   backdrop-filter: blur(16px) saturate(1.2);
   -webkit-backdrop-filter: blur(16px) saturate(1.2);
@@ -667,7 +667,7 @@ input[type="radio"] {
 }
 
 /* 文件输入框的外框会套用上面的文本框规则，里面的按钮却还是系统外观，哪个主题都
-   管不到。用次要按钮的那组变量来画，它就能跟随每个主题。 */
+   管不到。改用主题变量来画，它就能跟随每个主题。 */
 input[type="file"] {
   align-items: center;
   display: flex;
@@ -1264,7 +1264,7 @@ html[data-theme="light"] .nav-link:hover {
 /* 视图的主要按钮放在筛选行最右端，不放在头部：筛选靠左，操作靠右。按钮由自动
    外边距推过去，筛选项增加或隐藏都不影响，比如批量操作组只在有选中项时才出现。
 
-   两种工具栏都按 flex-end 对齐，按钮落在输入框的基线上，而不是标签的基线上。 */
+   两种工具栏都按 flex-end 对齐，按钮和输入框的底边齐平。 */
 .view-toolbar > .toolbar-actions,
 .log-toolbar > .toolbar-actions {
   margin-inline-start: auto;

@@ -8,7 +8,8 @@ import (
 
 // TestLogOverviewAggregatesTheSelectedWindow 守住看板的一次改动：从「最近加载的
 // 约 200 条日志」改为按时间范围做 SQL 聚合。KPI 卡片、状态分类和延迟序列都必须
-// 遵守所选窗口，怎样算错误也要和控制台以前完全一样（没有状态码，或不是 2xx）。
+// 遵守所选窗口，错误的口径也固定下来：没有状态码，或不是 2xx；客户端断开的
+// 499 另算。
 func TestLogOverviewAggregatesTheSelectedWindow(t *testing.T) {
 	database := memoryDB(t)
 	ctx := context.Background()

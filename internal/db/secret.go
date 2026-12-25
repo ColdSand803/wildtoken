@@ -12,8 +12,8 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/secret"
 )
 
-// secrets 在渠道 Key 和令牌明文写入数据库时加密，读出时解密。为 nil 时原样存，
-// 只有测试依赖这一点：服务开始处理请求前就会装好加密器。
+// secrets 在凭证写入数据库时加密，读出时解密。凭证存在哪些列，见 secretColumns。
+// 为 nil 时原样存，只有测试依赖这一点：服务开始处理请求前就会装好加密器。
 var secrets atomic.Pointer[secret.Cipher]
 
 // UseSecrets 装入加密器，所有凭证的读写都经过它。

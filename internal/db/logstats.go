@@ -39,8 +39,8 @@ func QueryTokenUsage(ctx context.Context, database *sql.DB, window LogTopWindow,
 // TokenUsageWindows 给出看板的五个标准窗口。todayStart 是管理员的零点，用 UTC
 // 时间戳表示；留空则用服务器的零点。
 //
-// 每个窗口最多几百行 stats_hourly，所以用到时现读。原先的缓存每分钟从日志重建
-// 一次，180 天的流量下每次要 1.9 秒。
+// 读的是 stats_hourly，行数只随小时、渠道和模型增长，不随请求数增长，所以用到时
+// 现读。原先的缓存每分钟从日志重建一次，180 天的流量下每次要 1.9 秒。
 func TokenUsageWindows(ctx context.Context, database *sql.DB,
 	todayStart string) (models.TokenUsageStatsOut, error) {
 	var out models.TokenUsageStatsOut
@@ -76,8 +76,8 @@ func LogCounts(ctx context.Context, database *sql.DB) (total, lastDay int64, err
 	return total, lastDay, nil
 }
 
-// localDayStartUnixSeconds 是服务器本地时区的零点，因为看控制台「今天」卡片的
-// 管理员就在这个时区。
+// localDayStartUnixSeconds 是服务器本地时区的零点。「今天」一般从调用方算好的
+// 管理员零点开始，没给时才用它。
 func localDayStartUnixSeconds(now time.Time) int64 {
 	local := now.Local()
 	dayStart := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, local.Location())

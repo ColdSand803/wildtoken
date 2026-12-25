@@ -70,7 +70,7 @@ type APITokenRow struct {
 	Name         string
 	Description  string
 	TokenPreview string
-	// Token 是存储的明文；开始保留明文之前写入的行里为空。
+	// Token 是解密后的令牌值；开始保存它之前写入的行里为空。
 	Token       string
 	Enabled     int64
 	ExpiresAt   *string
@@ -103,16 +103,15 @@ type APITokenIn struct {
 	AllowedModels []string `json:"allowed_models"`
 }
 
-// APITokenUpdateIn 是整体替换，缺失 `expires_at` 会清掉到期时间，而不是保持
-// 不变。控制台总会发送这个字段。
+// APITokenUpdateIn 是整体替换：除了 token 和 enabled，缺了哪个字段都拒绝，见
+// MissingTokenFields。
 type APITokenUpdateIn struct {
 	Name        string  `json:"name"`
 	Description string  `json:"description"`
 	ExpiresAt   *string `json:"expires_at"`
 	GroupID     *int64  `json:"group_id"`
-	// Token 替换凭证本身。和 ExpiresAt 不同，它不是整体替换：缺失、null 和空白
-	// 都保留当前值。控制台每次保存都会把令牌原样发回；如果把空白理解成「抹掉」，
-	// 就会留下一行谁都无法用来鉴权的记录。
+	// Token 替换凭证本身。和其他字段不同，它可以不给：缺失、null 和空白都保留
+	// 当前值。如果把空白理解成「抹掉」，就会留下一行谁都无法用来鉴权的记录。
 	Token *string `json:"token"`
 	// LimitExpression 是 token 上限，例如 100M 或 1B。空白表示不限。
 	LimitExpression string `json:"limit_expression"`

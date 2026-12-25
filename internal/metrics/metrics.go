@@ -16,7 +16,7 @@ type disconnectBucket struct {
 	count  uint64
 }
 
-// Snapshot 是对所有计数器的一次一致读取。
+// Snapshot 是所有计数器的一次读数。计数器逐个读取，彼此之间可能差着几次更新。
 type Snapshot struct {
 	ActiveSSEStreams          uint64
 	SSECompletedTotal         uint64

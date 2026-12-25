@@ -94,7 +94,7 @@ func TestSplitSurvivesLocalEdits(t *testing.T) {
 				fresh++
 			}
 		}
-		// 改动所在的块，加上切点移动后最多再多一块。
+		// 改动所在的块会变；切点跟着移动时，再多出一两块。
 		if fresh > 3 {
 			t.Errorf("%s: %d new chunks, want at most 3", name, fresh)
 		}

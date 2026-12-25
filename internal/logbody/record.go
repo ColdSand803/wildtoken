@@ -16,7 +16,7 @@ const (
 
 const recordVersion = 1
 
-// 正文记录里的标志位，有采集内容的位置各占一个字节。
+// 正文记录里的标志位，文本和二进制的位置各带一个字节。
 const (
 	flagTruncated = 1 << iota
 	// flagSameChunks 表示沿用前一个位置的块列表：上游请求没有改写过，或者两侧

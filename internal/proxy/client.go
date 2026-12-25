@@ -81,9 +81,10 @@ func (t *attemptTimeout) stop() {
 
 // IsChannelFault 判断失败的状态码是不是渠道自己的问题，是就立即扣它的健康分。
 //
-// 5xx、408 和 429 是：渠道宕机、太慢或已饱和。其他 4xx 可能是请求本身的错，例如
-// 提示词长到哪个模型都装不下；以前这类也扣分，几个坏请求就能让所有渠道退出路由。
-// 这类只有在另一个渠道成功处理同一请求之后，调用方才扣分。
+// 5xx、408 和 429 是：渠道宕机、太慢或已饱和。3xx 也是，推理接口不该这样应答。
+// 其他 4xx 可能是请求本身的错，例如提示词长到哪个模型都装不下；以前这类也扣分，
+// 几个坏请求就能让所有渠道退出路由。这类只有在另一个渠道成功处理同一请求之后，
+// 调用方才扣分。
 func IsChannelFault(status int) bool {
 	return status < 400 || status >= 500 ||
 		status == http.StatusRequestTimeout || status == http.StatusTooManyRequests
@@ -153,8 +154,8 @@ func EffortMappingsFromRow(stored string) map[string]string {
 	return mappings
 }
 
-// effortEdits 对思考强度的三个位置应用精确映射，并判断调用方有没有给出强度；
-// 字段重复时逐个处理。
+// effortEdits 对思考强度的三个位置应用映射：先找精确的键，没有就用 "*"。它还
+// 判断调用方有没有给出强度；字段重复时逐个处理。
 func effortEdits(body []byte, members []member, mappings map[string]string) ([]jsonEdit, bool) {
 	if len(mappings) == 0 {
 		return nil, false
@@ -371,8 +372,8 @@ type PreparedRequest struct {
 	URL            string
 	ForwardHeaders map[string]string
 	upstreamBody   replayBody
-	// ReasoningEffort 是调用方请求的强度。UpstreamReasoningEffort 是经过精确
-	// 映射或默认映射后，实际发给上游的强度。
+	// ReasoningEffort 是调用方请求的强度。UpstreamReasoningEffort 是经过渠道的
+	// 映射（精确的键、"*" 或 "default"）之后，实际发给上游的强度。
 	ReasoningEffort         *string
 	UpstreamReasoningEffort *string
 	DownstreamSnapshot      *logbody.Snapshot

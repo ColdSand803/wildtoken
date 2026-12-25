@@ -175,8 +175,8 @@ func noRouteReason(selector, model *string, groupName string) string {
 
 // abortLogGuard 给转发层来不及记日志就结束的请求补上日志。
 //
-// Rust 版靠 Drop 触发它。Go 没有析构函数，所以每条退出路径都要调用 Disarm 或某
-// 个写日志的方法；处理函数还用 defer 调用 Finish 兜底，防备 panic 和忘了调用就
+// Rust 版靠 Drop 触发它。Go 没有析构函数，所以每条退出路径都要调用 disarm 或某
+// 个写日志的方法；处理函数还用 defer 调用 finish 兜底，防备 panic 和忘了调用就
 // 提前返回的路径。
 //
 // 请求的在途登记条目也由它持有。两者在同样的调用点记录同样的事实，放在一起，
@@ -396,7 +396,8 @@ func (g *abortLogGuard) elapsed() *int32 {
 	return &measured
 }
 
-// ProxyHandler 把 OpenAI 兼容的请求转发给上游提供商。
+// ProxyHandler 把 /v1 下的推理请求转发给上游提供商，OpenAI 和 Anthropic 两种
+// 协议都接受。
 func ProxyHandler(state *appstate.State) http.HandlerFunc {
 	return proxyHandler(state, nil)
 }
@@ -562,7 +563,7 @@ func proxyHandler(state *appstate.State, admin *middleware.DownstreamAuth) http.
 			return
 		}
 		if response == nil {
-			// 路由没有找到渠道，原因已经写回给调用方，并记了日志。
+			// 没有可转发的结果，原因已经写回给调用方，并记了日志。
 			return
 		}
 		guard.disarm()
@@ -594,9 +595,13 @@ type proxyAttemptConfig struct {
 	runtimeSettings models.RuntimeSettings
 }
 
-// runProxyAttempts 转发请求，失败就重试，次数不超过设定的上限。response 和
-// error 都为 nil，表示路由没有产生任何尝试，拒绝已经写回并记了日志：候选渠道
-// 全部达到限速是 429，根本没有路由是 503。
+// runProxyAttempts 转发请求，失败就重试，次数不超过设定的上限。
+//
+// response 和 error 都为 nil，表示没有可转发的结果，拒绝已经写回并记了日志：
+//   - 429：候选渠道全部达到限速
+//   - 502：候选渠道的请求头都构建不出请求
+//   - 503：没有路由
+//   - 404、409：接续已存响应时，原来的 Key 不在了，或账号凭证变了
 func runProxyAttempts(r *http.Request, state *appstate.State,
 	config proxyAttemptConfig) (*proxy.Response, error) {
 	w := config.downstream.w
@@ -608,8 +613,7 @@ func runProxyAttempts(r *http.Request, state *appstate.State,
 	// 路径，请求的结局都由守卫写的那一行记录，留着的这个就只算一次尝试。
 	var lastFailure *attemptResult
 	// streamFailure 是最近一条还没出内容就失败的流。它的响应头已经发出，所以
-	// 没有别的渠道能答复时，客户端收到的就是它：渠道发来什么就转什么，错误事件
-	// 也不例外。
+	// 没有别的渠道能答复时，客户端收到的就是它，连同里面的错误事件。
 	var streamFailure *attemptResult
 	defer func() {
 		for _, held := range []*attemptResult{lastFailure, streamFailure} {
@@ -628,9 +632,10 @@ func runProxyAttempts(r *http.Request, state *appstate.State,
 	}
 
 	// excluded 收集这个请求接下来不再参与路由的渠道，让重新选择落到其余候选渠道
-	// 上，不会又选中它们：因限速拒绝请求的、以 4xx 拒绝请求的，以及会把请求转成
-	// 令牌无权使用的模型的。anyRateLimited 记住有没有第一种，有的话，「没有渠道
-	// 可选」时返回 429 而不是 503。
+	// 上，不会又选中它们：限速已满的、以 4xx 拒绝请求的、每把 Key 都遭拒的、
+	// 请求头构建失败的，以及流在出内容前就失败的。anyRateLimited 和
+	// anyMisconfigured 分别记住有没有限速已满的、请求头构建失败的，没有渠道可选
+	// 时据此返回 429 或 502，而不是 503。
 	excluded := map[int64]bool{}
 	anyRateLimited := false
 	anyMisconfigured := false
@@ -796,8 +801,7 @@ func runProxyAttempts(r *http.Request, state *appstate.State,
 				if streamFailure != nil {
 					return replay()
 				}
-				// 在这里记日志，因为没有发起尝试，也就没有谁会记：从本函数报错
-				// 退出的路径里，只有这一条 ProxyRequest 没有经手。
+				// 在这里记日志，因为没有发起尝试，ProxyRequest 不会替它记。
 				config.guard.logAndDisarm(499, "client disconnected during retry backoff")
 				return nil, apperr.Upstream("client disconnected during retry backoff")
 			case <-time.After(time.Duration(config.runtimeSettings.SameUpstreamRetryIntervalMs) *
@@ -1006,7 +1010,7 @@ func (d *downstream) sendHeader(response *proxy.Response) {
 }
 
 // ping 让扣住的流所在的连接保持活动，每秒最多一次。所有客户端的解析器都会跳过
-// SSE 注释行：": waiting\n\n"。
+// SSE 注释行，这里发的是 ": waiting for the upstream\n\n"。
 func (d *downstream) ping() {
 	if time.Since(d.lastPing) < time.Second {
 		return

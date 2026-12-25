@@ -426,7 +426,7 @@ func TestRerunningTheLegacyMigrationKeepsThePlaintext(t *testing.T) {
 	}
 }
 
-// 这几条修改路径都不涉及 token_plain，所以哪条都不能把它清空。
+// 这几种修改都没有给新的令牌值，哪一种都不能把已存的明文清空。
 func TestMutatingATokenNeverClearsThePlaintext(t *testing.T) {
 	db := memoryDB(t)
 	ctx := context.Background()
@@ -1210,7 +1210,7 @@ func TestCreatingATokenRejectsAGroupThatDoesNotExist(t *testing.T) {
 }
 
 func TestTokenPreviewNeverShowsMostOfAShortToken(t *testing.T) {
-	// 生成的令牌有 32 个字符，仍然露出前八个，列表里靠这几个字符分清两个凭证。
+	// 和生成的令牌差不多长的值，仍然露出前八个，列表里靠这几个字符分清两个凭证。
 	if preview := TokenPreview("abcdefghijklmnopqrstuvwxyz012345"); preview != "abcdefgh…" {
 		t.Errorf("preview = %q, want the first eight characters", preview)
 	}

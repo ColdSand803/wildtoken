@@ -178,8 +178,8 @@ func Init(ctx context.Context, db *sql.DB) error {
 	if err := ensureColumn(ctx, db, "api_tokens", "expires_at", "TEXT"); err != nil {
 		return err
 	}
-	// 令牌只能用自己分组里的渠道。加这一列时没带外键，因为 SQLite 不能给已有的
-	// 表加外键，引用是否有效改由存储层保证。
+	// 令牌只能用自己分组里的渠道。这一列没有外键，引用由存取函数保证：建令牌、
+	// 改令牌时检查分组还在，删分组时把令牌移走。
 	if err := ensureColumn(ctx, db, "api_tokens", "group_id", "INTEGER"); err != nil {
 		return err
 	}

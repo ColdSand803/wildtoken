@@ -38,7 +38,7 @@ var gear = func() (table [256]uint64) {
 // Hash 按内容标识一个块或一份元数据。
 type Hash = [sha256.Size]byte
 
-// Sum 计算所存字节的哈希。
+// Sum 计算一段内容在压缩之前的哈希。
 func Sum(b []byte) Hash { return sha256.Sum256(b) }
 
 // Split 按内容把 b 切成若干块。各块与 b 共用内存，依次相连就是 b；b 为空时没有块。

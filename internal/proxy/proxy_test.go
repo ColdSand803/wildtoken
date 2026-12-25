@@ -254,7 +254,7 @@ func TestStreamingResponseLogsUsageAfterTheStreamCompletes(t *testing.T) {
 		t.Fatalf("content type = %q, want a stream", response.Headers["content-type"])
 	}
 
-	// 正文读完并关闭之后，才会写日志。
+	// 把流读完再关闭。日志在读到终止事件时就会写出，不等关闭。
 	body, err := io.ReadAll(response.Body)
 	if err != nil {
 		t.Fatalf("read stream: %v", err)

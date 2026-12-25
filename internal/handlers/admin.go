@@ -39,9 +39,8 @@ const maxLogSearchChars = 200
 
 // decodeJSON 读取 JSON 请求体，忽略 target 没有声明的字段。
 //
-// 默认放宽，是因为控制台有几个表单提交的字段比接口要读的多。渠道表单最典型：
-// 新建和更新共用一张表单，所以总会带上 `clear_api_key`，而只有更新的载荷声明了
-// 这个字段。
+// 放宽是为了旧版控制台和照着它写的脚本：提交的字段会比接口要读的多。渠道表单最
+// 典型，新建和更新共用一张表单，新建时也带着只有更新才有的 `clear_api_key`。
 func decodeJSON(w http.ResponseWriter, r *http.Request, target any) error {
 	return decodeBody(w, r, target, false)
 }
@@ -779,10 +778,10 @@ func AdminStreamLogs(state *appstate.State) http.HandlerFunc {
 	}
 }
 
-// analyticsContext 给看板查询限时，就像 LogQueryTimeout 给日志列表限时。这些
-// 查询要扫过 request_logs 的整个时间窗口，占用连接池里为数不多的连接，而转发时
-// 查令牌、日志写入器写库，也都在等这些连接。表很大又不限时的话，加载一次看板要
-// 多久，就占多久。
+// analyticsContext 给看板查询限时，就像 LogQueryTimeout 给日志列表限时。计数
+// 大多读 stats_hourly，分位数和首尾不满一小时的部分仍要扫 request_logs，期间
+// 占用连接池里为数不多的连接，而转发时查令牌、日志写入器写库，也都在等这些连接。
+// 表很大又不限时的话，加载一次看板要多久，就占多久。
 func analyticsContext(r *http.Request) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(r.Context(), db.LogQueryTimeout)
 }
@@ -878,7 +877,8 @@ func parseDashboardRange(value, startValue, endValue, fallback string,
 			return dashboardRangeSelection{}, apperr.BadRequest(
 				"start_date and end_date are required when range is custom")
 		}
-		// 只有上界在意写的是不是一整天；起点不管哪种写法，都从它自己的零点算起。
+		// 写的是不是一整天，只有上界在意：起点只写日期就是当天零点，写了具体
+		// 时刻就从那一刻算起，两种都直接用。
 		startDate, _, startErr := parseDashboardBound(startValue, zone)
 		endDate, endIsWholeDay, endErr := parseDashboardBound(endValue, zone)
 		if startErr != nil || endErr != nil {

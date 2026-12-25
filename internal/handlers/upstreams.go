@@ -29,7 +29,8 @@ import (
 // 用。downstream_token_id 为空也能标出它们，但删除令牌时这一列会清空（ON DELETE
 // SET NULL），当不了可靠的标记。
 //
-// 日志页的筛选是写死的清单，由 tests/console-probe-logging.test.mjs 保证和这里一致。
+// 日志页把这几种类型单独分成一组，清单在 web/src/clientTypes.ts，由
+// tests/console-probe-logging.test.mjs 保证和这里一致。
 const (
 	probeModelTest   = "model-test"
 	probeChannelTest = "channel-test"
@@ -186,8 +187,8 @@ func codexModelTestHeaders() map[string]string {
 
 // claudeCLIModelTestHeaders 复现 Claude Code CLI 发送的请求头。
 //
-// 模型名带 [1m] 后缀，是中转侧给 1M 上下文窗口起的别名，提供商只有同时收到
-// 对应的 beta 头才认。CLI 自己通过 ANTHROPIC_BETAS 带上这个头，所以测试也照做。
+// 模型名的 [1m] 后缀是 CLI 给 1M 上下文窗口起的别名，CLI 会把它换成对应的 beta
+// 头，测试也照做。
 func claudeCLIModelTestHeaders(model string) map[string]string {
 	betas := "claude-code-20250219,interleaved-thinking-2025-05-14," +
 		"mid-conversation-system-2026-04-07,effort-2025-11-24"
@@ -284,15 +285,15 @@ type consoleProbe struct {
 	url        string
 	headers    map[string]string
 	body       json.RawMessage
-	// upstreamID 和 upstreamName 在渠道表单的预览里为空：预览探测的是手工填写的
-	// base URL，背后没有渠道行。
+	// upstreamID 和 upstreamName 在渠道表单的预览里为空：预览探测的是表单里填的
+	// base URL，不一定和存着的渠道一样。
 	upstreamID   *int64
 	upstreamName *string
 	// keyID 和 keyName 指明探测用哪把渠道 Key 鉴权，供日志行使用；没有可写的
 	// Key 时为 0 和 ""。
 	keyID   int64
 	keyName string
-	// model 只有模型测试才带。
+	// model 只有模型测试和调试页才带。
 	model *string
 	// onResponse 和 onChunk 若有设置，响应一到就会收到：调试页靠它们逐块转发
 	// 流式答复，不必等整个正文到齐。两者都不影响日志记录的内容。
@@ -526,11 +527,12 @@ func redactHeaderPreview(headers map[string]string) map[string]string {
 	return preview
 }
 
-// maxProbeResponseBytes 限制一次探测从上游读回多少内容。
+// maxProbeResponseBytes 限制一次探测从上游读回多少内容。调试页逐块转给控制台的
+// 部分不受它限制，见 readProbeChunks。
 //
-// 探测由控制台上的一次点击触发，读回的正文之后只用来做几百个字符的预览。以前不
-// 设上限，点一下就可能把上游的整个响应读进内存。预览接口的 base URL 直接来自
-// 表单，触发它甚至不需要先保存渠道。
+// 探测由控制台上的一次点击触发，读回的正文只用来取模型列表、余额、用量和一段预
+// 览。以前不设上限，点一下就可能把上游的整个响应读进内存。预览接口的 base URL
+// 直接来自表单，触发它甚至不需要先保存渠道。
 const maxProbeResponseBytes = 8 << 20
 
 // truncateRunes 截短预览字符串，不会把一个字符切成两半。
@@ -567,7 +569,7 @@ func AdminListUpstreams(state *appstate.State) http.HandlerFunc {
 	}
 }
 
-// AdminGetUpstream 返回一个渠道，包括它的 API Key。
+// AdminGetUpstream 返回一个渠道，Key 只给名称和状态，不给值。
 func AdminGetUpstream(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := pathID(r)
@@ -1371,8 +1373,8 @@ func AdminFetchModelsPreview(state *appstate.State) http.HandlerFunc {
 			apiKey = credential.apiKey
 		}
 
-		// 渠道表单的预览探测的是手工填写的 base URL，所以日志行没有渠道可归属，
-		// 也没有 Key。
+		// 预览用的是表单里填的 base URL，可能和存着的渠道不同，所以日志行不归到
+		// 任何渠道，也不写 Key。
 		list, err := fetchModelsForTarget(r.Context(), state, nil, nil,
 			baseURL, probeCredential{apiKey: apiKey}, extra, timeout)
 		if err != nil {

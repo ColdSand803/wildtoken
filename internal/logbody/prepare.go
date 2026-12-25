@@ -5,7 +5,7 @@ import "bytes"
 // Chunk 是正文切出的一块，正要存入库里。
 type Chunk struct {
 	Hash Hash
-	// Data 与切出它的正文共用内存。
+	// Data 与切出它的正文共用内存；正文由多段拼成时，跨段的块是复制出来的。
 	Data []byte
 	// Codec 和 Packed 是入库时的形式，只有确认是新块才填：重发的对话大部分早已
 	// 入库，根本不用压缩。

@@ -50,8 +50,8 @@ type LatencyBucketOut struct {
 	BucketEpoch int64   `json:"bucket_epoch"`
 	AvgMs       float64 `json:"avg_ms"`
 	Count       int64   `json:"count"`
-	// P50Ms/P95Ms/P99Ms 是桶内耗时的最近秩（nearest-rank）分位数；桶里没有带
-	// 耗时的行时为 null。
+	// P50Ms/P95Ms/P99Ms 是桶内耗时的最近秩（nearest-rank）分位数。耗时太多（见
+	// maxQuantileDurations）或这一桶的日志已清理时算不出来，JSON 里就没有这几个键。
 	P50Ms *float64 `json:"p50_ms,omitempty"`
 	P95Ms *float64 `json:"p95_ms,omitempty"`
 	P99Ms *float64 `json:"p99_ms,omitempty"`
@@ -78,8 +78,9 @@ type StatusCounts struct {
 /*
 latencyBucketSteps 是允许的桶宽，从小到大。
 
-所选跨度大约分成 40 个桶，桶宽向上取到下一档，所以「今天」是半小时一个桶，
-「30 天」是一天一个桶。这样不管选多大的范围，图都看得清，点数不会随流量增长。
+所选跨度大约分成 40 个桶，桶宽向上取到下一档，所以「今天」在前 20 小时是半小时
+一个桶，之后是一小时；「30 天」是一天一个桶。这样不管选多大的范围，图都看得清，
+点数不会随流量增长。
 */
 var latencyBucketSteps = []int64{
 	30 * 60,
@@ -313,8 +314,8 @@ func fillLatencyQuantiles(ctx context.Context, database *sql.DB, out *LogOvervie
 		return err
 	}
 
-	// 第二次查询会重新计算窗口：从前面按计数放行到现在，边缘的行可能已经移出。
-	// 一行都不剩的话，下面会对空切片取下标。
+	// 前面的计数大多来自 stats_hourly，对应的日志可能已按保留期清掉；窗口也在
+	// 往前滑，边缘的行可能刚好移出。一行都不剩的话，下面会对空切片取下标。
 	if len(all) == 0 {
 		return nil
 	}

@@ -1,4 +1,4 @@
-// Package ratelimit 用滑动窗口计数器实现按令牌限速。
+// Package ratelimit 用滑动窗口计数器实现限速，令牌和渠道各用一个实例。
 package ratelimit
 
 import (
@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// Limiter 用滑动窗口计数器管理 API 令牌的限速。
+// Limiter 用滑动窗口计数器限速，窗口以令牌或渠道的 id 为键。
 type Limiter struct {
 	mu      sync.RWMutex
 	windows map[int64]*tokenWindow
@@ -22,7 +22,7 @@ type secondBucket struct {
 	count  int64
 }
 
-// tokenWindow 记录一个令牌在滑动时间窗口里的请求数。
+// tokenWindow 记录一个令牌或渠道在滑动时间窗口里的请求数。
 //
 // 时间只往前走，所以桶按升序存放：新请求落在尾部，过期从头部清起，计数的均摊
 // 开销是常数，不用每个请求都扫一遍所有桶。

@@ -118,8 +118,8 @@ func (r *ActiveRegistry) Snapshot() ActiveSnapshot {
 	for _, entry := range r.entries {
 		requests = append(requests, entry.snapshotLocked(now))
 	}
-	// 时间相同时再按 id 排。id 按到达顺序分配，所以同一秒开始的两个请求，在各次
-	// 快照里顺序保持不变。
+	// 时间相同时再按 id 排。id 按到达顺序分配，所以同一毫秒开始的两个请求，在各
+	// 次快照里顺序保持不变。
 	sort.Slice(requests, func(i, j int) bool {
 		if requests[i].ElapsedMs != requests[j].ElapsedMs {
 			return requests[i].ElapsedMs < requests[j].ElapsedMs

@@ -1,4 +1,5 @@
-// Package app 负责组装 HTTP 服务器、共享状态和后台任务。
+// Package appstate 存放各处理函数共用的状态：配置、数据库、缓存、限速器和
+// 计数器。把它们组装起来的是 internal/app。
 package appstate
 
 import (
@@ -123,8 +124,8 @@ type State struct {
 	// Quotas 记录令牌已经占用、但库里累计值还没体现的用量，准入时据此把在途请求
 	// 也算进去。
 	Quotas *quota.Tracker
-	// Images 从要记日志的响应里取出生成的图片，另存为文件。没配置目录时为 nil，
-	// 所有方法都把 nil 当作「关闭」。
+	// Images 从要记日志的响应里取出生成的图片，另存为文件。没配置目录时什么都不
+	// 存，为 nil 时也一样。
 	Images    *imagestore.Store
 	StartedAt time.Time
 	// Stopping 在关停开始时关闭。控制台实时日志这类自己不会结束的流，看到它关闭就

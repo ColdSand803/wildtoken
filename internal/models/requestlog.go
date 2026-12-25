@@ -100,7 +100,8 @@ type ActiveRequestOut struct {
 	// 思考强度映射改写后的值。上游请求准备好后，两者就都知道了。
 	ReasoningEffort         *string `json:"reasoning_effort"`
 	UpstreamReasoningEffort *string `json:"upstream_reasoning_effort"`
-	// Attempt 是这个请求先后交给过多少个渠道，在路由选出第一个之前为零。
+	// Attempt 是这个请求到目前为止的尝试次数，同一渠道重试或换 Key 也算一次；
+	// 路由选出第一个渠道之前为零。
 	Attempt int32 `json:"attempt"`
 }
 
@@ -127,7 +128,8 @@ type TokenUsageWindowOut struct {
 	// RequestCount 是记录了 token 总量的请求数，保留下来供 token 用量卡片的
 	// 提示使用。
 	RequestCount int64 `json:"request_count"`
-	// AllRequestCount 是窗口内全部请求日志的条数，包括出错的和响应没带用量的。
+	// AllRequestCount 是窗口内的全部请求数，包括出错的和响应没带用量的，不含被
+	// 重试取代的尝试。
 	AllRequestCount int64 `json:"all_request_count"`
 }
 
@@ -146,8 +148,8 @@ type RequestLogTopItemOut struct {
 	Count int64  `json:"count"`
 	// ID 只在按 `upstream_id` 分组的渠道排行里有。
 	ID *int64 `json:"id,omitempty"`
-	// AvgDurationMs 和 ErrorRate 给按请求数的排行补上延迟和失败情况：除了调用
-	// 频率，还能看出哪些模型慢、哪些容易失败。token 排行没有这两项。
+	// AvgDurationMs 和 ErrorRate 只有模型的请求数排行才有：除了调用频率，还能
+	// 看出哪些模型慢、哪些容易失败。渠道排行和 token 排行没有这两项。
 	AvgDurationMs *float64 `json:"avg_duration_ms,omitempty"`
 	ErrorRate     *float64 `json:"error_rate,omitempty"`
 }
@@ -156,7 +158,8 @@ type RequestLogTopStatsOut struct {
 	Window string `json:"window"`
 	// Models 按请求数排行。为兼容 API，名称仍用 `models`。
 	Models []RequestLogTopItemOut `json:"models"`
-	// Channels 按请求数排行。为兼容 API，名称仍用 `channels`。
+	// Channels 按接到的尝试次数排行，被重试取代的也算。为兼容 API，名称仍用
+	// `channels`。
 	Channels      []RequestLogTopItemOut `json:"channels"`
 	ModelTokens   []RequestLogTopItemOut `json:"model_tokens"`
 	ChannelTokens []RequestLogTopItemOut `json:"channel_tokens"`

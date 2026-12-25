@@ -21,8 +21,8 @@ func estimateTextTokens(text string) int64 {
 	return (ascii+3)/4 + other
 }
 
-// estimateDeltaTokens 估算一个流事件新增文本的 token 数：内容、思考和工具调用
-// 参数，按各协议的结构取。
+// estimateDeltaTokens 估算一个流事件新增文本的 token 数：内容、思考和工具调用，
+// 按各协议的结构取。
 func estimateDeltaTokens(payload jsonValue) int64 {
 	var tokens int64
 	add := func(value any) {

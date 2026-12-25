@@ -39,8 +39,9 @@ func TestArchiveSemantics(t *testing.T) {
 	}
 
 	t.Run("parked channels stop routing", func(t *testing.T) {
-		// 两个列表函数都给代理用：一个涵盖令牌可能到达的所有分组，一个只看令牌
-		// 实际所属的分组。漏掉哪个，归档的渠道都还有路可回。
+		// 两个列表函数都不能带出归档的渠道：ListEnabledUpstreams 给路由选候选
+		// 渠道，漏掉它，归档的渠道又会接到请求；ListEnabledUpstreamsInGroup 给
+		// /v1/models 汇总模型，漏掉它，会列出请求不到的模型。
 		for _, path := range []struct {
 			name string
 			list func() ([]models.UpstreamRow, error)

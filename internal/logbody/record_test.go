@@ -25,7 +25,8 @@ func TestRecordRoundTrips(t *testing.T) {
 	}
 }
 
-// 连续的块 id 每个占一个字节，与前一个位置列表相同的位置总共只占两个字节。
+// 连续的块 id 每个占一个字节；块列表和前一个位置相同时，只记类型、长度和标志，
+// 几个字节就够。
 func TestRecordsStayCompact(t *testing.T) {
 	ids := make([]int64, 200)
 	for i := range ids {

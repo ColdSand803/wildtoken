@@ -578,9 +578,9 @@ func TestRetentionTakesThePayloadRowsWithIt(t *testing.T) {
 func TestALogListingGivesUpRatherThanHoldingItsConnection(t *testing.T) {
 	database := memoryDB(t)
 
-	// 这些过滤条件都用不上索引，什么都匹配不到时会读完整张表，期间一直占着连接
-	// 池里为数不多的连接之一。这里用已取消的 context 代替超时：要紧的是查询会报
-	// 出来，而不是一直跑完。
+	// 搜索用不上索引，什么都匹配不到时会读完整张表，期间一直占着连接池里为数
+	// 不多的连接之一。这里用已取消的 context 代替超时：要紧的是查询会报出来，
+	// 而不是一直跑完。
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 

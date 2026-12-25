@@ -199,8 +199,8 @@ type LogWriter struct {
 	carried   map[int64]int64
 }
 
-// NewLogWriter 启动后台写入器。调用 Close 才会停，队列也由 Close 排空：ctx 约束
-// 的是每次写入，不会丢下还没写的行。
+// NewLogWriter 启动后台写入器。调用 Close 才会停，队列也由 Close 排空；取消 ctx
+// 不会让它停下，也不会打断正在写的一批，每次写入由 logWriteTimeout 限时。
 func NewLogWriter(ctx context.Context, database *sql.DB, metrics LogMetricsRecorder,
 	queueCapacity int, quotas *quota.Tracker) *LogWriter {
 	writer := &LogWriter{

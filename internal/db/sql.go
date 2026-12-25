@@ -34,8 +34,8 @@ CREATE TABLE IF NOT EXISTS upstreams (
 // createUpstreamKeys 建的表存放各渠道的 Key，按 id 顺序使用。一把 Key 都没有的
 // 渠道只靠自己的请求头鉴权。
 //
-// upstreams.api_key 保留下来，存第一把启用的 Key 的副本，没有就是 NULL：探测要
-// 读它，早于这张表的版本也读它，而回滚后跑的可能就是那样的版本。
+// upstreams.api_key 保留下来，存第一把启用的 Key 的副本，没有就是 NULL：早于这
+// 张表的版本只认它，而回滚后跑的可能就是那样的版本。
 const createUpstreamKeys = `
 CREATE TABLE IF NOT EXISTS upstream_keys (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -190,8 +190,8 @@ CREATE TABLE IF NOT EXISTS api_tokens (
     token       TEXT NOT NULL UNIQUE,
     token_hash  TEXT NOT NULL,
     token_preview TEXT NOT NULL,
-    -- 令牌明文，控制台靠它把已签发的凭证再交给管理员。允许为 NULL，也不设
-    -- UNIQUE 约束，因为加这一列之前写入的行永远是 NULL：它们的明文从未留存，也
+    -- 加密保存的令牌值，控制台靠它把已签发的凭证再交给管理员。允许为 NULL，也不
+    -- 设 UNIQUE 约束，因为加这一列之前写入的行永远是 NULL：它们的值从未留存，也
     -- 无法从摘要还原。
     token_plain TEXT,
     enabled     INTEGER NOT NULL DEFAULT 1,
@@ -246,8 +246,8 @@ const backfillUpstreamGroups = `INSERT INTO upstream_groups (upstream_id, group_
     SELECT id, 1 FROM upstreams
     WHERE id NOT IN (SELECT upstream_id FROM upstream_groups)`
 
-// 没有分组的令牌什么渠道都用不了，所以这一列回填成默认分组，之后由应用保证
-// NOT NULL。
+// 早于分组功能的令牌归入默认分组，之后由应用保证 NOT NULL。鉴权时遇到 NULL，也
+// 按默认分组处理。
 const backfillTokenGroups = `UPDATE api_tokens SET group_id = 1 WHERE group_id IS NULL`
 
 // keepCountCheck 和 maxBytesCheck 是两个日志上限在 CHECK 约束里的写法，建表定义

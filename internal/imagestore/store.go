@@ -189,8 +189,8 @@ func (s *Store) save(encoded string) (string, error) {
 	return URLPrefix + day + "/" + name, nil
 }
 
-// extension 按内容给文件定扩展名。只会写出位图格式，所以从这里给出的内容不会像
-// SVG 那样带脚本。
+// extension 按内容给文件定扩展名，只认四种位图格式。认不出的存成 .bin，里面
+// 可能是带脚本的 HTML 或 SVG，所以 Handler 把它当下载发，并加上 sandbox。
 func extension(data []byte) string {
 	switch {
 	case bytes.HasPrefix(data, []byte("\x89PNG\r\n\x1a\n")):

@@ -10,8 +10,8 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/models"
 )
 
-// ListGroups 返回所有分组及其计数。删除分组会让令牌失去归属时，控制台要靠这些
-// 计数事先提醒。
+// ListGroups 返回所有分组，以及各自的渠道数和令牌数。删除分组会把令牌移到默认
+// 分组，控制台靠这些计数事先提醒。
 func ListGroups(ctx context.Context, database *sql.DB) ([]models.Group, error) {
 	rows, err := database.QueryContext(ctx, `SELECT g.id, g.name, g.description,
               g.created_at, g.updated_at,
@@ -122,7 +122,7 @@ func EnsureGroups(ctx context.Context, database *sql.DB, names []string) ([]int6
 	return ids, nil
 }
 
-// UpdateGroup 给分组改名，没有这个 id 时 found=false。
+// UpdateGroup 更新分组的名称和描述，没有这个 id 时 found=false。
 func UpdateGroup(ctx context.Context, database *sql.DB, id int64, input *models.GroupIn) (models.Group, bool, error) {
 	tx, err := database.BeginTx(ctx, nil)
 	if err != nil {
@@ -298,10 +298,10 @@ func ReplaceUpstreamGroups(ctx context.Context, tx *sql.Tx, upstreamID int64, gr
 	return nil
 }
 
-// ListEnabledUpstreamsInGroup 返回一个分组能到达的已启用渠道。
+// ListEnabledUpstreamsInGroup 返回一个分组能到达的已启用渠道，供 /v1/models
+// 汇总模型。
 //
-// 这里也要有 archived = 0，理由和 ListEnabledUpstreams 一样：这个查询供路由
-// 使用，归档的渠道不能借分组这条路又开始接请求。
+// 归档的渠道不参与路由，这里也要有 archived = 0，不然会列出请求不到的模型。
 func ListEnabledUpstreamsInGroup(ctx context.Context, database *sql.DB, groupID int64) ([]models.UpstreamRow, error) {
 	return queryUpstreamRows(ctx, database,
 		"SELECT "+upstreamColumns+` FROM upstreams
