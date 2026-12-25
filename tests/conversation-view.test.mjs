@@ -238,7 +238,8 @@ test("详情面板的 pre 与 summary 样式不会漏进会话块", () => {
 test("会话块自身不设最小高度", () => {
   const css = read("static/css/logs-tokens.css");
   const convRules = css.match(/\.conv-[^{]*\{[^}]*\}/g) || [];
-  const withMinHeight = convRules.filter((rule) => /min-height/.test(rule));
+  // 清零不算：序号按钮要靠它压掉全局按钮的高度。
+  const withMinHeight = convRules.filter((rule) => /min-height:(?!\s*0;)/.test(rule));
 
   assert.deepEqual(withMinHeight, [], `会话块不该有最小高度：\n${withMinHeight.join("\n")}`);
 });

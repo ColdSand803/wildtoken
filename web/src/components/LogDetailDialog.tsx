@@ -1,4 +1,4 @@
-import { Component, useEffect, useState } from "react";
+import { Component, useEffect, useMemo, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 
 import { UnauthorizedError, getLogSnapshot, listLogAttempts } from "../api";
@@ -172,12 +172,11 @@ function SnapshotBodyView({
   const snapshot = raw && typeof raw === "object" ? (raw as Snapshot) : null;
   const body = normalizeSnapshotBody(snapshot?.body);
   const text = bodyText(body);
-  const parsed =
-    mode === "conversation" && text
-      ? section.side === "request"
-        ? parseConversationRequest(text)
-        : parseConversationResponse(text)
-      : null;
+  // 日志页每推来一条新日志都会重渲染到这里，1MB 的正文解析一遍要几十毫秒。
+  const parsed = useMemo(() => {
+    if (mode !== "conversation" || !text) return null;
+    return section.side === "request" ? parseConversationRequest(text) : parseConversationResponse(text);
+  }, [mode, section.side, text]);
 
   if (mode === "raw") {
     return <pre>{formatSnapshot(raw)}</pre>;

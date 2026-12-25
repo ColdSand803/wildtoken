@@ -12,6 +12,16 @@
 // 带 .ts 扩展名：测试用 node 直接加载这个文件，node 的 ESM 不补扩展名。
 import { formatBytes, parseImageResponse } from "./imageRequest.ts";
 
+/**
+ * 背景里的一段：系统提示词，或客户端塞进来的内容。role 是它在请求里挂的角色，
+ * label 是标签名或惯用叫法，没有就是 null。
+ */
+export interface ContextPart {
+  role: string;
+  label: string | null;
+  text: string;
+}
+
 export type Block =
   | { kind: "text"; text: string }
   | { kind: "thinking"; text: string }
@@ -25,6 +35,8 @@ export type Block =
       input: unknown;
       result: { isError: boolean; text: string } | null;
     }
+  /** 解析层不产这个；由 foldContext 把背景收成一块。 */
+  | { kind: "context"; parts: ContextPart[] }
   /**
    * src 有值时直接画图（生图的结果）；没有时 text 是一句描述（请求里的图）。
    * download 是服务端存下的文件路径，可直接下载。

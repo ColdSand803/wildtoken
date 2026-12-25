@@ -791,8 +791,10 @@
   align-items: center;
   color: var(--muted);
   display: flex;
+  /* 抽屉窄时按钮整排换到下一行，不去挤左边的说明。 */
+  flex-wrap: wrap;
   font-size: var(--text-xs);
-  gap: 12px;
+  gap: 6px 12px;
   justify-content: space-between;
   letter-spacing: 0.02em;
 }
@@ -813,9 +815,17 @@
   color: var(--accent);
 }
 
+.conv-fold-all[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .conv-summary-actions {
   display: inline-flex;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
@@ -837,6 +847,8 @@
   gap: 0 10px;
   grid-template-columns: 54px minmax(0, 1fr);
   padding: 5px 9px;
+  /* 定位到某一条时让出吸顶的页签条（48px）。 */
+  scroll-margin-top: 56px;
 }
 
 /* 面板窄的时候（详情弹窗是 2x2 布局）窄栏太占宽度，退回上下堆叠。 */
@@ -848,7 +860,8 @@
 }
 
 /* 角色用左侧色条区分，比整块底色更安静，长会话里不会糊成一片。 */
-.conv-msg--system { border-left-color: var(--code-muted); }
+.conv-msg--system,
+.conv-msg--context { border-left-color: var(--code-muted); }
 .conv-msg--user { border-left-color: var(--accent); }
 .conv-msg--assistant { border-left-color: var(--ok); }
 .conv-msg--tool { border-left-color: var(--warn, var(--muted-strong)); }
@@ -869,9 +882,32 @@
   letter-spacing: 0.04em;
 }
 
+/* 背景不是谁的发言，压一档，眼睛先落到对话上。 */
+.conv-msg--context .conv-role-name {
+  color: var(--code-muted);
+  font-weight: 500;
+}
+
 .conv-msg-index {
   color: var(--code-muted);
   font-size: var(--text-xs);
+}
+
+/* 筛选时序号可点。看着仍是个序号，下划线说明能点。两级选择器才压得过主题包的
+   全局按钮样式。 */
+.conv-msg-role > .conv-msg-locate {
+  background: transparent;
+  border: 0;
+  font-weight: 400;
+  letter-spacing: 0;
+  min-height: 0;
+  padding: 0;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+.conv-msg-role > .conv-msg-locate:hover {
+  color: var(--accent);
 }
 
 .conv-msg-blocks {
@@ -989,23 +1025,84 @@ details.conv-block[open] > summary::before { content: "▾"; }
   color: var(--code-text);
 }
 
-/* 系统提示词用中性底：它是背景，不是某一方的发言。 */
-.conv-block--system .conv-block-tag {
-  background: rgb(127 127 127 / 20%);
-  color: var(--code-text);
+/* 背景和工具调用收着时严格一行：只压窄预览，名字、字数和结果始终看得到。
+   一条 agent 会话里这样的行有上百个，折成两行就多滚一倍。 */
+details.conv-block--context > summary,
+details.conv-block--tool-call > summary {
+  align-items: baseline;
+  display: flex;
+}
+
+details.conv-block--context > summary > *,
+details.conv-block--tool-call > summary > * {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+/* 展开后每段各占一行，缩进到目录下面。 */
+.conv-context-parts {
+  border-left: 1px solid var(--code-border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 4px 0 2px 4px;
+  padding-left: 12px;
+}
+
+/* 背景是拿来查的，不是顺着读的，和工具结果一样封顶，展开也不会把对话推远。 */
+.conv-block--context > .conv-block-body {
+  background: var(--code-bg);
+  border-radius: var(--radius-sm);
+  font-family: inherit;
+  margin-top: 3px;
+  max-height: 600px;
+  overflow: auto;
+  padding: 6px 8px;
+}
+
+.conv-block--inline.conv-block--context .conv-inline-body {
+  font-family: inherit;
+}
+
+/* 长文中间收起的那段，和首尾之间留一点缝。 */
+.conv-block--text > details.conv-block--text {
+  margin: 4px 0;
 }
 
 /* 标题行里的一行预览：收着时也能看出调的是哪个文件、哪条命令。 */
-.conv-tool-input-preview {
+details.conv-block > summary > .conv-tool-input-preview,
+details.conv-block > summary > .conv-context-preview {
   color: var(--code-muted);
-  font-family: var(--font-mono);
+  flex-shrink: 1;
   font-size: var(--text-xs);
-  margin-left: 8px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.conv-tool-input-preview {
+  font-family: var(--font-mono);
+}
+
+/* 短入参展开后不再单列一份，全靠这一行，所以展开时让它换行显示全。 */
+details.conv-block--tool-call[open] > summary > .conv-tool-input-preview {
   overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.conv-block-tag + .conv-tool-name {
+  margin-left: 6px;
+}
+
+.conv-tool-name + .conv-tool-input-preview,
+.conv-block-tag + .conv-context-preview {
+  margin-left: 8px;
 }
 
 /* 预览和「→ 结果」之间留点距离，否则 `200}→ 结果` 粘成一串。 */
-.conv-tool-input-preview + .conv-block-meta {
+.conv-tool-name + .conv-block-meta,
+.conv-tool-input-preview + .conv-block-meta,
+.conv-context-preview + .conv-block-meta {
   margin-left: 10px;
 }
 

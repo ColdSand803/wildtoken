@@ -212,8 +212,6 @@
 .debug-chat-head h3 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .debug-chat-head > .field { flex: 1; min-width: 160px; max-width: 100%; }
 .debug-thread { flex: 1; min-height: 0; min-width: 0; overflow: auto; overscroll-behavior: contain; padding: 14px; }
-.debug-chat .conv-summary, .debug-chat .conv-summary-actions { flex-wrap: wrap; }
-.debug-chat .conv-summary-actions { flex: 0 1 auto; }
 .debug-turn { display: grid; gap: 10px; margin-bottom: 22px; min-width: 0; }
 .debug-user-message { background: var(--accent-soft); border: 1px solid var(--accent-border); border-radius: var(--radius-md); margin-left: auto; max-width: 94%; padding: 10px 14px; }
 .debug-user-message > span { color: var(--muted); font-size: var(--text-xs); }

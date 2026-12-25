@@ -1,8 +1,12 @@
-import { useRef, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { flushSync } from "react-dom";
 
-import type { Block, Conversation as Parsed, Message } from "../conversation";
+import type { Block, ContextPart, Conversation as Parsed, Message } from "../conversation";
 import { formatByteSize, pairToolCalls } from "../conversation";
+import type { FoldedText } from "../conversationLayout";
+import { CONTEXT_ROLE, foldContext, foldLongText, userMessages } from "../conversationLayout";
+import { readStored, writeStored } from "../storage";
 
 const ROLE_LABELS: Record<string, string> = {
   system: "系统",
@@ -10,7 +14,11 @@ const ROLE_LABELS: Record<string, string> = {
   assistant: "助手",
   tool: "工具",
   developer: "开发者",
+  [CONTEXT_ROLE]: "背景",
 };
+
+/* 只看用户消息，和查看模式一样跨会话保留。 */
+const USER_ONLY_KEY = "wildtoken.logUserOnly";
 
 function formatCharCount(count: number): string {
   if (count >= 10000) return `${(count / 10000).toFixed(1)} 万字`;
@@ -18,8 +26,8 @@ function formatCharCount(count: number): string {
   return `${count} 字`;
 }
 
-/** 系统提示词超过这个长度就默认收起。实测里它们是 6 万到 9 万字节。 */
-const SYSTEM_FOLD_THRESHOLD = 1500;
+/** 一行说得完的背景直接露出来，例：Today's date is 2026-12-22. */
+const CONTEXT_INLINE_CHARS = 120;
 
 /**
  * 折叠控制：null 是各块按自己的默认值，true/false 是「全部展开 / 全部折叠」。
@@ -176,7 +184,8 @@ function ToolCallBlock({
       open={fold.force ?? false}
     >
       <summary>
-        <Tag>调用</Tag> {block.name || "工具"}
+        <Tag>调用</Tag>
+        <span className="conv-tool-name">{block.name || "工具"}</span>
         {input ? <span className="conv-tool-input-preview">{previewInput(block.input)}</span> : null}
         <span className="conv-block-meta">
           {block.result === null
@@ -197,6 +206,88 @@ function ToolCallBlock({
         </>
       ) : null}
     </details>
+  );
+}
+
+/** 背景的叫法：有标签用标签名，没有就说是哪个角色的消息。 */
+function contextName(part: ContextPart): string {
+  return part.label ?? `${ROLE_LABELS[part.role] ?? part.role}消息`;
+}
+
+/** 几段并成一行时的目录：系统消息 ×3、system-reminder ×6、上文摘要。 */
+function contextIndex(parts: ContextPart[]): string {
+  const counts = new Map<string, number>();
+  for (const part of parts) {
+    const name = contextName(part);
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  return [...counts].map(([name, count]) => (count > 1 ? `${name} ×${count}` : name)).join("、");
+}
+
+function ContextPartBlock({ part, fold }: { part: ContextPart; fold: Fold }) {
+  const text = tidy(part.text);
+  const tag = <Tag>{contextName(part)}</Tag>;
+  if (text.length <= CONTEXT_INLINE_CHARS && !text.includes("\n")) {
+    return (
+      <div className="conv-block conv-block--inline conv-block--context">
+        {tag}
+        <span className="conv-inline-body">{text}</span>
+      </div>
+    );
+  }
+  return (
+    <CollapsibleBlock
+      className="conv-block--context"
+      summary={
+        <>
+          {tag}
+          <span className="conv-context-preview">{text.slice(0, 200).replace(/\s+/g, " ")}</span>
+          <span className="conv-block-meta">{formatCharCount(text.length)}</span>
+        </>
+      }
+      body={text}
+      open={false}
+      fold={fold}
+    />
+  );
+}
+
+/** 背景默认收成一行：多段先列目录，展开后每段再各自展开。 */
+function ContextBlock({ parts, fold }: { parts: ContextPart[]; fold: Fold }) {
+  if (parts.length === 1) return <ContextPartBlock part={parts[0]} fold={fold} />;
+
+  const chars = parts.reduce((sum, part) => sum + part.text.length, 0);
+  return (
+    <details key={fold.version} className="conv-block conv-block--context" open={fold.force ?? false}>
+      <summary>
+        <span className="conv-context-preview">{contextIndex(parts)}</span>
+        <span className="conv-block-meta">
+          {parts.length} 段 · {formatCharCount(chars)}
+        </span>
+      </summary>
+      <div className="conv-context-parts">
+        {parts.map((part, index) => (
+          <ContextPartBlock key={index} part={part} fold={fold} />
+        ))}
+      </div>
+    </details>
+  );
+}
+
+/** 长文露出首尾，中间那段点开才看。 */
+function LongTextBlock({ folded, fold }: { folded: FoldedText; fold: Fold }) {
+  return (
+    <div className="conv-block conv-block--text">
+      <pre className="conv-block-body">{folded.head}</pre>
+      <CollapsibleBlock
+        className="conv-block--text"
+        summary={<span className="conv-block-meta">中间还有 {formatCharCount(folded.middle.length)}</span>}
+        body={folded.middle}
+        open={false}
+        fold={fold}
+      />
+      <pre className="conv-block-body">{folded.tail}</pre>
+    </div>
   );
 }
 
@@ -243,27 +334,9 @@ function ConversationBlock({ block, role, fold }: { block: Block; role: string; 
     case "text": {
       const text = tidy(block.text);
       if (!text) return null;
-      // 系统提示词动辄几万字，默认收起；标题行露首行，知道是哪套提示词。
-      if (role === "system" && text.length > SYSTEM_FOLD_THRESHOLD) {
-        const firstLine = text.split("\n", 1)[0];
-        return (
-          <CollapsibleBlock
-            className="conv-block--system"
-            summary={
-              <>
-                <Tag>系统提示词</Tag> <span className="conv-block-meta">{formatCharCount(text.length)}</span>
-                <span className="conv-tool-input-preview">
-                  {firstLine.length > 96 ? `${firstLine.slice(0, 96)}…` : firstLine}
-                </span>
-              </>
-            }
-            body={text}
-            open={false}
-            fold={fold}
-          />
-        );
-      }
-      // 正文一律平铺，不折叠。
+      const folded = role === "user" ? foldLongText(text) : null;
+      if (folded) return <LongTextBlock folded={folded} fold={fold} />;
+      // 助手的正文一律平铺，不折叠。
       return (
         <div className="conv-block conv-block--text">
           <pre className="conv-block-body">{text}</pre>
@@ -284,6 +357,8 @@ function ConversationBlock({ block, role, fold }: { block: Block; role: string; 
         />
       );
     }
+    case "context":
+      return <ContextBlock parts={block.parts} fold={fold} />;
     case "tool_call":
       return <ToolCallBlock block={block} fold={fold} />;
     case "tool_use":
@@ -331,7 +406,18 @@ function ConversationBlock({ block, role, fold }: { block: Block; role: string; 
   }
 }
 
-function ConversationMessage({ message, index, fold }: { message: Message; index: number; fold: Fold }) {
+/** onLocate 有值时序号可点：从筛选结果回到完整会话里的这一条。 */
+function ConversationMessage({
+  message,
+  index,
+  fold,
+  onLocate,
+}: {
+  message: Message;
+  index: number;
+  fold: Fold;
+  onLocate?: (index: number) => void;
+}) {
   const role = String(message.role || "user");
   const blocks = message.blocks
     .map((block, position) => <ConversationBlock key={position} block={block} role={role} fold={fold} />)
@@ -341,10 +427,22 @@ function ConversationMessage({ message, index, fold }: { message: Message; index
   return (
     /* 角色放在左侧窄栏而不是单独一行：26% 的消息内容只有一两行，一个专门的
        标题行等于把它们的高度翻倍。 */
-    <li className={`conv-msg conv-msg--${role}`}>
+    <li className={`conv-msg conv-msg--${role}`} data-index={index}>
       <div className="conv-msg-role">
         <span className="conv-role-name">{ROLE_LABELS[role] ?? role}</span>
-        <span className="conv-msg-index">{index + 1}</span>
+        {onLocate ? (
+          <button
+            type="button"
+            className="conv-msg-index conv-msg-locate"
+            aria-label={`在完整会话里定位第 ${index + 1} 条`}
+            title="在完整会话里定位"
+            onClick={() => onLocate(index)}
+          >
+            {index + 1}
+          </button>
+        ) : (
+          <span className="conv-msg-index">{index + 1}</span>
+        )}
       </div>
       <div className="conv-msg-blocks">{blocks}</div>
     </li>
@@ -360,8 +458,12 @@ function Empty({ title, detail }: { title: string; detail: string }) {
   );
 }
 
-/** meta 来自 normalizeSnapshotBody：正文被截断时要说清楚丢了什么。 */
-export function Conversation({
+/**
+ * meta 来自 normalizeSnapshotBody：正文被截断时要说清楚丢了什么。
+ *
+ * memo：外层随日志流频繁重渲染，报文没变就不重画几百条消息。
+ */
+export const Conversation = memo(function Conversation({
   parsed,
   byteLength,
   capturedLength,
@@ -373,7 +475,10 @@ export function Conversation({
   truncated: boolean;
 }) {
   const [fold, setFold] = useState<Fold>({ force: null, version: 0 });
+  const [userOnly, setUserOnly] = useState(() => readStored(USER_ONLY_KEY) === "true");
   const listRef = useRef<HTMLOListElement>(null);
+  const messages = useMemo(() => (parsed ? foldContext(pairToolCalls(parsed.messages)) : []), [parsed]);
+  const fromUser = useMemo(() => userMessages(messages), [messages]);
 
   if (!parsed) {
     return (
@@ -384,7 +489,6 @@ export function Conversation({
     );
   }
 
-  const messages = pairToolCalls(parsed.messages).filter((message) => message.blocks.length > 0);
   if (messages.length === 0) {
     return (
       <Empty
@@ -404,13 +508,22 @@ export function Conversation({
     }
   }
 
+  // 响应只有助手一方，没得筛；请求里一条用户消息都没有时照常全显示，不给空页。
+  const canFilter = parsed.kind === "request" && fromUser.length > 0;
+  const filtering = canFilter && userOnly;
+  const shown = filtering ? fromUser : messages.map((message, index) => ({ message, index }));
+
   const summary: string[] = [];
   if (parsed.model) summary.push(parsed.model);
-  summary.push(`${messages.length} 轮`);
-  if (toolCalls > 0) summary.push(`${toolCalls} 次工具调用`);
-  if (thoughts > 0) summary.push(`${thoughts} 段思考`);
-  if (parsed.stopReason) summary.push(`结束原因 ${parsed.stopReason}`);
-  if (parsed.stream) summary.push("流式重组");
+  if (filtering) {
+    summary.push(`${messages.length} 轮里的 ${fromUser.length} 条用户消息`, "点序号回到完整会话");
+  } else {
+    summary.push(`${messages.length} 轮`);
+    if (toolCalls > 0) summary.push(`${toolCalls} 次工具调用`);
+    if (thoughts > 0) summary.push(`${thoughts} 段思考`);
+    if (parsed.stopReason) summary.push(`结束原因 ${parsed.stopReason}`);
+    if (parsed.stream) summary.push("流式重组");
+  }
 
   // 正文被截断时说清楚恢复了多少、丢了多少，避免把残缺的会话误当成全部。
   const incomplete = !parsed.complete || truncated;
@@ -427,6 +540,17 @@ export function Conversation({
     setFold((current) => ({ force, version: current.version + 1 }));
   }
 
+  function toggleUserOnly() {
+    setUserOnly(!filtering);
+    writeStored(USER_ONLY_KEY, String(!filtering));
+  }
+
+  /* 点进上下文只是临时看一眼，不改记住的选择。先让完整列表画出来，才有得滚。 */
+  function locate(index: number) {
+    flushSync(() => setUserOnly(false));
+    listRef.current?.querySelector(`[data-index="${index}"]`)?.scrollIntoView({ block: "start" });
+  }
+
   function jumpToEnd() {
     listRef.current?.lastElementChild?.scrollIntoView({ block: "end" });
   }
@@ -436,6 +560,11 @@ export function Conversation({
       <div className="conv-summary">
         <span>{summary.join(" · ")}</span>
         <span className="conv-summary-actions">
+          {canFilter ? (
+            <button type="button" className="conv-fold-all" aria-pressed={filtering} onClick={toggleUserOnly}>
+              只看用户消息
+            </button>
+          ) : null}
           <button type="button" className="conv-fold-all" onClick={() => setAll(true)}>
             全部展开
           </button>
@@ -448,8 +577,14 @@ export function Conversation({
         </span>
       </div>
       <ol className="conv-list" ref={listRef}>
-        {messages.map((message, index) => (
-          <ConversationMessage key={index} message={message} index={index} fold={fold} />
+        {shown.map(({ message, index }) => (
+          <ConversationMessage
+            key={index}
+            message={message}
+            index={index}
+            fold={fold}
+            onLocate={filtering ? locate : undefined}
+          />
         ))}
       </ol>
       {incomplete ? (
@@ -460,4 +595,4 @@ export function Conversation({
       ) : null}
     </>
   );
-}
+});

@@ -580,7 +580,10 @@ async function seed() {
       model: "gpt-4o",
       messages: [
         { role: "system", content: "你是一个测试助手。" },
-        { role: "user", content: "说一句你好。" },
+        // 客户端常把说明塞在用户消息开头，会话视图要把它和用户的话分开。
+        { role: "user", content: "<system-reminder>\n项目约定\n</system-reminder>\n说一句你好。" },
+        { role: "assistant", content: "你好。" },
+        { role: "user", content: "再说一句。" },
       ],
     }),
   });
@@ -2670,7 +2673,50 @@ async function main() {
         },
         { label: "会话消息", timeout: 10_000 },
       );
-      assertEqual(roles.join(","), "系统,用户", "下游请求里的角色");
+      assertEqual(roles.join(","), "背景,用户,助手,用户", "下游请求里的角色");
+
+      // 系统提示词和注入的说明收成一行，第二行直接是用户的话。
+      const opening = await page.evaluate(() => {
+        const [context, first] = document.querySelectorAll(
+          "dialog.log-detail-dialog [data-field=downstream_request] .conv-list > li",
+        );
+        return {
+          names: context.querySelector("summary .conv-context-preview")?.textContent,
+          open: context.querySelector("details")?.open,
+          words: first.querySelector(".conv-msg-blocks")?.textContent,
+        };
+      });
+      assertEqual(opening.names, "系统消息、system-reminder", "背景目录");
+      assertEqual(opening.open, false, "背景默认收着");
+      assertEqual(opening.words, "说一句你好。", "第一条用户消息");
+    });
+
+    await check("只看用户消息，点序号回到完整会话的那一条", async () => {
+      const scope = "dialog.log-detail-dialog [data-field=downstream_request]";
+      const toggle = `${scope} .conv-summary-actions [aria-pressed]`;
+      const readRoles = () =>
+        page.evaluate(
+          (selector) => [...document.querySelectorAll(selector)].map((node) => node.textContent).join(","),
+          `${scope} .conv-role-name`,
+        );
+
+      await page.click(toggle);
+      assertEqual(await readRoles(), "用户,用户", "筛选后的角色");
+      assertEqual(
+        await page.evaluate(() => localStorage.getItem("wildtoken.logUserOnly")),
+        "true",
+        "筛选选择落盘",
+      );
+
+      await page.evaluate((selector) => {
+        [...document.querySelectorAll(selector)].at(-1).click();
+      }, `${scope} .conv-msg-locate`);
+      assertEqual(await readRoles(), "背景,用户,助手,用户", "点序号后的角色");
+
+      // 跳转是临时的，记住的仍是「只看用户消息」；点两下按钮把它关掉，别影响后面。
+      await page.click(toggle);
+      await page.click(toggle);
+      assertEqual(await page.evaluate(() => localStorage.getItem("wildtoken.logUserOnly")), "false", "筛选已关");
     });
 
     await check("响应侧抽出助手回复", async () => {
