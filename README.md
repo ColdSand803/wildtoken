@@ -1,222 +1,170 @@
 # WildToken
 
-**🌐 Language:** English | [简体中文](README.zh-CN.md)
+**🌐 语言：** 简体中文 | [English](README.en.md)
 
-> **Self-hosted LLM API aggregation gateway in Go.**
+> **使用 Go 编写的自托管 LLM API 聚合网关。**
 >
-> WildToken exposes OpenAI-compatible `/v1/*` endpoints and an
-> Anthropic-compatible `/v1/messages` endpoint, then routes each downstream
-> request to the right upstream channel by explicit channel hints, model rules,
-> priority, weight, and runtime health.
+> WildToken 向下游暴露 OpenAI 兼容的 `/v1/*` 接口和 Anthropic 兼容的
+> `/v1/messages` 接口，再根据显式渠道、模型规则、优先级、权重和运行时健康状态，
+> 把请求转发到合适的上游渠道。
 
-Use it when you want one stable API entrypoint for multiple LLM providers,
-private provider keys, per-client downstream tokens, request observability, and
-an admin console for day-to-day operations.
+如果你想用一个稳定入口管理多个 LLM 提供商、隐藏上游 Key、给不同客户端发放下游令牌、查看请求日志和 Tokens 用量，并通过网页后台日常运维，WildToken 的定位就是这类 LLM API 聚合网关。
 
-## ⚡ At a Glance
+## ⚡ 一眼看懂
 
-| Need | WildToken provides |
+| 需求 | WildToken 提供 |
 | --- | --- |
-| One client endpoint | OpenAI-compatible `/v1/*` plus Anthropic-compatible `/v1/messages` |
-| Provider isolation | Server-side upstream keys and client-facing downstream tokens |
-| Smart routing | Explicit channels, model mappings, priorities, weights, and health-aware failover |
-| Daily operations | Admin console for channels, tokens, logs, usage, balances, and runtime metrics |
-| Visual customization | Built-in light/dark themes plus CSS-only theme packs under `themes/` |
+| 一个客户端入口 | OpenAI 兼容 `/v1/*` 与 Anthropic 兼容 `/v1/messages` |
+| 上游 Key 隔离 | 服务端保存提供商 Key，客户端只拿 WildToken 下游令牌 |
+| 智能路由 | 显式渠道、模型映射、优先级、权重和健康感知故障切换 |
+| 日常运维 | 后台管理渠道、令牌、日志、用量、余额和运行指标 |
+| 视觉定制 | 内置浅色/深色主题，并支持 `themes/` 下的 CSS-only 主题包 |
 
-## ✨ Highlights
+## ✨ 特色功能
 
-- 🔌 **OpenAI-compatible gateway:** forward Chat Completions, Responses, model-list,
-  streaming, and other `/v1/*` requests through one local endpoint.
-- 🧩 **Anthropic Messages compatibility:** `POST /v1/messages` accepts standard
-  `x-api-key` and `anthropic-version` headers and forwards them to
-  Anthropic-compatible upstreams.
-- 🛣️ **Multi-upstream aggregation:** configure channels with base URLs, provider API
-  keys, model names, model mappings, model prefixes, reasoning-effort mappings,
-  and per-channel headers.
-- 🧭 **Routing controls:** select by `X-WildToken-Upstream`, `?upstream=`, exact model
-  mappings, model names, prefixes, priority layers, weighted random choice, and
-  automatic health-based effective weight.
-- 🔁 **Retry and failover policy:** failed automatic routes can reselect another
-  channel, while same-channel retries respect the configured delay.
-- 🔐 **Downstream token management:** create client-facing API tokens in the admin
-  console, shaped as an `sk-` prefix followed by 32 random alphanumerics. The full
-  value is kept in the database so it can be copied from the token list at any
-  time, or rewritten while editing — which retires the old value at once. Tokens
-  can carry an optional expiry — entered as a duration such as `1d3h` or as a
-  date — after which they stop authenticating while the record stays around to be
-  renewed.
-- 🚦 **Token and channel rate limits:** both tokens and channels accept an optional
-  rate expression such as `100/m`, `1000/h` or `50/10s` (requests per window,
-  units s/m/h/d with an optional multiplier). A rate-limited token is refused
-  with 429; a rate-limited channel is skipped during routing so traffic fails
-  over to the next candidate, and 429 is returned only when every candidate is
-  exhausted. Counting uses in-memory sliding windows, so limits reset on restart.
-- 📊 **Admin dashboard:** inspect channel status, request logs, token usage, top
-  models/channels, latency, runtime metrics, and request/response snapshots. One
-  time-range control covers today, 24h, 3d, 7d, 30d, all time, and custom dates.
-- 🧰 **Channel tools:** fetch model lists, test connectivity, test a selected model,
-  and query new-api/sub2api-style balances from the console.
-- 📦 **Channel import/export:** move channel configuration between instances as JSON.
-  Exports optionally include API keys, and same-name channels can be skipped or
-  overwritten on import.
-- 🧹 **Body retention controls:** keep metadata while pruning old request/response
-  bodies to limit SQLite growth.
-- 🎨 **Theme packs:** optional CSS-only admin themes under `themes/`, loaded without
-  executing theme JavaScript.
-- 🖥️ **Desktop mode:** Windows uses the system tray and the macOS desktop package
-  uses the menu bar. CLI, Docker and default source builds stay in the foreground.
+- 🔌 **OpenAI 兼容网关：** 通过一个本地入口转发 Chat Completions、Responses、模型列表、流式响应以及其他 `/v1/*` 请求。
+- 🧩 **Anthropic Messages 兼容：** `POST /v1/messages` 支持标准 `x-api-key` 和 `anthropic-version` 请求头，并转发到 Anthropic 兼容上游。
+- 🛣️ **多上游聚合：** 每个渠道可配置 Base URL、一把或多把上游 API Key、模型名、模型映射、模型前缀、思考强度映射和额外 Header。
+- 🧭 **路由控制：** 支持 `X-WildToken-Upstream`、`?upstream=`、精确模型映射、模型名、前缀匹配、优先级分层、按权重随机和自动健康权重。
+- 🔁 **重试与故障切换：** 自动路由失败后可重新选择渠道；再次选到同一渠道时遵守同渠道重试间隔。
+- 🔐 **下游令牌管理：** 在后台创建客户端使用的 API Token，格式为 `sk-` 前缀加 32 位随机字母数字。完整值保存在数据库中，可在令牌列表里随时复制，也可在编辑时直接改写（旧值随即失效）。可以给令牌设有效期，填 `1d3h` 这样的时长或具体日期均可；到期后不再通过认证，记录仍保留，可随时续期。
+- 🚦 **令牌与渠道限速：** 令牌和渠道都可以单独设置限速表达式，如 `100/m`、`1000/h`、`50/10s`（次数/时间窗口，单位 s/m/h/d 可带倍数）。令牌超速返回 429；渠道超速则在路由时被跳过、自动切换到下一候选渠道，全部被限时才返回 429。基于内存滑动窗口计数，重启后窗口清零。
+- 📊 **管理看板：** 查看渠道状态、请求日志、Token 用量、Top 模型和渠道、延迟、运行指标以及请求/响应快照；
+  统一的时间范围控件支持今天 / 24 小时 / 3 天 / 7 天 / 30 天 / 全部 / 自定义日期区间。
+- 🧰 **渠道工具：** 支持拉取模型列表、测试连通性、测试指定模型，以及查询 new-api / sub2api 风格余额。
+- 📦 **渠道导入导出：** 把渠道配置导出为 JSON 再导入，用于备份和跨实例迁移；导出时可选择是否包含
+  API Key，导入时同名渠道可跳过或覆盖。
+- 🧹 **正文保留策略：** 可以保留日志元数据，同时清理旧请求/响应正文，控制 SQLite 体积。
+- 🎨 **主题包：** 后台支持 `themes/` 下的 CSS-only 主题包，不执行主题 JavaScript。
+- 🖥️ **桌面运行：** Windows 使用系统托盘，macOS 桌面包使用菜单栏；CLI、Docker 和默认源码运行保持前台服务模式。
 
-## 🖼️ Screenshots
+## 🖼️ 界面截图
 
-Dashboard with the built-in light and dark themes:
+内置浅色与深色主题下的数据看板：
 
-| Light | Dark |
+| 浅色 | 深色 |
 | --- | --- |
-| ![Dashboard in the built-in light theme](screenshots/screenshot-light.png) | ![Dashboard in the built-in dark theme](screenshots/screenshot-dark.png) |
+| ![内置浅色主题下的数据看板](screenshots/screenshot-light.png) | ![内置深色主题下的数据看板](screenshots/screenshot-dark.png) |
 
-Request log page rendered by a CSS-only theme pack from [`themes/`](themes/):
+使用 [`themes/`](themes/) 下某个 CSS-only 主题包渲染的使用日志页：
 
 | Ark |
 | --- |
-| ![Request logs with the Ark theme](screenshots/screenshot-ark.png) |
+| ![Ark 主题下的使用日志页](screenshots/screenshot-ark.png) |
 
-## 🚀 Quick Start
+## 🚀 快速启动
 
 ### 🐳 Docker Compose
 
-Docker Compose is the easiest way to run WildToken as a local service.
+Docker Compose 是最简单的本地服务运行方式。
 
 ```bash
 cp .env.example .env
-# Edit .env and set ADMIN_TOKEN to a unique 24-256 byte printable ASCII value.
+# 编辑 .env，把 ADMIN_TOKEN 设置为唯一的 24-256 字节可打印 ASCII 值。
 docker compose up -d --build
 curl -fsS http://127.0.0.1:3100/health
 ```
 
-Open the admin console:
+打开管理后台：
 
 ```text
 http://127.0.0.1:3100/console
 ```
 
-The Compose file stores SQLite data in the `wildtoken-data` volume and publishes
-port `3100`. It also mounts `./themes` read-only into the container so theme
-changes do not require an image rebuild.
+Compose 会把 SQLite 数据保存到 `wildtoken-data` 卷，并发布 `3100` 端口。它还会把宿主机 `./themes` 只读挂载进容器，方便修改主题而不重建镜像。
 
-To update a running instance, use `scripts/deploy.sh` rather than
-`docker compose up -d --build`. The script builds first, waits up to 60 seconds
-for in-flight requests to finish (set with `WAIT=`), then replaces the container
-anyway, cutting the streams still running (`FORCE=0` gives up instead). It
-checks the new container and rolls back to the previous image if anything fails.
+更新运行中的实例请用 `scripts/deploy.sh`，别直接 `docker compose up -d --build`。脚本先构建，等进行中的请求跑完，最多 60 秒（用 `WAIT=` 调）；等不到也照换，还在跑的流会被切断（`FORCE=0` 则放弃不换）。换完核对新容器，任一步失败就换回旧镜像。
 
-For a brand-new database listening beyond localhost, WildToken refuses to start
-unless `ADMIN_TOKEN` is explicitly set. The token must be 24-256 bytes, printable
-ASCII, contain no spaces, and not be `change-me`.
+全新数据库如果监听非本机地址，必须显式设置 `ADMIN_TOKEN`，否则 WildToken 会拒绝启动。该 Token 必须是 24-256 字节、可打印 ASCII、不包含空格，且不能是 `change-me`。
 
-### 🛠️ From Source
+### 🛠️ 源码运行
 
-Requirements:
+要求：
 
-- Go 1.25 or newer
-- CLI builds need no C toolchain: SQLite is pure Go, so `CGO_ENABLED=0` works
-  on every CLI target. The macOS desktop build additionally needs the macOS SDK.
+- Go 1.25 或更新版本
+- CLI 无需 C 工具链：SQLite 驱动为纯 Go 实现，所有 CLI 目标均可在 `CGO_ENABLED=0` 下构建；macOS 桌面版另需 macOS SDK。
 
-Run locally:
+本地运行：
 
 ```bash
 cp .env.example .env
-# Optional for localhost-only first boot, required before exposing the service.
+# 仅本机首次启动时可不设置；暴露服务前必须设置强 Token。
 ADMIN_TOKEN=replace-with-a-long-random-token go run ./cmd/wildtoken
 ```
 
-By default, source runs bind to `127.0.0.1:3100` and use
-`sqlite:wildtoken.db?mode=rwc`.
+源码运行默认监听 `127.0.0.1:3100`，数据库为 `sqlite:wildtoken.db?mode=rwc`。
 
-### 🪟 Windows Desktop
+### 🪟 Windows 桌面
 
-Release archives include `wildtoken.exe`. Double-clicking it starts WildToken in
-system-tray mode:
+发布压缩包包含 `wildtoken.exe`。双击后会以系统托盘模式启动：
 
-- left-click or double-click the tray icon to open the admin console
-- use the tray menu to open the console or quit
-- logs are written to `wildtoken.log` in the working directory
-- set `WILDTOKEN_NO_TRAY=1`, or pass `--no-tray` / `--console`, for service or CI
-  usage without the tray UI
+- 左键单击或双击托盘图标可打开管理后台
+- 托盘菜单可打开后台或退出
+- 日志写入工作目录下的 `wildtoken.log`
+- 需要无托盘服务模式时，可设置 `WILDTOKEN_NO_TRAY=1`，或使用 `--no-tray` / `--console`
 
-Linux, macOS CLI and Docker builds keep the foreground service behavior.
+Linux、macOS CLI 和 Docker 版本仍按前台服务方式运行。
 
-### macOS Menu Bar Application
+### macOS 菜单栏应用
 
-For macOS 12 or later, download `wildtoken-v<version>-macos-aarch64-app.zip`
-(Apple Silicon) or `wildtoken-v<version>-macos-x86_64-app.zip` (Intel).
-Extract `WildToken.app`, move it to Applications, and double-click it.
-The app lives in the menu bar, without a terminal or Dock icon. Its menu opens
-the console, copies the API address, opens logs or the data directory, and quits.
-Quitting drains requests and logs; a second instance cannot open the same data
-directory concurrently.
+macOS 12 或更新版本可使用 `wildtoken-v<版本>-macos-aarch64-app.zip`（Apple Silicon）或
+`wildtoken-v<版本>-macos-x86_64-app.zip`（Intel）。解压后把 `WildToken.app` 放到“应用程序”目录，双击启动。
+应用只显示菜单栏图标，不占终端或 Dock；菜单提供打开管理后台、复制 API 地址、查看运行日志、打开数据目录和退出。
+退出会等待现有请求和日志排空，第二个实例不会同时打开同一数据目录。
 
-The default console address is `http://127.0.0.1:3100/console`. A new local-only
-database without a configured admin token starts with `change-me`; rotate it in
-Settings. Startup failures, including a busy port or unreadable database, display
-an error dialog.
+默认地址为 `http://127.0.0.1:3100/console`。未配置管理员令牌的新库首次使用 `change-me`，登录后应在设置页更换。
+端口冲突、数据库或配置读取失败会弹出错误提示。
 
-| Content | Location |
+桌面版的目录固定为：
+
+| 内容 | 位置 |
 | --- | --- |
-| Configuration | `~/Library/Application Support/WildToken/config/default.toml` |
-| Environment file | `~/Library/Application Support/WildToken/.env` (create when needed) |
-| Database, key, images and backups | `~/Library/Application Support/WildToken/` |
-| Logs | `~/Library/Logs/WildToken/wildtoken.log` |
-| Console assets and bundled themes | `WildToken.app/Contents/Resources/` (read-only) |
+| 配置 | `~/Library/Application Support/WildToken/config/default.toml` |
+| 环境变量文件 | `~/Library/Application Support/WildToken/.env`（需要时自行创建） |
+| 数据库、密钥、图片和备份 | `~/Library/Application Support/WildToken/` |
+| 运行日志 | `~/Library/Logs/WildToken/wildtoken.log` |
+| 网页资源和内置主题 | `WildToken.app/Contents/Resources/`（只读） |
 
-First launch copies the default configuration only if it does not exist.
-Updating or moving the app does not replace user data or migrate a CLI database.
-Relative writable paths start in the user data directory. The default `themes`
-path names bundled themes; use an absolute `WILDTOKEN_THEME_DIR` in `.env` for
-custom themes. Do not run CLI and desktop instances against the same database.
+首次启动只在配置不存在时复制默认配置。更新或移动 `.app` 不会替换用户数据，也不会自动读取或迁移 CLI 的旧数据库。
+相对数据库、图片和备份路径以用户数据目录为起点；默认 `themes` 指向应用内置主题，自定义主题可通过
+`.env` 中的 `WILDTOKEN_THEME_DIR` 指定绝对目录。不要让 CLI 与桌面版同时打开同一数据库。
 
-The bundled executable also supports foreground diagnosis and manual backups,
-using the same desktop data directory:
+排障和手动备份可以直接使用包内程序，仍沿用桌面数据目录：
 
 ```bash
 /Applications/WildToken.app/Contents/MacOS/wildtoken --console
 /Applications/WildToken.app/Contents/MacOS/wildtoken backup
 ```
 
-Developer ID signing and Apple notarization are not configured yet. Gatekeeper
-may block the first launch; verify the archive against the release's
-`SHA256SUMS`. Launch at login is not enabled.
+当前桌面包未配置 Developer ID 签名或 Apple 公证，首次打开可能被 Gatekeeper 拦截；下载后应先核对发布页的 `SHA256SUMS`。
+暂不提供开机自启。
 
-To build locally, install Go 1.25+, Node.js 22+ and Xcode Command Line Tools,
-then run on a Mac of the target architecture:
+本地构建需 Go 1.25+、Node.js 22+ 和 Xcode Command Line Tools，在对应架构的 Mac 上执行：
 
 ```bash
 npm --prefix web ci
 npm --prefix web run build
-scripts/package-macos.sh 0.2.6 arm64 /tmp/wildtoken-release  # amd64 for Intel
+scripts/package-macos.sh 0.2.6 arm64 /tmp/wildtoken-release  # Intel 使用 amd64
 scripts/smoke-macos.sh /tmp/wildtoken-release/*-app.zip
 ```
 
-### CLI and Agent Skills
+### CLI 与大模型入口
 
-`wildtoken` starts the service; the separate `wildtokenctl` manages it over HTTP.
-Platform archives include both programs, and the macOS app also includes
-`Contents/MacOS/wildtokenctl`. The client covers channels, groups, tokens,
-settings, prompt templates, logs and models, with JSON/NDJSON output.
+`wildtoken` 启动服务，独立的 `wildtokenctl` 通过 HTTP 管理它。平台包同时包含客户端，macOS 应用内也提供
+`Contents/MacOS/wildtokenctl`。CLI 覆盖渠道、分组、令牌、设置、模板、日志和模型接口，支持 JSON/NDJSON 输出。
 
-With Go 1.25+, install the client and shared skill without cloning the repository:
+有 Go 1.25+ 时，无需克隆仓库即可安装客户端和共享 skill：
 
 ```sh
 go install github.com/liguangsheng/wildtoken/cmd/wildtokenctl@v0.2.6
 wildtokenctl skill install --apply --yes
 ```
 
-Ensure `GOBIN`, or `GOPATH/bin` when `GOBIN` is unset, is on `PATH`.
-Without Go, extract `wildtokenctl` (`wildtokenctl.exe` on Windows) from a verified
-platform archive and put it on `PATH`, then run the skill command above. The
-client does not need the server executable or web assets. Skill installation
-requires no API credentials; reload Pi or restart OpenCode afterwards.
+请把 `GOBIN` 加入 `PATH`；未设置 `GOBIN` 时，安装目录是 `GOPATH/bin`。
+没有 Go 时，从校验过的对应平台包取出 `wildtokenctl`（Windows 为 `wildtokenctl.exe`）放进 `PATH`，再执行上面的 skill 安装命令。
+客户端不依赖服务端程序或网页资源。安装 skill 不需要任何令牌；安装后 Pi 执行 `/reload`，OpenCode 重新打开会话。
 
-Common operations:
+常用操作：
 
 ```sh
 wildtokenctl --admin-token-file /private/admin-token status --json
@@ -226,27 +174,22 @@ wildtokenctl clients opencode --protocol chat --model model-id --apply --yes
 wildtokenctl skill install --apply --yes
 ```
 
-Client setup previews changes before applying them. It uses downstream-token
-environment references, never upstream keys, and preserves JSONC comments,
-other providers and symlinks. The bundled skill installs into the Agent Skills
-directory shared by Pi and OpenCode. See the [CLI guide](docs/cli.md).
+客户端配置默认先预览，只写入下游令牌的环境变量引用，不分发上游 Key。确认后增量合并，保留 JSONC 注释、其他 provider 和符号链接。
+Skill 安装到 Pi/OpenCode 共用的 Agent Skills 目录。详见 [CLI 使用说明](docs/cli.md)。
 
-## ✅ First Configuration
+## ✅ 首次配置
 
-1. Open `/console` and log in with the Admin Token.
-2. Create an upstream channel with its base URL, provider API key, models, model
-   mappings, priority, weight, and optional header overrides.
-3. Use the channel test or model test action to verify provider connectivity.
-4. Create a downstream token on the Tokens page.
-5. Call WildToken through `http://127.0.0.1:3100/v1/...` using the downstream
-   token instead of the provider key.
+1. 打开 `/console`，使用 Admin Token 登录。
+2. 创建上游渠道，填写 Base URL、提供商 API Key、模型、模型映射、优先级、权重和可选 Header 覆盖。
+3. 使用渠道测试或模型测试确认上游可用。
+4. 在令牌页创建下游 Token。
+5. 客户端通过 `http://127.0.0.1:3100/v1/...` 调用 WildToken，使用下游 Token，不直接使用提供商 Key。
 
-Provider API keys stay on the server-side channel records. Clients only need
-their downstream WildToken token.
+上游提供商 Key 保存在服务端渠道记录中；客户端只需要 WildToken 下游令牌。
 
-## 🔌 API Examples
+## 🔌 API 示例
 
-OpenAI-compatible Chat Completions:
+OpenAI 兼容 Chat Completions：
 
 ```bash
 curl http://127.0.0.1:3100/v1/chat/completions \
@@ -258,7 +201,7 @@ curl http://127.0.0.1:3100/v1/chat/completions \
   }'
 ```
 
-Anthropic-compatible Messages:
+Anthropic 兼容 Messages：
 
 ```bash
 curl http://127.0.0.1:3100/v1/messages \
@@ -272,14 +215,14 @@ curl http://127.0.0.1:3100/v1/messages \
   }'
 ```
 
-Aggregated local model list:
+本地聚合模型列表：
 
 ```bash
 curl http://127.0.0.1:3100/v1/models \
   -H 'Authorization: Bearer <DOWNSTREAM_TOKEN>'
 ```
 
-Force a specific channel by name or ID:
+按名称或 ID 强制指定渠道：
 
 ```bash
 curl http://127.0.0.1:3100/v1/chat/completions \
@@ -289,120 +232,75 @@ curl http://127.0.0.1:3100/v1/chat/completions \
   -d '{"model":"gpt-4o-mini","messages":[{"role":"user","content":"hello"}]}'
 ```
 
-A client no built-in rule recognizes is logged under the first product name in
-its User-Agent: `curl/8.13.0` becomes `curl`.
+内置规则认不出的客户端，日志按 User-Agent 的第一个产品名记：`curl/8.13.0` 记为 `curl`。
 
-A request may name the client actually sending it in `X-Real-Client: evo`.
-When that differs from the type read from the other headers, the log's client
-column shows `evo → pi`. The header is not forwarded: the upstream sees only
-the User-Agent. A value over 64 characters, or carrying control characters, is
-dropped whole.
+请求可以用 `X-Real-Client: evo` 声明实际发起的客户端。它与按其他请求头识别的类型不同时，日志的「客户端」一栏显示 `evo → pi`。这个头不转发给上游，上游只看到 User-Agent；值最多 64 个字符，超长或含控制字符时整个丢弃。
 
-## 🧭 Routing Model
+## 🧭 路由模型
 
-WildToken chooses an upstream in this order:
+WildToken 按以下顺序选择上游：
 
-1. `X-WildToken-Upstream` header or `?upstream=` query parameter selects a
-   channel by name or ID.
-2. Request JSON `model` exact-matches a channel model-mapping key or model name.
-3. Failing that, the same `model` is matched against the channel's model
-   prefixes. A listed model name that merely starts or ends with the request is
-   no match: `gpt-4o` does not reach a channel listing only `gpt-4o-mini`. Point
-   an alias at another name with a model mapping.
-4. Among enabled candidates, the highest `priority` layer wins.
-5. Within that priority layer, WildToken performs weighted random selection.
-   When automatic weight is enabled, effective weight is
-   `base weight * runtime health score`.
+1. `X-WildToken-Upstream` 请求头或 `?upstream=` 查询参数按渠道名称或 ID 指定渠道。
+2. 请求 JSON 中的 `model` 精确匹配渠道模型映射 key 或模型名。
+3. 没有精确命中时，再按渠道的模型前缀匹配。列表里的模型名只是以请求名开头或结尾的，不算命中：
+   请求 `gpt-4o` 不会落到只列了 `gpt-4o-mini` 的渠道。要让别名指向另一个名字，用模型映射。
+4. 在启用的候选渠道中，最高 `priority` 层获胜。
+5. 在同一优先级内按权重随机；开启自动权重时，有效权重为 `基础权重 * 运行时健康分`。
 
-If every channel in a higher-priority layer has zero effective weight,
-WildToken falls back to the next priority layer. When a channel recovers above
-zero, the higher-priority layer can take traffic again.
+如果更高优先级层内所有渠道的有效权重都降为 0，WildToken 会回退到下一优先级。当渠道恢复到正权重后，高优先级层会重新接管流量。
 
-Explicit channel selection bypasses pool selection. Automatic retries re-run
-selection for each attempt; selecting another channel retries immediately, while
-selecting the same channel waits for the configured same-channel retry interval.
+显式指定渠道会跳过自动池选择。自动重试每次都会重新选择渠道；选到不同渠道立即重试，选回同一渠道则等待配置的同渠道重试间隔。
 
-A stream that fails before any content is retried on another channel too; when
-none answers, the client receives the failed stream. Some relays write an error
-into the stream as bare JSON, which clients skip and take for a dropped
-connection. WildToken turns it into the error event of the protocol.
+流在出内容之前失败，同样换渠道重试；没有渠道接上时，客户端收到那条失败的流。有的中转会把错误的 JSON 直接写进流里，客户端读不到，只当连接断了；WildToken 把它换成该协议的错误事件。
 
-A channel may hold several API keys, and requests take its enabled keys in
-turn. A key the upstream answers with 401, 403 or 429 sits out for 10 seconds,
-twice as long with each refusal in a row up to 5 minutes (or as long as a
-`Retry-After` says, within that cap), and the request moves to the channel's
-next key before another channel. A channel whose keys are all disabled leaves
-routing; one with no keys signs in through its extra headers. The console shows
-saved keys masked: the eye button fetches one, and every key handed out is
-logged. A balance query reads each enabled key and lists it on its own, and
-the log page shows which key an in-flight request is using.
+一个渠道可以配多把 API Key，请求按顺序轮流使用启用的 Key。某把 Key 被上游以 401、403、429 拒绝时冷却 10 秒，连续被拒每次翻倍，最长 5 分钟（上游给了 `Retry-After` 就按它，同样不超过 5 分钟）；同一个请求先换本渠道的下一把 Key，再换别的渠道。Key 全部停用的渠道退出路由；一把 Key 都没有的渠道只靠额外 Header 鉴权。控制台里已保存的 Key 默认遮住，点眼睛才取回一把，每次取回都记日志。查余额时逐把查启用的 Key，各列一节；日志页的在途请求显示正在用哪把 Key。
 
-Stored Responses IDs are bound in SQLite to the downstream token, channel and
-key that created them. Retrieval, cancellation, deletion and continuations with
-`previous_response_id` use that account and still enforce the token's current
-group and model restrictions. A disabled channel or changed credential returns
-an error. Explicit `store: false` skips this record; responses created before
-this upgrade or outside the gateway have no ownership record and return 404.
+已存储的 Responses 响应会在 SQLite 中记录所属下游令牌、渠道和 Key。查询、取消、删除，以及带 `previous_response_id` 的续接请求沿用创建时的账户，并继续检查当前分组和模型权限；原渠道停用或凭据改变时直接报错。显式 `store: false` 不保存这份路由；升级前或网关外创建的响应没有归属记录，查询返回 404。
 
-## 🗺️ Model Mapping
+## 🗺️ 模型映射
 
-Model mappings let clients use a stable downstream model name while WildToken
-rewrites the request body before forwarding upstream.
+模型映射允许客户端使用稳定的下游模型名，由 WildToken 在转发前改写请求体。
 
-Example:
+示例：
 
 ```text
 gpt-4o-mini => provider-specific-fast-model
 ```
 
-The client still sends `"model": "gpt-4o-mini"`. The upstream receives
-`"model": "provider-specific-fast-model"`, and logs show both request and
-upstream model names.
+客户端仍发送 `"model": "gpt-4o-mini"`。上游收到的是 `"model": "provider-specific-fast-model"`，日志中会同时记录请求模型名和上游模型名。
 
-`GET /v1/models` is aggregated locally from enabled upstream configuration. It
-returns:
+`GET /v1/models` 由本地启用渠道配置聚合，返回：
 
-- exact `model_names`
-- `model_mappings` keys, which are the downstream-facing names
+- 精确 `model_names`
+- `model_mappings` 的 key，也就是下游可见名称
 
-`model_prefixes` are only routing rules and are not expanded into concrete model
-IDs. Add exact model names or mapping keys if a model should appear in
-`/v1/models`.
+`model_prefixes` 只是路由规则，不会展开成具体模型 ID。需要出现在 `/v1/models` 中时，请添加精确模型名或模型映射 key。
 
-Filter models to one channel:
+按渠道过滤模型：
 
 ```bash
 curl 'http://127.0.0.1:3100/v1/models?upstream=openai' \
   -H 'Authorization: Bearer <DOWNSTREAM_TOKEN>'
 ```
 
-## 🧠 Reasoning Effort Mapping
+## 🧠 思考强度映射
 
-Configure one mapping per line under **Model rules → Reasoning effort mapping**
-in the channel editor.
+各家上游支持的思考强度并不一致。渠道可在 **模型规则 → 思考强度映射** 中配置，每行一条。
 
 ```text
 default => max
 low => high
 ```
 
-When the client omits the effort or sends `null` or a blank string, `default`
-is used; `*` is the fallback if `default` is absent. `*` also maps any explicit
-effort, such as `none`, to `max`. An exact explicit mapping takes precedence,
-so `low => high` still maps `low` to `high`. Matching ignores case.
+客户端省略强度或传 `null`、空白字符串时，使用 `default`；没有 `default` 时使用 `*`。`*` 也会把任意显式强度（例如 `none`）映射成 `max`。显式值的具体映射优先于 `*`，例如 `low => high`。匹配不区分大小写。
 
-Chat Completions defaults to the `reasoning_effort` field, Responses to
-`reasoning.effort`, and Anthropic Messages to `output_config.effort`. Exact
-mappings also support all three fields.
+缺省值按接口补入对应字段。Chat Completions 使用 `reasoning_effort`，Responses 使用 `reasoning.effort`，Anthropic Messages 使用 `output_config.effort`。显式映射也支持这三个字段。
 
-Logs record all three stages: the effort the client asked for, the effort
-actually sent upstream, and the effort the response reported. Consecutive
-duplicates collapse, so a request that was not rewritten still shows a single
-value, while a rewritten one reads as `max ↳ xhigh`.
+日志会同时记录三个环节：下游请求的强度、实际发往上游的强度、上游回报的强度。相邻重复的环节合并显示，所以没有发生改写时仍然只显示一个值，发生改写时显示成 `max ↳ xhigh`。
 
-## 🧾 Header Overrides
+## 🧾 Header 覆盖
 
-Each channel can define static headers and selected client-header passthroughs:
+每个渠道可以配置静态 Header 和选定的客户端 Header 透传：
 
 ```json
 {
@@ -411,21 +309,15 @@ Each channel can define static headers and selected client-header passthroughs:
 }
 ```
 
-Configured headers are applied after downstream headers, protocol defaults, and
-the channel API key, so channel configuration wins on duplicate names.
+渠道配置 Header 会在下游 Header、协议默认 Header 和渠道 API Key 之后应用，所以同名 Header 以渠道配置为准。
 
-`{client_header:<Header-Name>}` copies a downstream header only when that value
-exists. It cannot copy downstream `Authorization` or `x-api-key`, and transport
-or internal headers such as `Host`, `Content-Length`, `X-WildToken-Upstream`,
-and `X-Real-Client` cannot be overridden.
+`{client_header:<Header-Name>}` 仅在下游请求存在对应 Header 时复制。它不能复制下游 `Authorization` 或 `x-api-key`，也不能覆盖 `Host`、`Content-Length`、`X-WildToken-Upstream`、`X-Real-Client` 等传输或内部 Header。
 
-Static overrides apply to normal forwarding, channel tests, model fetching,
-model tests, and balance queries. Client-header passthrough only applies during
-normal forwarding, where a downstream request context exists.
+静态覆盖会用于正常转发、渠道测试、模型拉取、模型测试和余额查询。客户端 Header 透传只在正常转发中生效，因为只有这类请求有下游请求上下文。
 
-## ⚙️ Configuration
+## ⚙️ 配置
 
-Default settings live in [`config/default.toml`](config/default.toml):
+默认配置位于 [`config/default.toml`](config/default.toml)：
 
 ```toml
 [server]
@@ -446,16 +338,14 @@ token = "change-me"
 dir = "themes"
 ```
 
-Configuration sources are loaded in this order:
+配置加载顺序：
 
 1. `config/default.toml`
-2. optional `config/<RUN_ENV>.toml`
-3. environment variables with the `APP__` prefix, for example
-   `APP__SERVER__PORT=3100`
-4. compatibility variables from `.env`: `ADMIN_TOKEN`, `DATABASE_URL`,
-   `ENCRYPTION_KEY`, and `WILDTOKEN_THEME_DIR`
+2. 可选的 `config/<RUN_ENV>.toml`
+3. 带 `APP__` 前缀的环境变量，例如 `APP__SERVER__PORT=3100`
+4. `.env` 里的兼容变量：`ADMIN_TOKEN`、`DATABASE_URL`、`ENCRYPTION_KEY`、`WILDTOKEN_THEME_DIR`
 
-Common environment variables:
+常用环境变量：
 
 ```bash
 APP__SERVER__HOST=127.0.0.1
@@ -468,121 +358,72 @@ WILDTOKEN_THEME_DIR=themes
 WILDTOKEN_LOG=info
 ```
 
-`ADMIN_TOKEN` is used only to initialize a new database credential. After the
-admin credential exists in SQLite, change it from the admin console under
-Settings -> Security; editing `.env` will not rotate or reset it.
+`ADMIN_TOKEN` 只用于初始化新数据库中的管理员凭证。SQLite 里已有管理员凭证后，请在后台的“设置 -> 安全”中更换；修改 `.env` 不会轮换或重置已有凭证。
 
-## 📈 Observability and Retention
+## 📈 可观测性与保留策略
 
-The admin console includes:
+管理后台包含：
 
-- dashboard KPIs for requests, tokens, channel status, and runtime state
-- top models and channels by request count or token usage
-- request log search and filtering
-- downstream request, upstream request, and upstream response snapshots
-- first-token latency, total duration, token counts, cache-hit tokens, and
-  reasoning-token fields when providers report them
-- server-side log body retention, full-log retention, and snapshot byte limits
+- 请求、Tokens、渠道状态和运行态 KPI
+- 按请求数或 Token 用量统计的 Top 模型和 Top 渠道
+- 请求日志搜索和筛选
+- 下游请求、上游请求、上游响应快照
+- 首字延迟、总耗时、Token 数、缓存命中 Token 和提供商返回的 reasoning Token
+- 服务端日志正文保留、完整日志保留和快照字节上限
 
-Log metadata and body snapshots are stored separately. Bodies are cut into
-content-defined chunks and each chunk is stored once: a coding agent resends its
-whole conversation every turn, so consecutive requests are nearly identical and
-each log only pays for its new turn. Snapshot metadata such as headers is
-stored once per distinct value too. Logs past the keep count lose their bodies
-but keep status code, channel, model, token usage, latency, and headers; chunks
-no body lists any more are then collected. Up to 100,000 logs can keep their
-bodies, at up to 128 MiB per body. SQLite incremental vacuum returns the freed
-pages to the filesystem.
+日志元数据和正文快照分开存储。正文按内容切块、每块只存一份：编码工具每轮重发整段对话，相邻请求几乎完全相同，所以每条日志只为新增的那一轮付出空间；请求头等快照元数据同样只存一份。超出保留条数的日志会清掉正文，保留状态码、渠道、模型、Token 用量、延迟和 Header，不再被任何正文引用的块随后回收。保留条数最多 100,000 条，单份正文最多 128 MiB。SQLite 使用增量 vacuum，把回收释放的页还给文件系统。
 
-Go runtime profiles are available under `/api/admin/debug/pprof/` and require
-the admin token in `x-admin-token`. The index lists heap, goroutine, mutex and
-other profiles; CPU and execution trace captures use `/profile` and `/trace`.
+Go 运行时的性能剖析在 `/api/admin/debug/pprof/`，访问时用 `x-admin-token` 带上管理令牌。索引页列出堆、goroutine、互斥锁等剖析；CPU 剖析和执行跟踪分别走 `/profile` 和 `/trace`。
 
-The gateway runs the Go garbage collector at `GOGC=50` unless `GOGC` is set:
-most of its garbage is request and response bodies, and at Go's default of 100
-the heap grew to about twice the bodies in flight.
+没有设置 `GOGC` 时，网关以 `GOGC=50` 运行 Go 垃圾回收：网关的垃圾大多是请求和响应正文，按 Go 默认的 100，堆会长到在途正文的两倍左右。
 
-## 💾 Backup and Restore
+## 💾 备份与恢复
 
-WildToken backs the database up every day at 05:00 local time and keeps the
-newest 10 (`backup.at`, `backup.keep`, or `APP__BACKUP__AT`,
-`APP__BACKUP__KEEP`). A backup is one SQLite file holding everything but log
-bodies, which are a rolling diagnostic window; restored logs show their bodies
-as cleared. A start with no backup from the last day takes one a minute in.
+WildToken 每天本地时间 05:00 备份数据库，保留最新 10 份（`backup.at`、`backup.keep`，或 `APP__BACKUP__AT`、`APP__BACKUP__KEEP`）。每份是一个 SQLite 文件，除日志正文外什么都有——正文只是滚动的排障窗口，恢复后的旧日志显示为正文已清。启动时如果最近一天没有备份，一分钟后先补一份。
 
-- Docker Compose writes them to `./.backup` on the host (`BACKUP_DIR` moves
-  it), so they outlive the data volume. Create the directory as your user
-  before the first start — `scripts/deploy.sh` does — or Docker creates it as
-  root and the backups are root's.
-- Run from source or as the Windows app, they go to `backups/` under the
-  working directory (`WILDTOKEN_BACKUP_DIR` moves it).
-- `wildtoken backup` takes one now, beside a running server:
-  `docker compose exec wildtoken wildtoken backup`.
+- Docker Compose 写到宿主机的 `./.backup`（`BACKUP_DIR` 可改），删了数据卷备份还在。首次启动前请以自己的用户建好这个目录（`scripts/deploy.sh` 会建），否则 Docker 以 root 建，备份也归 root。
+- 源码运行或 Windows 桌面版写到工作目录下的 `backups/`（`WILDTOKEN_BACKUP_DIR` 可改）。
+- `wildtoken backup` 立即备份一份，服务照常运行：`docker compose exec wildtoken wildtoken backup`。
 
-Credentials in a backup are sealed with the key in use when it was taken. Keep
-that key (`ENCRYPTION_KEY`, or `wildtoken.key` in the data volume) somewhere
-the backups are not.
+备份里的凭证用备份时的密钥加密。这把密钥（`ENCRYPTION_KEY`，或数据卷里的 `wildtoken.key`）别和备份放在一起。
 
-To restore under Docker Compose:
+Docker Compose 下恢复：
 
 ```bash
 scripts/restore.sh .backup/wildtoken-20261104-050000.db
 ```
 
-It stops the container, keeps the database it replaces in the data volume as
-`wildtoken.db.before-restore-<time>`, starts the container and reports whether
-the stored credentials opened. Elsewhere, stop the service and copy the backup
-over `wildtoken.db`.
+脚本会停容器，把被替换的库留在数据卷里，名为 `wildtoken.db.before-restore-<时间>`，再起容器并报告存储的凭证能否解开。其他部署方式：停掉服务，用备份覆盖 `wildtoken.db`。
 
-## 🎨 Themes
+## 🎨 主题
 
-Built-in light and dark themes live under `static/css/`. Optional theme packs
-live under [`themes/`](themes/) and are documented in
-[`themes/README.md`](themes/README.md).
+内置浅色/深色主题位于 `static/css/`。可选主题包位于 [`themes/`](themes/)，详见 [`themes/README.md`](themes/README.md)。
 
-A theme pack contains a `theme.json` manifest and CSS files. Theme CSS should be
-scoped under `html[data-theme="<id>"]` and override CSS variables. WildToken
-loads theme CSS as same-origin static files and does not execute JavaScript from
-theme packs.
+一个主题包包含 `theme.json` 清单和 CSS 文件。主题 CSS 应以 `html[data-theme="<id>"]` 为作用域，并覆盖 CSS 变量。WildToken 会把主题 CSS 作为同源静态文件加载，不执行主题包中的 JavaScript。
 
-## 🔐 Security Notes
+## 🔐 安全说明
 
-- Put WildToken behind TLS and normal network controls before exposing it
-  outside a trusted machine or network.
-- Use a strong `ADMIN_TOKEN` for any non-localhost bind and rotate the legacy
-  `change-me` credential before exposure.
-- Keep `.env`, SQLite data, logs, and release archives with live configuration
-  out of public repositories.
-- Provider API keys, sensitive static headers and the token copies the console
-  shows are sealed in SQLite with AES-256-GCM; authentication resolves a SHA-256 digest. The key is
-  `ENCRYPTION_KEY` (generate one with `openssl rand -hex 32`); without it,
-  WildToken creates `wildtoken.key` (mode 0600) beside the database on first
-  start. Keep the key out of database backups — under Docker, set
-  `ENCRYPTION_KEY` in `.env`, or the key sits in the data volume. Setting it
-  later moves existing values over on the next start. Losing the key means
-  re-entering every channel key, so back it up separately. The console still
-  shows keys and tokens in the clear to whoever holds the admin token.
-- The first start after upgrading seals existing plaintext and runs one
-  `VACUUM` to clear old copies from free space; it needs free disk space about
-  the size of the database.
-- Provider API keys are injected into upstream requests server-side and should
-  never be distributed to downstream clients.
-- Admin APIs are same-origin and require `x-admin-token`; compatibility `/v1/*`
-  APIs are intentionally CORS-enabled for downstream clients.
-- Admin authentication is rate limited: a single source backs off exponentially
-  after 5 consecutive failures (1s, doubling to 60s), and more than 100 failures
-  per minute puts every remote caller into a 30s cooldown. Already-verified
-  tokens are answered from cache and are never throttled. Loopback callers are
-  always exempt, so an operator cannot be locked out of their own console.
-- Behind a reverse proxy, set `admin.client_ip_header` to the header your proxy
-  overwrites (e.g. `x-forwarded-for`); otherwise every request looks like one
-  source. **Only set it when a proxy really does overwrite that header** — it is
-  caller-controlled, so trusting an unwritten one lets every caller pick its own
-  identity and shed its failure history.
+- 在可信机器或内网之外暴露 WildToken 前，请放到 TLS 和常规网络访问控制之后。
+- 非 localhost 监听必须使用强 `ADMIN_TOKEN`；暴露前请轮换遗留的 `change-me` 凭证。
+- 不要把 `.env`、SQLite 数据、日志或带真实配置的发布压缩包提交到公开仓库。
+- 渠道 API Key、敏感静态 Header 和控制台可复制的令牌在 SQLite 里用 AES-256-GCM 加密存储；认证走 SHA-256 摘要。
+  密钥取 `ENCRYPTION_KEY`（可用 `openssl rand -hex 32` 生成）；没设时，首次启动在数据库旁生成
+  `wildtoken.key`（权限 0600）。密钥别和数据库备份放在一起——Docker 部署请在 `.env` 里设
+  `ENCRYPTION_KEY`，否则密钥就在数据卷里。之后再设也行，下次启动会自动换成新密钥。密钥丢了只能重填
+  所有渠道 Key，请单独备份。持有管理令牌的人在控制台上照样能看到明文 Key 和令牌。
+- 升级后首次启动会加密已有的明文，并做一次 `VACUUM` 清掉空闲页里的旧副本，需要约等于数据库大小的空闲磁盘。
+- 提供商 API Key 只应由服务端注入上游请求，不应分发给下游客户端。
+- 管理 API 同源访问并要求 `x-admin-token`；兼容性 `/v1/*` API 会为下游客户端开启 CORS。
+- 管理端认证带准入控制：单个来源连续失败 5 次后按指数退避（1 秒起，最长 60 秒），
+  全局每分钟失败超过 100 次则进入 30 秒冷却。已验证通过的 Token 走缓存，不受影响。
+  本机来源始终豁免，避免把运维人员锁在自己的控制台外。
+- 放在反向代理后面时，把 `admin.client_ip_header` 设为代理覆写的头（如 `x-forwarded-for`），
+  否则所有请求会被当作同一个来源。**只有在代理确实覆写该头时才配置它** —— 该头由调用方可控，
+  未经覆写就信任等于让每个调用方自选身份、随时甩掉失败记录。
 
-## 🧪 Development Checks
+## 🧪 开发检查
 
-Useful local checks before shipping a change:
+发布变更前常用检查：
 
 ```bash
 gofmt -l cmd internal
@@ -593,17 +434,11 @@ curl -fsS http://127.0.0.1:3100/health
 docker compose ps
 ```
 
-For JavaScript-only changes in the admin console, also run the repository's
-Node-based checks that match the touched files, for example `node --check` or
-the theme contract tests under `tests/*.mjs`.
+如果只修改后台 JavaScript，也应按触及文件运行仓库里的 Node 检查，例如 `node --check` 或 `tests/*.mjs` 中的主题契约测试。
 
-## 📦 Releases
+## 📦 发布
 
-Pushing a `v*` tag matching the service version in `internal/handlers/admin.go`
-creates a GitHub Release through Actions. The original five platform archives
-remain, joined by Intel and Apple Silicon macOS `.app.zip` packages.
-`SHA256SUMS` covers all seven archives. CLI packages include `wildtoken`,
-`wildtokenctl`, and `static/`, `config/`, `themes/`, and `web/dist/`; desktop packages keep those
-resources inside the app. Each desktop target is tested and built on its native
-macOS runner, including a smoke test of the unpacked application's startup and
-shutdown.
+推送与 `internal/handlers/admin.go` 中服务版本一致的 `v*` 标签后，GitHub Actions 会创建 Release。
+发布包含原有五个平台包、Intel 与 Apple Silicon 两个 macOS `.app.zip`，以及覆盖七份归档的 `SHA256SUMS`。
+CLI 包包含服务端 `wildtoken`、客户端 `wildtokenctl` 与 `static/`、`config/`、`themes/`、`web/dist/`；桌面包把程序和资源放进 `.app`。
+macOS 桌面版在对应架构的 macOS runner 上原生测试、构建，并验证解压后的应用启动和退出。
