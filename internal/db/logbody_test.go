@@ -202,12 +202,12 @@ func TestCollectingChunksKeepsWhatAStoredBodyLists(t *testing.T) {
 
 	// What the kept row lists, shared prefix included, is all still there.
 	var listed int64
-	mark, err := markLogChunks(ctx, database)
+	look, err := chunkCollector.look(ctx, database)
 	if err != nil {
-		t.Fatalf("mark: %v", err)
+		t.Fatalf("look: %v", err)
 	}
-	for id := int64(1); id <= mark.lastChunk; id++ {
-		if mark.marks.has(id) {
+	for id := int64(1); id <= look.lastValue; id++ {
+		if look.marks.has(id) {
 			listed++
 		}
 	}
@@ -236,10 +236,10 @@ func TestCollectionSparesAChunkListedDuringItsSweep(t *testing.T) {
 	}
 
 	var reused int64
-	afterChunkMark = func() {
+	afterCollectorLook = func() {
 		reused = storeTestLog(t, database, "0 seconds", textSnapshot(`{}`, body))
 	}
-	defer func() { afterChunkMark = nil }()
+	defer func() { afterCollectorLook = nil }()
 	if _, err := CollectLogChunks(ctx, database); err != nil {
 		t.Fatalf("collect: %v", err)
 	}
@@ -253,72 +253,151 @@ func TestCollectionSparesAChunkListedDuringItsSweep(t *testing.T) {
 	}
 }
 
-// The collector lists chunk ids from the hash index. Read from the table, the
-// ids cost every page of stored body data.
-func TestChunkIDsAreReadFromTheHashIndex(t *testing.T) {
-	if plan := queryPlan(t, memoryDB(t), selectChunkIDs); !strings.Contains(plan, "COVERING INDEX") {
-		t.Errorf("plan = %q, want a covering index scan", plan)
+// 元数据同理：过期日志留下的一条，在删除之前又被新写的日志引用，必须留住。
+func TestCollectionSparesMetadataNamedDuringItsSweep(t *testing.T) {
+	database := memoryDB(t)
+	ctx := context.Background()
+	const shared, expired = `{"method":"shared"}`, `{"method":"expired"}`
+
+	storeTestLog(t, database, "-40 days", textSnapshot(shared, "x"), textSnapshot(expired, "x"))
+	if err := DeleteOldLogs(ctx, database, 30); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+
+	var reused int64
+	afterCollectorLook = func() {
+		reused = storeTestLog(t, database, "0 seconds", textSnapshot(shared, "y"))
+	}
+	defer func() { afterCollectorLook = nil }()
+	if deleted, err := CollectLogMetas(ctx, database); err != nil || deleted != 1 {
+		t.Fatalf("collected %d metadata values (%v), want only the one no log names", deleted, err)
+	}
+
+	if got := readSnapshot(t, database, reused, LogSnapshotDownstreamRequest); !strings.Contains(got, "shared") {
+		t.Errorf("the row written during the sweep reads %q, want its metadata", got)
 	}
 }
 
-// The collector's write transactions leave other writers a way in. A writer
-// that finds the lock taken retries now and then; transactions back to back
-// left it no free moment, and it failed once its busy timeout ran out.
+// 四个位置里任何一处引用了，元数据就算在用。
+func TestCollectingMetadataLooksAtEverySlot(t *testing.T) {
+	database := memoryDB(t)
+	ctx := context.Background()
+	slots := func(prefix string) []*logbody.Snapshot {
+		var snapshots []*logbody.Snapshot
+		for i := range logbody.SlotCount {
+			snapshots = append(snapshots, textSnapshot(fmt.Sprintf(`{"method":"%s-%d"}`, prefix, i), "x"))
+		}
+		return snapshots
+	}
+	storeTestLog(t, database, "-40 days", slots("old")...)
+	kept := storeTestLog(t, database, "0 seconds", slots("kept")...)
+
+	if err := DeleteOldLogs(ctx, database, 30); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	if deleted, err := CollectLogMetas(ctx, database); err != nil || deleted != logbody.SlotCount {
+		t.Fatalf("collected %d metadata values (%v), want the expired log's %d", deleted, err, logbody.SlotCount)
+	}
+	for field, slot := range snapshotSlots {
+		if got := readSnapshot(t, database, kept, field); !strings.Contains(got, fmt.Sprintf("kept-%d", slot)) {
+			t.Errorf("%s of the kept log reads %q, want its metadata", field, got)
+		}
+	}
+}
+
+// 列 id 要走 hash 索引；读表的话，要把存的数据全读一遍。
+func TestCollectorsReadIDsFromTheHashIndex(t *testing.T) {
+	database := memoryDB(t)
+	for _, c := range []collector{chunkCollector, metaCollector} {
+		if plan := queryPlan(t, database, c.selectIDs()); !strings.Contains(plan, "COVERING INDEX") {
+			t.Errorf("%s: plan = %q, want a covering index scan", c.table, plan)
+		}
+	}
+}
+
+// 回收的写事务之间要给别的写者留空档。写者发现锁被占，隔一会儿才重试一次；事务
+// 背靠背时它碰不上空闲，等满 busy_timeout 就失败。
 func TestCollectionLetsAWriterInBetweenItsTransactions(t *testing.T) {
+	for _, c := range []collector{chunkCollector, metaCollector} {
+		t.Run(c.table, func(t *testing.T) {
+			database := openContendedDB(t, SQLiteTxLock)
+			ctx := context.Background()
+
+			// 够删好几批的无用值。
+			const values = 6 * collectBatchSize
+			tx, err := database.BeginTx(ctx, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i := range values {
+				if _, err := tx.Exec("INSERT INTO "+c.table+" (hash, size, codec, data) VALUES (?, 1, 0, x'00')",
+					[]byte(fmt.Sprintf("%032d", i))); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := tx.Commit(); err != nil {
+				t.Fatal(err)
+			}
+
+			// 这个写者愿意等的时间远短于整个回收，连接在回收开始前就取好。
+			writer, err := database.Conn(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer writer.Close()
+			if _, err := writer.ExecContext(ctx, "PRAGMA busy_timeout = 600"); err != nil {
+				t.Fatal(err)
+			}
+
+			// 每批都把锁占得和删大块数据一样久。
+			sweeping := make(chan struct{})
+			var once sync.Once
+			duringCollectorSweep = func() {
+				once.Do(func() { close(sweeping) })
+				time.Sleep(150 * time.Millisecond)
+			}
+			defer func() { duringCollectorSweep = nil }()
+
+			collected := make(chan error, 1)
+			go func() {
+				n, err := c.collect(ctx, database)
+				if err == nil && n != values {
+					err = fmt.Errorf("collected %d values, want %d", n, values)
+				}
+				collected <- err
+			}()
+
+			<-sweeping
+			if _, err := writer.ExecContext(ctx, "UPDATE runtime_settings SET revision = revision + 1"); err != nil {
+				t.Errorf("a writer failed while the collector ran: %v", err)
+			}
+			if err := <-collected; err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// 没有可删的就不碰写锁。元数据回收原先扫表全程占着它，大库上每小时占一两分钟，
+// 期间要写的日志都丢了。
+func TestCollectionWithNothingToDeleteLeavesTheWriteLockAlone(t *testing.T) {
 	database := openContendedDB(t, SQLiteTxLock)
 	ctx := context.Background()
+	storeTestLog(t, database, "0 seconds", textSnapshot(`{"method":"POST"}`, "a body"))
 
-	// Unlisted chunks for several sweeps.
-	const chunks = 6 * chunkSweepBatchSize
-	tx, err := database.BeginTx(ctx, nil)
+	writer, err := database.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i := range chunks {
-		if _, err := tx.Exec("INSERT INTO log_chunks (hash, size, codec, data) VALUES (?, 1, 0, x'00')",
-			[]byte(fmt.Sprintf("%032d", i))); err != nil {
-			t.Fatal(err)
+	defer writer.Rollback()
+
+	for name, collect := range map[string]func(context.Context, *sql.DB) (int64, error){
+		"chunks":   CollectLogChunks,
+		"metadata": CollectLogMetas,
+	} {
+		if n, err := collect(ctx, database); err != nil || n != 0 {
+			t.Errorf("collecting %s under another writer's lock: deleted %d (%v), want nothing and no wait", name, n, err)
 		}
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatal(err)
-	}
-
-	// A writer that gives up well before the sweeps are done, on a connection
-	// taken before they start.
-	writer, err := database.Conn(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer writer.Close()
-	if _, err := writer.ExecContext(ctx, "PRAGMA busy_timeout = 600"); err != nil {
-		t.Fatal(err)
-	}
-
-	// Each sweep holds the lock the way one deleting large chunks would.
-	sweeping := make(chan struct{})
-	var once sync.Once
-	duringChunkSweep = func() {
-		once.Do(func() { close(sweeping) })
-		time.Sleep(150 * time.Millisecond)
-	}
-	defer func() { duringChunkSweep = nil }()
-
-	collected := make(chan error, 1)
-	go func() {
-		n, err := CollectLogChunks(ctx, database)
-		if err == nil && n != chunks {
-			err = fmt.Errorf("collected %d chunks, want %d", n, chunks)
-		}
-		collected <- err
-	}()
-
-	<-sweeping
-	if _, err := writer.ExecContext(ctx, "UPDATE runtime_settings SET revision = revision + 1"); err != nil {
-		t.Errorf("a writer failed while the collector ran: %v", err)
-	}
-	if err := <-collected; err != nil {
-		t.Fatal(err)
 	}
 }
 

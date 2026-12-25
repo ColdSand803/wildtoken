@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"math/bits"
 	"slices"
 	"strings"
 	"time"
@@ -20,15 +19,12 @@ const (
 	// lookupBatchSize bounds the ids or hashes one IN list carries, well under
 	// SQLite's limit on bound parameters.
 	lookupBatchSize = 500
-	// chunkSweepBatchSize is how many unlisted chunks one collector transaction
-	// deletes, so the write lock is held briefly.
-	chunkSweepBatchSize = 1000
-	// chunkSweepBatchPause separates the collector's write transactions. A
-	// writer that finds the lock taken retries at most 100 ms apart and almost
-	// never lands in the instant between one commit and the next BEGIN, so
-	// transactions back to back starve it until busy_timeout gives up. A longer
-	// pause leaves every waiter at least one retry while the lock is free.
-	chunkSweepBatchPause = 150 * time.Millisecond
+	// collectBatchSize 是一个回收事务最多删几条，让写锁只短暂占用。
+	collectBatchSize = 1000
+	// collectBatchPause 隔开相邻的回收事务。写者发现锁被占，最多隔 100 毫秒
+	// 重试一次，几乎碰不上提交和下一个 BEGIN 之间的空档；事务背靠背的话，它会
+	// 一直等到 busy_timeout 超时。停得更久，等着的写者至少能赶上一次空闲。
+	collectBatchPause = 150 * time.Millisecond
 )
 
 // placeholders returns "?, ?, ?" for n parameters.
@@ -449,85 +445,146 @@ func assembleBody(slot *logbody.SlotBody, chunks map[int64]storedBlob) (*logbody
 	return &logbody.Body{Kind: slot.Kind, Data: data, Length: slot.Length, Truncated: slot.Truncated}, nil
 }
 
-// chunkMarks records which chunk ids a stored record lists.
-type chunkMarks []uint64
-
-func newChunkMarks(highest int64) chunkMarks { return make(chunkMarks, highest/64+1) }
-
-func (m chunkMarks) set(id int64)      { m[id/64] |= 1 << (uint64(id) % 64) }
-func (m chunkMarks) has(id int64) bool { return m[id/64]&(1<<(uint64(id)%64)) != 0 }
-
-// count reports how many ids are marked, for the collector's log line.
-func (m chunkMarks) count() (n int) {
-	for _, word := range m {
-		n += bits.OnesCount64(word)
-	}
-	return n
+// CollectLogChunks 删掉没有正文再用到的块，返回删了几块。
+func CollectLogChunks(ctx context.Context, database *sql.DB) (int64, error) {
+	return chunkCollector.collect(ctx, database)
 }
 
-// markRecord marks the chunks a record lists. Ids above highest were stored
-// after the collector looked and are never candidates, so they need no mark.
-func (m chunkMarks) markRecord(encoded []byte, highest int64) error {
-	record, err := logbody.DecodeRecord(encoded)
-	if err != nil {
-		return err
+// CollectLogMetas 删掉没有快照再引用的元数据，返回删了几条。快照行只随日志一起
+// 删，所以要排在删过期日志之后。
+func CollectLogMetas(ctx context.Context, database *sql.DB) (int64, error) {
+	return metaCollector.collect(ctx, database)
+}
+
+// idMarks 记下表里哪些 id 还有日志引用，一个 id 占一位。
+type idMarks []uint64
+
+func newIDMarks(highest int64) idMarks { return make(idMarks, highest/64+1) }
+
+// set 标记 id。超出末尾的是查找之后才存的，本来就不在待删之列，不用标。
+func (m idMarks) set(id int64) {
+	if word := id / 64; word < int64(len(m)) {
+		m[word] |= 1 << (uint64(id) % 64)
 	}
-	for i := range record {
-		for _, id := range record[i].Chunks {
-			if id <= highest {
-				m.set(id)
+}
+
+func (m idMarks) has(id int64) bool { return m[id/64]&(1<<(uint64(id)%64)) != 0 }
+
+// collector 从「相同的值只存一份」的表里删掉没有日志再引用的值。正文块和元数据用
+// 同一套做法，只差引用记在哪里。
+type collector struct {
+	// table 是存值的表：id 为 AUTOINCREMENT，hash 为 UNIQUE。
+	table string
+	// mark 标出 id 大于 after 的日志引用了哪些值，返回读到的最大日志 id；
+	// 一条都没有时返回 after。
+	mark func(ctx context.Context, tx *sql.Tx, after int64, marks idMarks) (int64, error)
+}
+
+var (
+	chunkCollector = collector{table: "log_chunks", mark: markListedChunks}
+	metaCollector  = collector{table: "log_metas", mark: markNamedMetas}
+)
+
+// markListedChunks 标出正文记录里列的块。
+func markListedChunks(ctx context.Context, tx *sql.Tx, after int64, marks idMarks) (int64, error) {
+	rows, err := tx.QueryContext(ctx,
+		"SELECT request_log_id, record FROM request_log_bodies WHERE request_log_id > ? ORDER BY request_log_id",
+		after)
+	if err != nil {
+		return after, apperr.Database(err)
+	}
+	defer rows.Close()
+
+	last := after
+	for rows.Next() {
+		var encoded []byte
+		if err := rows.Scan(&last, &encoded); err != nil {
+			return after, apperr.Database(err)
+		}
+		// 解不开的记录不知道列了哪些块，它清掉之前什么都不能回收。
+		record, err := logbody.DecodeRecord(encoded)
+		if err != nil {
+			return after, fmt.Errorf("log %d body record: %w", last, err)
+		}
+		for i := range record {
+			for _, id := range record[i].Chunks {
+				marks.set(id)
 			}
 		}
 	}
-	return nil
+	if err := rows.Err(); err != nil {
+		return after, apperr.Database(err)
+	}
+	return last, nil
 }
 
-// afterChunkMark runs between the collector's mark and its sweep. Tests use it
-// to commit a write in that window.
-var afterChunkMark func()
+// markNamedMetas 标出快照行引用的元数据，四个位置都算。
+func markNamedMetas(ctx context.Context, tx *sql.Tx, after int64, marks idMarks) (int64, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT request_log_id, downstream_request_meta,
+              upstream_request_meta, upstream_response_meta, downstream_response_meta
+       FROM request_log_snapshots WHERE request_log_id > ? ORDER BY request_log_id`, after)
+	if err != nil {
+		return after, apperr.Database(err)
+	}
+	defer rows.Close()
 
-// duringChunkSweep runs inside each of the collector's write transactions.
-// Tests use it to hold the lock the way a slow sweep would.
-var duringChunkSweep func()
+	last := after
+	for rows.Next() {
+		var metas [logbody.SlotCount]sql.NullInt64
+		if err := rows.Scan(&last, &metas[0], &metas[1], &metas[2], &metas[3]); err != nil {
+			return after, apperr.Database(err)
+		}
+		for _, id := range metas {
+			if id.Valid {
+				marks.set(id.Int64)
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return after, apperr.Database(err)
+	}
+	return last, nil
+}
 
-// CollectLogChunks deletes the chunks no stored body lists any more and
-// reports how many went.
+// afterCollectorLook 在查找和删除之间调用，测试用它在这个空档里插一次写入。
+var afterCollectorLook func()
+
+// duringCollectorSweep 在每个删除事务里调用，测试用它把锁占得久一点。
+var duringCollectorSweep func()
+
+// collect 删掉没有日志引用的值，返回删了几条。
 //
-// In one read snapshot it marks every chunk the stored records list and takes
-// the ids of the stored chunks left unmarked. It then deletes those in short
-// write transactions, pausing between them. Each transaction first marks what
-// records written since the snapshot list. That is enough because write
-// transactions never overlap, a record is only ever inserted or deleted, never
-// changed, and log ids only grow, so every record written since the snapshot
-// has an id above the highest the snapshot saw. Chunks stored since then are
-// not among the ids taken and are left alone. A chunk is therefore deleted only
-// when no record lists it at that moment.
+// 先在一个只读快照里标出日志引用的 id，没标上的就是待删的；再分小批删，每批一个
+// 短的写事务，中间停一下。每批删之前，先补标快照之后新写的日志引用了什么。
 //
-// The write transactions read no chunk rows. Walking log_chunks by id inside
-// them read every page of stored body data, gigabytes on a large database, and
-// the sweeps held the write lock back to back for minutes while every other
-// writer failed with SQLITE_BUSY.
-func CollectLogChunks(ctx context.Context, database *sql.DB) (int64, error) {
-	mark, err := markLogChunks(ctx, database)
-	if err != nil || len(mark.unlisted) == 0 {
+// 只补标新日志就够了：写事务互不重叠，引用随日志一起写入、之后不改，日志 id 只增
+// 不减，所以快照之后新出现的引用都在 id 更大的日志上。快照之后才存的值不在待删之
+// 列。因此删的那一刻，一定没有日志在用它。
+//
+// 写事务里不读这张表，没有可删的就不开写事务。原先在写事务里边找边删，要把整张表
+// 读一遍，正文块几 GB、元数据几百 MB，写锁一占就是一两分钟，期间别的写入都以
+// SQLITE_BUSY 失败，请求日志随之丢失。
+func (c collector) collect(ctx context.Context, database *sql.DB) (int64, error) {
+	look, err := c.look(ctx, database)
+	if err != nil || len(look.unused) == 0 {
 		return 0, err
 	}
-	if afterChunkMark != nil {
-		afterChunkMark()
+	if afterCollectorLook != nil {
+		afterCollectorLook()
 	}
 
 	var deleted int64
-	lastLog := mark.lastLog
-	for start := 0; start < len(mark.unlisted); start += chunkSweepBatchSize {
+	lastLog := look.lastLog
+	for start := 0; start < len(look.unused); start += collectBatchSize {
 		if start > 0 {
 			select {
 			case <-ctx.Done():
 				return deleted, ctx.Err()
-			case <-time.After(chunkSweepBatchPause):
+			case <-time.After(collectBatchPause):
 			}
 		}
-		batch := mark.unlisted[start:min(start+chunkSweepBatchSize, len(mark.unlisted))]
-		n, seen, err := sweepLogChunks(ctx, database, mark.marks, lastLog, mark.lastChunk, batch)
+		batch := look.unused[start:min(start+collectBatchSize, len(look.unused))]
+		n, seen, err := c.sweep(ctx, database, look.marks, lastLog, batch)
 		deleted += n
 		if err != nil {
 			return deleted, err
@@ -537,119 +594,76 @@ func CollectLogChunks(ctx context.Context, database *sql.DB) (int64, error) {
 	return deleted, nil
 }
 
-// chunkMark is what the collector reads in its snapshot.
-type chunkMark struct {
-	marks chunkMarks
-	// lastLog and lastChunk are the highest log and chunk ids handed out by
-	// then. sqlite_sequence holds those, and a row inserted later always gets a
-	// higher one.
-	lastLog, lastChunk int64
-	// unlisted holds the ids of the stored chunks no record lists, ascending.
-	unlisted []int64
+// collectorLook 是查找阶段在快照里读到的结果。
+type collectorLook struct {
+	marks idMarks
+	// lastLog 和 lastValue 是当时已发出的最大日志 id 和值 id，取自
+	// sqlite_sequence，之后插入的行一定更大。
+	lastLog, lastValue int64
+	// unused 是没有日志引用的值的 id，升序。
+	unused []int64
 }
 
-// selectChunkIDs lists every stored chunk id. The planner answers it from the
-// UNIQUE(hash) index, which pairs each id with a 32-byte hash: tens of
-// megabytes, where the table's rows carry the chunk data.
-const selectChunkIDs = "SELECT id FROM log_chunks"
+// selectIDs 列出全部 id。查询走 UNIQUE(hash) 索引，每条只有 id 和 32 字节的
+// hash，一共几十 MB；读表本身则要连数据一起读。
+func (c collector) selectIDs() string { return "SELECT id FROM " + c.table }
 
-// markLogChunks reads every stored record and every chunk id in one snapshot.
-func markLogChunks(ctx context.Context, database *sql.DB) (chunkMark, error) {
+// look 在一个快照里读完全部引用和全部 id。
+func (c collector) look(ctx context.Context, database *sql.DB) (collectorLook, error) {
 	tx, err := database.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
-		return chunkMark{}, apperr.Database(err)
+		return collectorLook{}, apperr.Database(err)
 	}
 	defer tx.Rollback()
 
-	var mark chunkMark
+	var look collectorLook
 	if err := tx.QueryRowContext(ctx, `SELECT
             COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'request_logs'), 0),
-            COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'log_chunks'), 0)`).
-		Scan(&mark.lastLog, &mark.lastChunk); err != nil {
-		return chunkMark{}, apperr.Database(err)
+            COALESCE((SELECT seq FROM sqlite_sequence WHERE name = ?), 0)`, c.table).
+		Scan(&look.lastLog, &look.lastValue); err != nil {
+		return collectorLook{}, apperr.Database(err)
 	}
-	mark.marks = newChunkMarks(mark.lastChunk)
+	look.marks = newIDMarks(look.lastValue)
+	if _, err := c.mark(ctx, tx, 0, look.marks); err != nil {
+		return collectorLook{}, err
+	}
 
-	rows, err := tx.QueryContext(ctx, "SELECT request_log_id, record FROM request_log_bodies")
+	ids, err := tx.QueryContext(ctx, c.selectIDs())
 	if err != nil {
-		return chunkMark{}, apperr.Database(err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var logID int64
-		var encoded []byte
-		if err := rows.Scan(&logID, &encoded); err != nil {
-			return chunkMark{}, apperr.Database(err)
-		}
-		// A record that does not decode lists chunks nobody can name, so
-		// nothing may be collected until it is cleared.
-		if err := mark.marks.markRecord(encoded, mark.lastChunk); err != nil {
-			return chunkMark{}, fmt.Errorf("log %d body record: %w", logID, err)
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return chunkMark{}, apperr.Database(err)
-	}
-	rows.Close()
-
-	ids, err := tx.QueryContext(ctx, selectChunkIDs)
-	if err != nil {
-		return chunkMark{}, apperr.Database(err)
+		return collectorLook{}, apperr.Database(err)
 	}
 	defer ids.Close()
 	for ids.Next() {
 		var id int64
 		if err := ids.Scan(&id); err != nil {
-			return chunkMark{}, apperr.Database(err)
+			return collectorLook{}, apperr.Database(err)
 		}
-		// The snapshot holds no id above lastChunk; the bound keeps has()
-		// inside the bitmap regardless.
-		if id <= mark.lastChunk && !mark.marks.has(id) {
-			mark.unlisted = append(mark.unlisted, id)
+		// 快照里不会有大于 lastValue 的 id，这里再判断一次，保证 has 不越界。
+		if id <= look.lastValue && !look.marks.has(id) {
+			look.unused = append(look.unused, id)
 		}
 	}
 	if err := ids.Err(); err != nil {
-		return chunkMark{}, apperr.Database(err)
+		return collectorLook{}, apperr.Database(err)
 	}
-	// In id order, so a batch deletes neighbouring rows.
-	slices.Sort(mark.unlisted)
-	return mark, nil
+	// 按 id 排，一批删的是相邻的行。
+	slices.Sort(look.unused)
+	return look, nil
 }
 
-// sweepLogChunks catches up on records written since lastLog and deletes the
-// chunks of batch that no record lists, in one write transaction. It returns
-// how many it deleted and the highest log id it has caught up to.
-func sweepLogChunks(ctx context.Context, database *sql.DB, marks chunkMarks,
-	lastLog, lastChunk int64, batch []int64) (int64, int64, error) {
+// sweep 在一个写事务里补标 lastLog 之后的日志，再删掉 batch 里仍没人引用的值。
+// 返回删了几条，以及补标到的最大日志 id。
+func (c collector) sweep(ctx context.Context, database *sql.DB, marks idMarks,
+	lastLog int64, batch []int64) (int64, int64, error) {
 	tx, err := database.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, lastLog, apperr.Database(err)
 	}
 	defer tx.Rollback()
 
-	rows, err := tx.QueryContext(ctx,
-		"SELECT request_log_id, record FROM request_log_bodies WHERE request_log_id > ? ORDER BY request_log_id",
-		lastLog)
+	seen, err := c.mark(ctx, tx, lastLog, marks)
 	if err != nil {
-		return 0, lastLog, apperr.Database(err)
-	}
-	seen := lastLog
-	for rows.Next() {
-		var logID int64
-		var encoded []byte
-		if err := rows.Scan(&logID, &encoded); err != nil {
-			rows.Close()
-			return 0, lastLog, apperr.Database(err)
-		}
-		if err := marks.markRecord(encoded, lastChunk); err != nil {
-			rows.Close()
-			return 0, lastLog, fmt.Errorf("log %d body record: %w", logID, err)
-		}
-		seen = logID
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return 0, lastLog, apperr.Database(err)
+		return 0, lastLog, err
 	}
 
 	doomed := make([]any, 0, len(batch))
@@ -662,7 +676,7 @@ func sweepLogChunks(ctx context.Context, database *sql.DB, marks chunkMarks,
 	for start := 0; start < len(doomed); start += lookupBatchSize {
 		group := doomed[start:min(start+lookupBatchSize, len(doomed))]
 		result, err := tx.ExecContext(ctx,
-			"DELETE FROM log_chunks WHERE id IN ("+placeholders(len(group))+")", group...)
+			"DELETE FROM "+c.table+" WHERE id IN ("+placeholders(len(group))+")", group...)
 		if err != nil {
 			return 0, lastLog, apperr.Database(err)
 		}
@@ -672,34 +686,11 @@ func sweepLogChunks(ctx context.Context, database *sql.DB, marks chunkMarks,
 		}
 		deleted += n
 	}
-	if duringChunkSweep != nil {
-		duringChunkSweep()
+	if duringCollectorSweep != nil {
+		duringCollectorSweep()
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, lastLog, apperr.Database(err)
 	}
 	return deleted, seen, nil
-}
-
-// CollectLogMetas deletes metadata no snapshot refers to any more and reports
-// how many went. Snapshot rows go only with their logs, so this follows
-// retention. One statement, so it runs under one write lock and cannot race a
-// writer that is about to refer to a value it found.
-func CollectLogMetas(ctx context.Context, database *sql.DB) (int64, error) {
-	result, err := database.ExecContext(ctx, `DELETE FROM log_metas WHERE id NOT IN (
-           SELECT downstream_request_meta FROM request_log_snapshots WHERE downstream_request_meta IS NOT NULL
-           UNION ALL
-           SELECT upstream_request_meta FROM request_log_snapshots WHERE upstream_request_meta IS NOT NULL
-           UNION ALL
-           SELECT upstream_response_meta FROM request_log_snapshots WHERE upstream_response_meta IS NOT NULL
-           UNION ALL
-           SELECT downstream_response_meta FROM request_log_snapshots WHERE downstream_response_meta IS NOT NULL)`)
-	if err != nil {
-		return 0, apperr.Database(err)
-	}
-	deleted, err := result.RowsAffected()
-	if err != nil {
-		return 0, apperr.Database(err)
-	}
-	return deleted, nil
 }
