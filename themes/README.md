@@ -144,6 +144,17 @@ html[data-theme="soul-society"] .content {
 保留了桌面端的模糊，但在移动端块里显式清成 `none`，注释同样写了缘由。侧栏里出现过 fixed
 元素（基础样式里的 `.select-panel` 就是 `position: fixed`）的包都得处理这一条。
 
+移动端 dock 的格数不要写死。控制台加了视图，写着 `repeat(5, …)` 的主题就会折成两行，
+盖住页面末尾。用 `grid-auto-flow: column` 让每个视图自己占一格：
+
+```css
+html[data-theme="soul-society"] .topbar-nav {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+}
+```
+
 ## 覆盖元素选择器时的特异性
 
 `html[data-theme="x"] button` 比基础样式里的 `.nav-link`、`button.secondary`、

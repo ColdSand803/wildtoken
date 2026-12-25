@@ -56,8 +56,7 @@ test("Gojo is registered for both pre-paint and runtime theme selection", () => 
   assert.ok(consoleHtml.includes(`gojo: "${cssHref}"`), "missing pre-paint entry");
 });
 
-test("Gojo keeps the mobile dock stable and honors reduced motion", () => {
-  assert.match(css, /grid-template-columns:\s*repeat\(8, minmax\(0, 1fr\)\)/);
+test("Gojo honors reduced motion", () => {
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
   assert.match(css, /animation:\s*none !important/);
 });

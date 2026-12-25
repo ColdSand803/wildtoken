@@ -982,7 +982,7 @@ html[data-theme="ark"] .live-indicator:not([hidden]) .live-dot {
   50% { box-shadow: 0 0 0 5px rgb(167 216 64 / 3%); }
 }
 
-/* 竖屏改排成顶栏加一条真正的 dock，放五个入口。 */
+/* 竖屏改排成顶栏加一条真正的 dock，每个视图一格。 */
 @media (max-width: 760px), (orientation: portrait) and (max-width: 960px) {
   html[data-theme="ark"] .app-shell {
     display: flex;
@@ -1076,7 +1076,8 @@ html[data-theme="ark"] .live-indicator:not([hidden]) .live-dot {
     box-shadow: 0 6px 0 rgb(0 0 0 / 46%);
     display: grid;
     gap: 1px;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
     left: 8px;
     padding: 3px;
     position: fixed;
@@ -1088,6 +1089,7 @@ html[data-theme="ark"] .live-indicator:not([hidden]) .live-dot {
   html[data-theme="ark"] .nav-link {
     color: var(--muted);
     min-height: 54px;
+    min-width: 0;
     padding: 4px 1px 14px;
   }
 

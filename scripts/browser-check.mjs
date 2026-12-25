@@ -3708,6 +3708,63 @@ async function main() {
       assertEqual(hidden, true, "Esc 后收起");
     });
 
+    /* 量实际排版：每个主题各写一份 dock 样式，加了视图而漏改一份时，类名和规则都
+       还在，只有排出来才看得到折成了两行。 */
+    await check("手机宽度下各主题的底栏都是一行，不盖住页面末尾", async () => {
+      const problems = [];
+      try {
+        for (const theme of ["dark", "light", "gojo", "ark", "endfield"]) {
+          // 主题菜单在手机宽度下是收起的，先在桌面宽度下换好主题。
+          await page.cdp.send("Emulation.clearDeviceMetricsOverride");
+          await page.click(".theme-toggle");
+          await page.click(`[data-theme-choice=${theme}]`);
+          await page.waitFor(
+            (name) => {
+              if (document.documentElement.getAttribute("data-theme") !== name) return false;
+              if (name === "dark" || name === "light") return true;
+              const link = [...document.querySelectorAll("link[rel=stylesheet]")].find((node) =>
+                node.href.includes(`/theme-packs/${name}/`),
+              );
+              return link?.sheet?.cssRules?.length ? true : false;
+            },
+            { label: `${theme} 主题生效`, timeout: 10_000 },
+            theme,
+          );
+          for (const width of [390, 360, 320]) {
+            await page.cdp.send("Emulation.setDeviceMetricsOverride", {
+              width, height: 844, deviceScaleFactor: 1, mobile: true,
+            });
+            await sleepInPage(page, 100);
+            const dock = await page.evaluate(() => {
+              const nav = document.querySelector(".topbar-nav");
+              const items = [...nav.querySelectorAll(".nav-link")];
+              const rows = new Set(items.map((item) => Math.round(item.getBoundingClientRect().top)));
+              const shell = getComputedStyle(document.querySelector(".app-shell"));
+              const edge = nav.getBoundingClientRect().right;
+              return {
+                rows: rows.size,
+                spills: items.some((item) => item.getBoundingClientRect().right > edge),
+                covers: Math.round(window.innerHeight - nav.getBoundingClientRect().top),
+                reserved: parseFloat(shell.paddingBottom),
+                clipped: items.filter((item) => item.scrollWidth > item.clientWidth + 1).length,
+              };
+            });
+            if (dock.rows !== 1) problems.push(`${theme} ${width}px 排成 ${dock.rows} 行`);
+            if (dock.covers > dock.reserved) {
+              problems.push(`${theme} ${width}px 底栏占 ${dock.covers}px，页面只留了 ${dock.reserved}px`);
+            }
+            if (dock.spills) problems.push(`${theme} ${width}px 有一格伸出底栏`);
+            if (dock.clipped > 0) problems.push(`${theme} ${width}px 有 ${dock.clipped} 个标签放不下`);
+          }
+        }
+      } finally {
+        await page.cdp.send("Emulation.clearDeviceMetricsOverride");
+        await page.click(".theme-toggle");
+        await page.click("[data-theme-choice=light]");
+      }
+      assertEqual(problems.join("；"), "", "底栏排版");
+    });
+
     await check("密度切换改 html 属性并落盘", async () => {
       const before = await page.evaluate(() => document.documentElement.getAttribute("data-density"));
       await page.click(".density-toggle");

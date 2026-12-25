@@ -1416,8 +1416,8 @@ html[data-theme="gojo"] ::-webkit-scrollbar-corner {
 }
 
 /* ── 移动端 ─────────────────────────────────────────────────
-   侧栏变成六格的 dock。先要取消外壳的 grid：上面的桌面端块把 html/body 锁在
-   100dvh 并设了 overflow: hidden，放到手机上，页面会困在一屏之内。 */
+   侧栏变成底部的 dock，每个视图一格。外壳不再像桌面端那样锁在一屏内、由内容区
+   自己滚动，而是随内容增高，整页一起滚。 */
 
 @media (max-width: 760px) {
   html[data-theme="gojo"],
@@ -1517,7 +1517,8 @@ html[data-theme="gojo"] ::-webkit-scrollbar-corner {
     box-shadow: 0 10px 26px rgb(0 0 0 / 52%);
     display: grid;
     gap: 2px;
-    grid-template-columns: repeat(8, minmax(0, 1fr));
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
     left: 8px;
     padding: 4px;
     position: fixed;
@@ -1526,8 +1527,8 @@ html[data-theme="gojo"] ::-webkit-scrollbar-corner {
     z-index: 40;
   }
 
-  /* 手机屏宽的六分之一约 58px，所以每格保留 48px 高的点按区域，标记挪到上边缘，
-     不占标签的宽度。 */
+  /* 一格只有四十来 px 宽，所以保留 48px 高的点按区域，标记挪到上边缘，不占标签
+     的宽度。 */
   html[data-theme="gojo"] .nav-link {
     font-size: var(--text-sm);
     justify-content: center;

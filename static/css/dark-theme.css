@@ -381,7 +381,7 @@ html[data-theme="dark"] .content > .view {
 }
 
 /* ── 移动端 ──────────────────────────────────────────────────
-   侧栏展开成六格的 dock，固定在视口底部。主题和密度仍可在设置里改。 */
+   侧栏展开成 dock，每个视图一格，固定在视口底部。主题和密度仍可在设置里改。 */
 @media (max-width: 760px), (orientation: portrait) and (max-width: 960px) {
   html[data-theme="dark"] .app-shell {
     display: flex;
@@ -479,7 +479,8 @@ html[data-theme="dark"] .content > .view {
     box-shadow: 0 8px 24px rgb(2 6 23 / 65%);
     display: grid;
     gap: 3px;
-    grid-template-columns: repeat(8, minmax(0, 1fr));
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
     left: 10px;
     padding: 4px;
     position: fixed;
@@ -495,7 +496,7 @@ html[data-theme="dark"] .content > .view {
     text-align: center;
   }
 
-  /* 六列的 dock 没有左缘可标，选中态由底色和强调色图标表示。 */
+  /* 横排的 dock 没有左缘可标，选中态由底色和强调色图标表示。 */
   html[data-theme="dark"] .nav-link.active::after {
     display: none;
   }
