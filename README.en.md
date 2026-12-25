@@ -570,10 +570,12 @@ theme packs.
 - Admin APIs are same-origin and require `x-admin-token`; compatibility `/v1/*`
   APIs are intentionally CORS-enabled for downstream clients.
 - Admin authentication is rate limited: a single source backs off exponentially
-  after 5 consecutive failures (1s, doubling to 60s), and more than 100 failures
-  per minute puts every remote caller into a 30s cooldown. Already-verified
-  tokens are answered from cache and are never throttled. Loopback callers are
-  always exempt, so an operator cannot be locked out of their own console.
+  after 5 consecutive failures (1s, doubling to 60s), and 100 failures within a
+  minute put every remote caller into a 30s cooldown. Already-verified tokens
+  are answered from cache and are never throttled. Loopback callers skip the
+  per-source backoff and are counted separately, so a remote flood cannot lock
+  an operator out of their own console; 100 loopback failures within a minute
+  still trigger the same 30s cooldown.
 - Behind a reverse proxy, set `admin.client_ip_header` to the header your proxy
   overwrites (e.g. `x-forwarded-for`); otherwise every request looks like one
   source. **Only set it when a proxy really does overwrite that header** — it is
