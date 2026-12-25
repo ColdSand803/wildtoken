@@ -103,8 +103,6 @@ func AdminUpdateGroup(state *appstate.State) http.HandlerFunc {
 			return
 		}
 
-		// 改名不影响路由，但控制台会在渠道旁显示分组名，所以清掉它的缓存视图。
-		state.ModelsCache.Invalidate()
 		apperr.WriteJSON(w, http.StatusOK, group)
 	}
 }
