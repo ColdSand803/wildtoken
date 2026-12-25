@@ -90,7 +90,7 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
 
-      # CLI targets remain pure Go; the desktop application is built on macOS.
+      # CLI 目标都是纯 Go；桌面应用在 macOS 上另行构建。
       - name: Build every release target
         shell: bash
         env:
@@ -214,12 +214,9 @@ jobs:
             '.object == "list" and (.data | type == "array")' \
             "$RUNNER_TEMP/wildtoken-models.json" >/dev/null
 
-          # The detail endpoint returns the token in full, on purpose: the
-          # console lets an operator copy a credential back out at any time,
-          # which is why the plaintext is stored alongside the digest. This
-          # asserted the opposite and had been failing since that feature
-          # landed. Asserted in its current direction so a change either way
-          # is caught rather than only one of them.
+          # 详情接口有意返回完整令牌：控制台允许管理员随时把凭证再复制出来，明文
+          # 和摘要一起存就是为了这个。这里原先断言的是相反的结果，那个功能上线后
+          # 就一直失败。现在按当前行为断言，往哪边变都能发现。
           curl --fail --silent --show-error \
             --header "x-admin-token: $admin_token" \
             "http://127.0.0.1:3110/api/admin/tokens/$token_id" \
@@ -228,8 +225,8 @@ jobs:
             '.token == $token and (.token_preview | strings | length > 0)' \
             "$RUNNER_TEMP/wildtoken-token-detail.json" >/dev/null
 
-          # The endpoint is behind the admin credential, so that is the part
-          # worth holding: without the header it must not answer at all.
+          # 这个接口靠管理员凭证保护，要守住的正是这一点：不带请求头时什么都不能
+          # 返回。
           unauthorized_detail_status="$(curl --silent --show-error \
             --output /dev/null \
             --write-out '%{http_code}' \

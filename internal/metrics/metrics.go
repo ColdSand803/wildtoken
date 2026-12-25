@@ -1,4 +1,4 @@
-// Package metrics tracks in-process counters the admin console reports.
+// Package metrics 维护控制台展示的进程内计数器。
 package metrics
 
 import (
@@ -7,16 +7,16 @@ import (
 	"time"
 )
 
-// sseRecentDisconnectWindow bounds the rolling disconnect count.
+// sseRecentDisconnectWindow 是滚动统计断开次数的时间窗口。
 const sseRecentDisconnectWindow = 10 * time.Minute
 
-// disconnectBucket counts the disconnects recorded during one whole second.
+// disconnectBucket 记录一个整秒内的断开次数。
 type disconnectBucket struct {
 	second int64
 	count  uint64
 }
 
-// Snapshot is a consistent read of every counter.
+// Snapshot 是对所有计数器的一次一致读取。
 type Snapshot struct {
 	ActiveSSEStreams          uint64
 	SSECompletedTotal         uint64
@@ -43,7 +43,7 @@ type Snapshot struct {
 	CleanupLastRowsCleared         uint64
 }
 
-// Runtime holds the live counters. The zero value is ready to use.
+// Runtime 保存实时计数器，零值即可直接使用。
 type Runtime struct {
 	activeSSEStreams          atomic.Uint64
 	sseCompletedTotal         atomic.Uint64
@@ -69,11 +69,9 @@ type Runtime struct {
 	cleanupLastRowsCleared         atomic.Uint64
 
 	recentMu sync.Mutex
-	// recentSSEDisconnects counts per whole second rather than holding a
-	// timestamp per disconnect. A client can open and abandon streams as fast
-	// as it likes, and the window kept every one of them: ten minutes of that
-	// was hundreds of megabytes of timestamps for a number the console renders
-	// as one integer. Counting by second bounds it to the window's length.
+	// recentSSEDisconnects 按整秒计数，不为每次断开保存时间戳。客户端反复打开又
+	// 丢弃流的速度不受限制，以前窗口逐次记录，十分钟就攒下几百 MB 时间戳，而
+	// 控制台只把它显示成一个整数。按秒计数后，条目数以窗口长度为限。
 	recentSSEDisconnects []disconnectBucket
 }
 
@@ -81,7 +79,7 @@ func New() *Runtime { return &Runtime{} }
 
 func (r *Runtime) StartSSEStream() { r.activeSSEStreams.Add(1) }
 
-// FinishSSEStream decrements without wrapping past zero.
+// FinishSSEStream 将计数减一，减到零为止，不会回绕。
 func (r *Runtime) FinishSSEStream() {
 	for {
 		current := r.activeSSEStreams.Load()
@@ -107,8 +105,8 @@ func (r *Runtime) RecordSSEClientDisconnect() {
 	second := now.Unix()
 	if last := len(r.recentSSEDisconnects) - 1; last >= 0 &&
 		r.recentSSEDisconnects[last].second >= second {
-		// A clock stepping backwards must not break the ascending order the
-		// window relies on, so an out-of-order tick joins the newest bucket.
+		// 窗口要求桶按时间升序，时钟回拨也不能打乱，所以时间倒退的这次断开并入
+		// 最新的桶。
 		r.recentSSEDisconnects[last].count++
 		return
 	}
@@ -120,7 +118,7 @@ func (r *Runtime) RecordSSEUpstreamError() { r.sseUpstreamErrorsTotal.Add(1) }
 
 func (r *Runtime) RecordLogEnqueue() { r.logQueueDepth.Add(1) }
 
-// RecordLogDequeue subtracts without wrapping past zero.
+// RecordLogDequeue 从计数中减去 count，减到零为止，不会回绕。
 func (r *Runtime) RecordLogDequeue(count uint64) {
 	for {
 		current := r.logQueueDepth.Load()
@@ -176,7 +174,7 @@ func (r *Runtime) FinishCleanup(success bool, duration time.Duration) {
 	r.cleanupActive.Store(false)
 }
 
-// Snapshot reads every counter, pruning the rolling disconnect window first.
+// Snapshot 先清理断开次数的滚动窗口，再读取所有计数器。
 func (r *Runtime) Snapshot() Snapshot {
 	r.recentMu.Lock()
 	r.pruneRecentLocked(time.Now())
@@ -213,8 +211,7 @@ func (r *Runtime) Snapshot() Snapshot {
 	}
 }
 
-// pruneRecentLocked drops disconnects that fell out of the window. The caller
-// must hold recentMu.
+// pruneRecentLocked 丢弃已滑出窗口的断开记录。调用方必须持有 recentMu。
 func (r *Runtime) pruneRecentLocked(now time.Time) {
 	cutoff := now.Add(-sseRecentDisconnectWindow).Unix()
 	dropped := 0
@@ -225,8 +222,8 @@ func (r *Runtime) pruneRecentLocked(now time.Time) {
 	if dropped == 0 {
 		return
 	}
-	// The window holds one bucket per second at most, so moving the survivors
-	// to the front is cheap and keeps the backing array from creeping forward.
+	// 窗口每秒最多一个桶，把留下的桶挪到最前面开销很小，也免得切片在底层数组里
+	// 不断后移。
 	r.recentSSEDisconnects = append(r.recentSSEDisconnects[:0],
 		r.recentSSEDisconnects[dropped:]...)
 }

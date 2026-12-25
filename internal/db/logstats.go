@@ -9,16 +9,14 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/models"
 )
 
-// slowDBOperationThreshold is how long a statement may run before the runtime
-// metrics count it as slow.
+// slowDBOperationThreshold 是慢操作的门槛：语句跑到这么久，运行指标就把它计为
+// 慢操作。
 const slowDBOperationThreshold = time.Second
 
-// QueryTokenUsage aggregates one window: stats_hourly for its whole hours, the
-// logs for the part hours at its edges. Custom bounds are UTC timestamps and
-// form a half-open interval [startAt, endAt).
+// QueryTokenUsage 汇总一个窗口：整小时读 stats_hourly，两端不足一小时的部分读
+// 日志。自定义边界是 UTC 时间戳，构成半开区间 [startAt, endAt)。
 //
-// Requests leave out retried attempts; tokens do not, since the attempt spent
-// them.
+// 请求数不含被重试取代的尝试；token 照算，因为那次尝试确实花掉了。
 func QueryTokenUsage(ctx context.Context, database *sql.DB, window LogTopWindow,
 	startAt, endAt string) (models.TokenUsageWindowOut, error) {
 	span, err := resolveStatsSpan(window, startAt, endAt, time.Now())
@@ -38,12 +36,11 @@ func QueryTokenUsage(ctx context.Context, database *sql.DB, window LogTopWindow,
 	}, nil
 }
 
-// TokenUsageWindows reports the dashboard's five standard windows. todayStart
-// is the operator's midnight as a UTC timestamp; empty means the server's.
+// TokenUsageWindows 给出看板的五个标准窗口。todayStart 是管理员的零点，用 UTC
+// 时间戳表示；留空则用服务器的零点。
 //
-// Each window is a few hundred stats_hourly rows at most, so they are read on
-// demand. A cache rebuilt from the logs every minute cost 1.9 s a rebuild at
-// 180 days of traffic.
+// 每个窗口最多几百行 stats_hourly，所以用到时现读。原先的缓存每分钟从日志重建
+// 一次，180 天的流量下每次要 1.9 秒。
 func TokenUsageWindows(ctx context.Context, database *sql.DB,
 	todayStart string) (models.TokenUsageStatsOut, error) {
 	var out models.TokenUsageStatsOut
@@ -66,8 +63,8 @@ func TokenUsageWindows(ctx context.Context, database *sql.DB,
 	return out, nil
 }
 
-// LogCounts reports how many log rows there are, and how many arrived in the
-// last 24 hours: rows, attempts included, as the settings page labels them.
+// LogCounts 返回日志共有多少行、最近 24 小时来了多少行：数的是行，包括各次尝试，
+// 与设置页的标注一致。
 func LogCounts(ctx context.Context, database *sql.DB) (total, lastDay int64, err error) {
 	err = database.QueryRowContext(ctx, `SELECT
             (SELECT COUNT(*) FROM request_logs),
@@ -79,17 +76,16 @@ func LogCounts(ctx context.Context, database *sql.DB) (total, lastDay int64, err
 	return total, lastDay, nil
 }
 
-// localDayStartUnixSeconds is midnight in the server's local zone, because the
-// console's "today" card is read by an operator in that zone.
+// localDayStartUnixSeconds 是服务器本地时区的零点，因为看控制台「今天」卡片的
+// 管理员就在这个时区。
 func localDayStartUnixSeconds(now time.Time) int64 {
 	local := now.Local()
 	dayStart := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, local.Location())
 	return dayStart.Unix()
 }
 
-// RecentOneMinuteLogCount counts successful (2xx) request logs in the strict
-// trailing 60-second window. Only 2xx responses count toward RPM, matching the
-// log-page rate display.
+// RecentOneMinuteLogCount 统计刚过去的 60 秒内成功（2xx）的请求日志，窗口严格按
+// 60 秒算。只有 2xx 响应计入 RPM，与日志页显示的速率一致。
 func RecentOneMinuteLogCount(ctx context.Context, database *sql.DB) (int64, error) {
 	var count int64
 	err := database.QueryRowContext(ctx, `SELECT COUNT(*) FROM request_logs
@@ -101,8 +97,7 @@ func RecentOneMinuteLogCount(ctx context.Context, database *sql.DB) (int64, erro
 	return count, nil
 }
 
-// RecentLogRate is the successful request and token totals in the strict
-// trailing 60-second window.
+// RecentLogRate 是刚过去的 60 秒内成功请求的数量和 token 总数，窗口严格按 60 秒算。
 type RecentLogRate struct {
 	RequestCount int64
 	TotalTokens  int64
@@ -123,8 +118,8 @@ func RecentOneMinuteLogRate(ctx context.Context, database *sql.DB) (RecentLogRat
 	return rate, nil
 }
 
-// RecentLogRateBuckets seeds the live window from committed logs, including
-// the cutoff second. The timestamp is shared with the writer's window.
+// RecentLogRateBuckets 用已提交的日志初始化实时窗口，包含 cutoff 那一秒。
+// 写入器的窗口用的是同一个时间戳。
 func RecentLogRateBuckets(ctx context.Context, database *sql.DB, cutoff time.Time) (map[int64]RecentLogRate, error) {
 	rows, err := database.QueryContext(ctx, `SELECT unixepoch(created_at), COUNT(*), COALESCE(SUM(total_tokens), 0)
           FROM request_logs

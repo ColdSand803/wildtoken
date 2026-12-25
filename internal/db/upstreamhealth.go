@@ -9,8 +9,8 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/apperr"
 )
 
-// UpstreamHealthBucketOut is one hour of a channel's traffic: how many requests
-// were attempted, how many failed, and the average latency of timed rows.
+// UpstreamHealthBucketOut 是渠道一小时的流量：尝试了多少请求，失败了多少，以及
+// 有耗时记录的行的平均延迟。
 type UpstreamHealthBucketOut struct {
 	BucketEpoch int64   `json:"bucket_epoch"`
 	Total       int64   `json:"total"`
@@ -18,11 +18,10 @@ type UpstreamHealthBucketOut struct {
 	AvgMs       float64 `json:"avg_ms"`
 }
 
-// UpstreamHealthOut aggregates one channel's trailing window.
+// UpstreamHealthOut 汇总一个渠道在最近时间窗内的情况。
 //
-// SuccessRate and AvgMs summarise the whole window; Buckets carries the hourly
-// series the console draws as a mini trend. SuccessRate uses the same error
-// definition as the dashboard: no status code, or anything outside 2xx.
+// SuccessRate 和 AvgMs 概括整个时间窗；Buckets 是按小时的序列，控制台用它画迷你
+// 趋势图。SuccessRate 的错误口径与看板相同：没有状态码，或状态码不是 2xx。
 type UpstreamHealthOut struct {
 	UpstreamID  int64                     `json:"upstream_id"`
 	Total       int64                     `json:"total"`
@@ -32,22 +31,20 @@ type UpstreamHealthOut struct {
 	Buckets     []UpstreamHealthBucketOut `json:"buckets"`
 }
 
-// UpstreamHealthHistory reports per-channel hourly health over the trailing
-// hours, computed straight from request_logs. Computing on read keeps the
-// write path free of bookkeeping and stays cheap because the window is short
-// and grouped in SQL.
+// UpstreamHealthHistory 给出各渠道最近 hours 小时的逐小时健康状况，直接从
+// request_logs 算出。读时计算让写入路径不必额外记账；时间窗短，又在 SQL 里分组，
+// 开销也不大。
 //
-// offsetSeconds is the operator's UTC offset. Hours are aligned to it, which
-// only shows in a zone with a fractional offset: UTC+5:30 read UTC's hours as
-// half past.
+// offsetSeconds 是管理员时区相对 UTC 的偏移。小时按它对齐，只有偏移不是整小时的
+// 时区才看得出区别：以前 UTC+5:30 看到的 UTC 整点都落在半点上。
 func UpstreamHealthHistory(ctx context.Context, database *sql.DB, hours,
 	offsetSeconds int64) (map[int64]*UpstreamHealthOut, error) {
 	hours = min(max(hours, 1), 24*7)
 	cutoff := fmt.Sprintf("-%d hours", hours)
 
-	// In a whole-hour zone the buckets are stats_hourly's own hours, so it
-	// answers them, the logs only the part hour at the start. A +05:30 zone's
-	// hours straddle two of them and are counted from the logs.
+	// 在整小时偏移的时区里，桶就是 stats_hourly 的小时，所以由它给出，日志只补
+	// 开头不满一小时的部分。+05:30 时区的一个小时横跨 stats_hourly 的两个小时，
+	// 要从日志统计。
 	query := `
 		SELECT upstream_id,
 			((CAST(strftime('%s', created_at) AS INTEGER) + ?) / 3600) * 3600 - ? AS bucket_epoch,
@@ -106,8 +103,8 @@ func UpstreamHealthHistory(ctx context.Context, database *sql.DB, hours,
 		if entry.Total > 0 {
 			entry.SuccessRate = float64(entry.Total-entry.Errors) / float64(entry.Total)
 		}
-		// Buckets only carry averages, so the window average is weighted by
-		// each bucket's request count — close enough for a console summary.
+		// 桶里只有平均值，所以整个时间窗的平均值按各桶的请求数加权，用作控制台
+		// 摘要已经够准。
 		var weighted, timedRequests float64
 		for _, bucket := range entry.Buckets {
 			if bucket.AvgMs > 0 {

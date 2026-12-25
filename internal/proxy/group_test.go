@@ -11,8 +11,7 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/models"
 )
 
-// joinGroup puts a channel in a group, replacing the default membership the
-// schema backfilled.
+// joinGroup 把渠道放进指定分组，替换掉迁移时补上的默认归属。
 func joinGroup(t *testing.T, database *sql.DB, upstreamName string, groupIDs ...int64) {
 	t.Helper()
 	var upstreamID int64
@@ -65,7 +64,7 @@ func TestATokenOnlyReachesItsOwnGroupsChannels(t *testing.T) {
 	joinGroup(t, database, "shared-model-default", models.DefaultGroupID)
 	joinGroup(t, database, "shared-model-team", teamID)
 
-	// The same model exists in both groups, so only membership can decide.
+	// 两个分组里有同一个模型，选哪个渠道只能看分组归属。
 	if selection := selectInGroup(t, database, models.DefaultGroupID, "shared"); selection == nil ||
 		selection.Upstream.Name != "shared-model-default" {
 		t.Fatalf("default group selected %+v, want its own channel", selection)
@@ -83,7 +82,7 @@ func TestAModelServedOnlyByAnotherGroupIsUnroutable(t *testing.T) {
 	insertUpstream(t, database, "team-only", []string{"exclusive-model"}, 100, 100, true)
 	joinGroup(t, database, "team-only", teamID)
 
-	// Strict isolation: the default group gets no route rather than falling back.
+	// 严格隔离：默认分组拿不到路由，也不会退回到别的分组。
 	if selection := selectInGroup(t, database, models.DefaultGroupID,
 		"exclusive-model"); selection != nil {
 		t.Errorf("isolation leaked: default group reached %q", selection.Upstream.Name)
@@ -115,7 +114,7 @@ func TestAnExplicitChannelSelectorCannotEscapeTheGroup(t *testing.T) {
 	insertUpstream(t, database, "team-only", []string{"model"}, 100, 100, true)
 	joinGroup(t, database, "team-only", teamID)
 
-	// A selector is a routing hint, not a way around isolation.
+	// 选择器只是路由提示，绕不开隔离。
 	for _, selector := range []string{"team-only", "1"} {
 		selection, err := SelectUpstream(context.Background(), database, NewRoutingCache(),
 			NewAutoWeightManager(), testPolicy(), &selector, ptr("model"),
@@ -128,7 +127,7 @@ func TestAnExplicitChannelSelectorCannotEscapeTheGroup(t *testing.T) {
 		}
 	}
 
-	// The owning group still routes through the same selector.
+	// 渠道所属的分组用同一个选择器，仍能路由到它。
 	selector := "team-only"
 	selection, err := SelectUpstream(context.Background(), database, NewRoutingCache(),
 		NewAutoWeightManager(), testPolicy(), &selector, ptr("model"), teamID, nil)
@@ -143,8 +142,7 @@ func TestAnExplicitChannelSelectorCannotEscapeTheGroup(t *testing.T) {
 func TestExistingChannelsAreBackfilledIntoTheDefaultGroup(t *testing.T) {
 	database := testDB(t)
 
-	// Insert a channel the way a pre-groups database would have, with no
-	// membership row, then re-run the schema migration.
+	// 像还没有分组的旧库那样插入一个渠道，不带归属行，再重跑一遍迁移。
 	if _, err := database.Exec(`INSERT INTO upstreams
         (name, base_url, model_names, model_prefixes, model_mappings,
          priority, weight, auto_weight_enabled, enabled, extra_headers, timeout_seconds)
@@ -159,7 +157,7 @@ func TestExistingChannelsAreBackfilledIntoTheDefaultGroup(t *testing.T) {
 		t.Fatalf("re-run migration: %v", err)
 	}
 
-	// An upgraded database routes exactly as it did before groups existed.
+	// 升级后的库，路由结果和有分组之前完全一样。
 	if selection := selectInGroup(t, database, models.DefaultGroupID,
 		"legacy-model"); selection == nil {
 		t.Error("a pre-groups channel was not reachable from the default group")
@@ -183,8 +181,8 @@ func TestDeletingAGroupMovesItsTokensToTheDefault(t *testing.T) {
 		t.Fatalf("delete group: %v (deleted=%v)", err, deleted)
 	}
 
-	// A token pointing at a deleted group would reach no channel at all, which
-	// reads as a routing bug, so it moves to the default group instead.
+	// 令牌若还指着已删的分组，就一个渠道也到不了，看上去像路由出了错，所以改归
+	// 默认分组。
 	var groupID int64
 	if err := database.QueryRow(
 		"SELECT group_id FROM api_tokens WHERE name = 'scoped'").Scan(&groupID); err != nil {
@@ -194,7 +192,7 @@ func TestDeletingAGroupMovesItsTokensToTheDefault(t *testing.T) {
 		t.Errorf("token group = %d, want the default group", groupID)
 	}
 
-	// The default group itself is protected.
+	// 默认分组本身受保护，不能删。
 	if _, err := db.DeleteGroup(ctx, database, models.DefaultGroupID); err == nil {
 		t.Error("the default group was deleted")
 	}

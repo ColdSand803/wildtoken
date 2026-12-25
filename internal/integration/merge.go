@@ -48,8 +48,8 @@ func unambiguous(v *hujson.Value) error {
 	return nil
 }
 
-// Merge patches only requested fields. Pi model arrays merge by ID; other
-// providers, metadata and JSONC comments remain in the original document.
+// Merge 只改要求的字段。Pi 的模型数组按 ID 合并；其他提供商、元数据和 JSONC
+// 注释都留在原文档里。
 func Merge(original []byte, desired map[string]any, replace bool) ([]byte, []string, error) {
 	if len(original) == 0 {
 		original = []byte("{}\n")

@@ -1,12 +1,9 @@
 ---
-# Accepted zizmor findings, with the reasoning. Anything not listed here is a
-# real finding and should be fixed rather than appended to this file.
+# 已接受的 zizmor 检查项和理由。没列在这里的都是真问题，应该修掉，不要往这里加。
 rules:
-  # Every workflow in this repository references actions by mutable major tag
-  # (actions/checkout@v7, actions/setup-go@v6, ...). Hash pinning is the safer
-  # default and is worth doing, but it is a repository-wide change that also
-  # needs an update bot to stay current, so it is tracked separately instead of
-  # being applied to whichever file was edited most recently.
+  # 本仓库的工作流都按可变的主版本标签引用 action（actions/checkout@v7、
+  # actions/setup-go@v6……）。固定到提交哈希更安全，也值得做，但那要改遍整个仓库，
+  # 还得有更新机器人才能保持最新，所以单独跟进，不在碰巧改到的文件里零散地改。
   unpinned-uses:
     config:
       policies:

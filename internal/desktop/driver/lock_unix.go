@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-// Package driver contains desktop operating-system operations.
+// Package driver 封装桌面版用到的操作系统功能。
 package driver
 
 import (
@@ -9,8 +9,8 @@ import (
 	"syscall"
 )
 
-// Lock prevents two desktop instances from initializing the same database.
-// Closing the returned file releases it; the lock file is never unlinked.
+// Lock 防止两个桌面实例初始化同一个数据库。关闭返回的文件就会释放锁；锁文件本身
+// 从不删除。
 func Lock(path string) (*os.File, error) {
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {

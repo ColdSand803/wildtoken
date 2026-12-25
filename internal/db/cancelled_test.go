@@ -5,8 +5,7 @@ import (
 	"testing"
 )
 
-// A client that hangs up is not a failed request: 499 counts apart, in the
-// overview and in the calendar.
+// 客户端断开不算请求失败：概览和日历里，499 都单独计数。
 func TestAClientHangingUpIsNotAFailure(t *testing.T) {
 	database := memoryDB(t)
 	ctx := context.Background()
@@ -57,8 +56,7 @@ func TestAClientHangingUpIsNotAFailure(t *testing.T) {
 	}
 }
 
-// An older calendar counted 499s as errors. Upgrading moves the ones its logs
-// still show to the new column, once.
+// 旧版日历把 499 也算作错误。升级时，日志里还查得到的那些挪到新列，只挪一次。
 func TestUpgradingMovesCountedCancellationsOutOfTheErrors(t *testing.T) {
 	database := memoryDB(t)
 	ctx := context.Background()
@@ -72,8 +70,8 @@ func TestUpgradingMovesCountedCancellationsOutOfTheErrors(t *testing.T) {
             errors INTEGER NOT NULL DEFAULT 0, total_tokens INTEGER NOT NULL DEFAULT 0)`); err != nil {
 		t.Fatal(err)
 	}
-	// Hour ten: three requests, two 499s and a 502, all three counted as errors.
-	// Hour eleven has no logs left, so it keeps what it had.
+	// 10 点：三个请求，两个 499、一个 502，三个都算作了错误。11 点的日志已经
+	// 没了，所以保持原样。
 	if _, err := database.Exec(`INSERT INTO usage_hourly VALUES (?, 3, 3, 0), (?, 5, 2, 0)`,
 		ten, ten+3600); err != nil {
 		t.Fatal(err)

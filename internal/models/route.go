@@ -2,17 +2,14 @@ package models
 
 import "strings"
 
-// ProxyPath is the part of a downstream URL that names the endpoint, with the
-// /v1 prefix and any surrounding slashes removed: "chat/completions".
+// ProxyPath 是下游 URL 里指明端点的部分，去掉了 /v1 前缀和首尾的斜杠，例如
+// "chat/completions"。
 //
-// Every decision that depends on which endpoint was addressed derives it from
-// here. Deriving it separately is what let /v1//messages be read two ways at
-// once — chi does not normalise paths, so a caller can send one, and the
-// authenticating middleware and the forwarding code then disagreed about
-// whether it was the Anthropic route.
+// 凡是取决于访问哪个端点的判断，都从这里得出。以前各处自行推导，/v1//messages
+// 同时有了两种读法：chi 不规整路径，调用方可以发来这种写法，鉴权中间件和转发
+// 代码对它是不是 Anthropic 路由就得出了不同结论。
 //
-// The prefix is matched as a whole segment, so a path like /v1beta/... keeps
-// its first segment rather than being left as "beta/...".
+// 前缀按整段匹配，/v1beta/... 这样的路径会保留第一段，不会只剩 "beta/..."。
 func ProxyPath(urlPath string) string {
 	trimmed := strings.Trim(urlPath, "/")
 	if trimmed == "v1" {
@@ -24,29 +21,26 @@ func ProxyPath(urlPath string) string {
 	return strings.Trim(trimmed, "/")
 }
 
-// IsAnthropicMessages reports whether a proxy path addresses the Anthropic
-// Messages API, which authenticates with x-api-key and speaks its own error
-// shape.
+// IsAnthropicMessages 判断代理路径是否指向 Anthropic Messages API。这个 API 用
+// x-api-key 鉴权，错误格式也自成一套。
 //
-// Sub-resources such as messages/count_tokens belong to it too. Matching only
-// the bare path refused Claude Code's x-api-key on count_tokens, and forwarded
-// the channel key there as a Bearer token Anthropic does not accept.
+// messages/count_tokens 等子资源也算在内。以前只匹配 messages 本身，于是拒绝了
+// Claude Code 在 count_tokens 上带的 x-api-key，还把渠道 Key 当成 Bearer 令牌
+// 转发过去，而 Anthropic 不接受。
 func IsAnthropicMessages(proxyPath string) bool {
 	return proxyPath == "messages" || strings.HasPrefix(proxyPath, "messages/")
 }
 
-// ProxyEndpointAllowed reports whether the gateway relays a request: the
-// inference endpoints, and nothing that manages an upstream account's state.
+// ProxyEndpointAllowed 判断网关是否转发这个请求：只转发推理端点，管理上游账号
+// 状态的一律不转发。
 //
-// Every path under /v1 used to pass through. Files, batches, fine-tuning jobs
-// and the like belong to the upstream account every token shares, and the
-// gateway has no owner for them: any token could list, download and delete
-// what another had stored. Speech reports no usage, so under a quota it was
-// free. A stored response is still reachable by its id, which only the
-// request that created it holds.
+// 以前 /v1 下的所有路径都会放行。文件、批处理、微调任务之类属于上游账号，而账号
+// 由所有令牌共用，网关也不知道它们归谁：任何令牌都能列出、下载、删除别的令牌
+// 存的东西。语音合成不报告用量，在额度限制下等于免费。已存储的响应仍可按 id
+// 访问，而 id 只有创建它的请求才持有。
 func ProxyEndpointAllowed(method, proxyPath string) bool {
-	// URL.Path is already decoded once; a remaining escape or backslash can
-	// acquire another meaning at the next proxy.
+	// URL.Path 已经解码过一次；剩下的转义符或反斜杠，到了下一层代理可能又有
+	// 别的含义。
 	if strings.ContainsAny(proxyPath, "%\\?#") {
 		return false
 	}

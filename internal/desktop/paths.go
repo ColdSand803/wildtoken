@@ -1,4 +1,4 @@
-// Package desktop owns the desktop launch layout, separate from CLI defaults.
+// Package desktop 规定桌面版启动时的目录布局，与 CLI 的默认值分开。
 package desktop
 
 import (
@@ -51,7 +51,7 @@ func (p paths) prepare() error {
 		filepath.Join(p.data, "config", "default.toml"))
 }
 
-// Link publishes a complete initial config without replacing an existing one.
+// 用 Link 放置初始配置：文件一出现就是完整的，也不会覆盖已有的。
 func seedConfig(source, target string) error {
 	if _, err := os.Lstat(target); err == nil {
 		return nil
@@ -83,8 +83,8 @@ func seedConfig(source, target string) error {
 }
 
 func (p paths) loadSettings() (config.Settings, error) {
-	// All relative writable paths, including SQLite URIs and .env overrides,
-	// start in this fixed user directory, never in Finder's working directory.
+	// 所有可写的相对路径（包括 SQLite URI 和 .env 里覆盖的）都从这个固定的用户
+	// 目录算起，不会落到 Finder 的工作目录里。
 	if err := os.Chdir(p.data); err != nil {
 		return config.Settings{}, err
 	}

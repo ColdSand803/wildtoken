@@ -16,16 +16,16 @@ func postJSON(body string) *http.Request {
 	return request
 }
 
-// TestChannelPayloadsTolerateTheSharedConsoleForm guards the regression that
-// broke channel creation: the console serves create and update from one form,
-// so it always posts clear_api_key, which only the update payload declares.
+// TestChannelPayloadsTolerateTheSharedConsoleForm 防止渠道创建再次失败：
+// 控制台的新建和更新共用一张表单，总会带上 clear_api_key，而只有更新的载荷
+// 声明了这个字段。
 func TestChannelPayloadsTolerateTheSharedConsoleForm(t *testing.T) {
 	body := `{"name":"ch","base_url":"https://example.test","api_key":"sk-x",
         "model_names":["m"],"model_prefixes":[],"model_mappings":{},
         "priority":100,"weight":100,"auto_weight_enabled":true,"enabled":true,
         "extra_headers":{},"timeout_seconds":300,"clear_api_key":false}`
 
-	// Creation decodes into UpstreamIn, which has no clear_api_key field.
+	// 创建时解码到 UpstreamIn，它没有 clear_api_key 字段。
 	create := models.DefaultUpstreamIn()
 	if err := decodeJSON(httptest.NewRecorder(), postJSON(body), &create); err != nil {
 		t.Fatalf("creation rejected the shared form: %v", err)
@@ -34,7 +34,7 @@ func TestChannelPayloadsTolerateTheSharedConsoleForm(t *testing.T) {
 		t.Errorf("creation decoded incorrectly: %+v", create)
 	}
 
-	// The update payload declares it, and must honor the value.
+	// 更新的载荷声明了它，必须按提交的值生效。
 	update := models.UpstreamUpdate{UpstreamIn: models.DefaultUpstreamIn()}
 	if err := decodeJSON(httptest.NewRecorder(), postJSON(strings.Replace(body,
 		`"clear_api_key":false`, `"clear_api_key":true`, 1)), &update); err != nil {
@@ -45,8 +45,8 @@ func TestChannelPayloadsTolerateTheSharedConsoleForm(t *testing.T) {
 	}
 }
 
-// TestStrictPayloadsStillRejectUnknownFields keeps the endpoints that the Rust
-// original marked deny_unknown_fields from silently accepting a typo.
+// TestStrictPayloadsStillRejectUnknownFields 防止 Rust 原版标了
+// deny_unknown_fields 的那些接口悄悄接受拼错的字段。
 func TestStrictPayloadsStillRejectUnknownFields(t *testing.T) {
 	for _, testCase := range []struct {
 		name   string
@@ -70,7 +70,7 @@ func TestStrictPayloadsStillRejectUnknownFields(t *testing.T) {
 			if err := decodeStrictJSON(httptest.NewRecorder(), postJSON(testCase.body), testCase.target()); err == nil {
 				t.Error("an unknown field was accepted")
 			}
-			// The same body without the typo must still decode.
+			// 同一份正文去掉拼错的字段后，仍要能解码。
 			clean := strings.Replace(testCase.body, `,"typo_field":1`, "", 1)
 			if err := decodeStrictJSON(httptest.NewRecorder(), postJSON(clean), testCase.target()); err != nil {
 				t.Errorf("a well-formed body was rejected: %v", err)
@@ -79,9 +79,8 @@ func TestStrictPayloadsStillRejectUnknownFields(t *testing.T) {
 	}
 }
 
-// TestLenientPayloadsIgnoreExtraFields documents that the remaining console
-// payloads accept a superset, matching the Rust structs that were deliberately
-// left without deny_unknown_fields.
+// TestLenientPayloadsIgnoreExtraFields 说明控制台的其余载荷允许带多余字段，与
+// Rust 里有意不加 deny_unknown_fields 的结构体一致。
 func TestLenientPayloadsIgnoreExtraFields(t *testing.T) {
 	for _, testCase := range []struct {
 		name   string
@@ -105,8 +104,8 @@ func TestLenientPayloadsIgnoreExtraFields(t *testing.T) {
 	}
 }
 
-// TestDecodedChannelSurvivesARoundTrip checks that a payload the console posts
-// back after reading a channel still decodes, which is what the edit dialog does.
+// TestDecodedChannelSurvivesARoundTrip 检查控制台读出渠道后再提交回来的载荷仍能
+// 解码，编辑对话框就是这么做的。
 func TestDecodedChannelSurvivesARoundTrip(t *testing.T) {
 	detail := models.UpstreamDetailOut{
 		ID: 1, Name: "ch", BaseURL: "https://example.test",

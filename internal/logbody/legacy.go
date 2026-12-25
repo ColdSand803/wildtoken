@@ -7,16 +7,14 @@ import (
 	"reflect"
 )
 
-// FromLegacy splits a snapshot stored whole as JSON, as logs were before bodies
-// were stored by chunk, into metadata and body.
+// FromLegacy 把整份存成 JSON 的快照拆成元数据和正文；正文切块存储之前，日志就是
+// 整份存的。
 //
-// cleared says the keep-count policy had already dropped the row's bodies;
-// such a snapshot keeps only its metadata.
+// cleared 表示这一行的正文已按保留条数策略清掉，这样的快照只留元数据。
 //
-// The split is checked by rendering it back: anything that does not come out
-// equal to the stored JSON — a body shape from an older release, a field this
-// package does not know — is kept verbatim as metadata, so it still renders
-// exactly as it did. verbatim reports that.
+// 拆完会再拼回去核对：凡是与存下的 JSON 不相等的，比如旧版本的正文格式、这个包
+// 不认识的字段，都整份原样当作元数据保存，输出仍和原来完全一样。verbatim 表示的
+// 就是这种情况。
 func FromLegacy(raw []byte, cleared bool) (snapshot *Snapshot, verbatim bool) {
 	keep := &Snapshot{Meta: compact(raw)}
 
@@ -34,7 +32,7 @@ func FromLegacy(raw []byte, cleared bool) (snapshot *Snapshot, verbatim bool) {
 			}
 		}
 	}
-	// Maps of RawMessage always marshal.
+	// 值为 RawMessage 的 map 序列化不会失败。
 	meta, _ := json.Marshal(fields)
 	split := &Snapshot{Meta: meta, Body: body}
 
@@ -48,7 +46,7 @@ func FromLegacy(raw []byte, cleared bool) (snapshot *Snapshot, verbatim bool) {
 	return split, false
 }
 
-// legacyBody reads the body shapes this package writes, or nil for any other.
+// legacyBody 解析这个包会写出的几种正文格式，其他格式返回 nil。
 func legacyBody(encoded json.RawMessage) *Body {
 	var fields struct {
 		Text       *string `json:"text"`
@@ -82,7 +80,7 @@ func legacyBody(encoded json.RawMessage) *Body {
 	return body
 }
 
-// sameJSON compares two JSON documents by value.
+// sameJSON 按值比较两份 JSON 文档。
 func sameJSON(a, b []byte) bool {
 	var left, right any
 	if json.Unmarshal(a, &left) != nil || json.Unmarshal(b, &right) != nil {
@@ -91,8 +89,7 @@ func sameJSON(a, b []byte) bool {
 	return reflect.DeepEqual(left, right)
 }
 
-// compact strips insignificant whitespace, keeping a verbatim snapshot as
-// small as it can be stored.
+// compact 去掉无意义的空白，让原样保存的快照尽量小。
 func compact(raw []byte) []byte {
 	var out bytes.Buffer
 	if err := json.Compact(&out, raw); err != nil {

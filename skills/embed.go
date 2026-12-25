@@ -1,4 +1,4 @@
-// Package skills embeds the portable agent instructions shipped with the CLI.
+// Package skills 内嵌随 CLI 发布的可移植 Agent 说明。
 package skills
 
 import (

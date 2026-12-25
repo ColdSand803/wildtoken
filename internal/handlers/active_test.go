@@ -10,8 +10,8 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/proxy"
 )
 
-// The count is for a deploy asking from inside the container; a forwarding
-// header claiming loopback does not make a remote caller local.
+// 这个计数是给部署脚本在容器内查询的。转发头自称来自本机，并不能让远程调用方
+// 变成本机。
 func TestActiveCountAnswersOnlyThisMachine(t *testing.T) {
 	state := &appstate.State{ActiveRequests: proxy.NewActiveRegistry()}
 	handle := state.ActiveRequests.Begin(http.MethodPost, "/v1/chat/completions")

@@ -7,9 +7,8 @@ import (
 	"unicode/utf8"
 )
 
-// estimateTextTokens approximates a tokenizer: about four ASCII characters per
-// token and one per other character. Close for English and CJK, high for
-// accented Latin, which is the safer side for a quota.
+// estimateTextTokens 近似分词器：约四个 ASCII 字符算一个 token，其他字符每个算
+// 一个。英文和中日韩文字比较接近，带重音的拉丁字母会偏高；算额度时，偏高更稳妥。
 func estimateTextTokens(text string) int64 {
 	var ascii, other int64
 	for _, r := range text {
@@ -22,8 +21,8 @@ func estimateTextTokens(text string) int64 {
 	return (ascii+3)/4 + other
 }
 
-// estimateDeltaTokens counts the text one streamed event added: content,
-// reasoning and tool-call arguments, in each protocol's shape.
+// estimateDeltaTokens 估算一个流事件新增文本的 token 数：内容、思考和工具调用
+// 参数，按各协议的结构取。
 func estimateDeltaTokens(payload jsonValue) int64 {
 	var tokens int64
 	add := func(value any) {
@@ -59,9 +58,9 @@ func estimateDeltaTokens(payload jsonValue) int64 {
 	return tokens
 }
 
-// estimateRequestTokens approximates a request's prompt from its text. Inline
-// data — a data: URL, or a long run with no whitespace, as base64 is — is
-// skipped: an image costs its provider's rate, not its encoding's length.
+// estimateRequestTokens 根据请求里的文本估算提示词的 token 数。内联数据不算，
+// 包括 data: URL 和像 base64 那样没有空白的长串：图片按提供商的标准计费，不看
+// 编码后的长度。
 func estimateRequestTokens(body []byte) int64 {
 	var request any
 	if err := json.Unmarshal(body, &request); err != nil {
@@ -92,7 +91,7 @@ func estimateRequestTokens(body []byte) int64 {
 	return tokens
 }
 
-// clampTokens narrows an estimate to the log's column type.
+// clampTokens 把估算值收窄到日志列的类型。
 func clampTokens(tokens int64) int32 {
 	return int32(min(max(tokens, 0), math.MaxInt32))
 }

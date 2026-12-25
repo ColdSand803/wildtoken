@@ -12,7 +12,7 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/db"
 )
 
-// bulkStatsResponse mirrors the wire shape the card view consumes.
+// bulkStatsResponse 对应卡片视图读取的响应结构。
 type bulkStatsResponse struct {
 	Stats map[string]struct {
 		Sparkline []struct {
@@ -25,14 +25,13 @@ type bulkStatsResponse struct {
 	} `json:"stats"`
 }
 
-// TestBulkChannelStatsGroupsPerChannel seeds logs for two channels and checks
-// the single bulk response carries each channel's own totals: the card view
-// fires exactly one request for the whole grid, so a grouping mistake here
-// would show every card the same numbers.
+// TestBulkChannelStatsGroupsPerChannel 给两个渠道写入日志，检查批量接口的一次
+// 响应里，各渠道的合计各归各的：卡片视图整个网格只发一个请求，这里分组一错，每
+// 张卡片都会显示同样的数字。
 func TestBulkChannelStatsGroupsPerChannel(t *testing.T) {
 	state := upstreamTestState(t)
 
-	// request_logs.upstream_id carries a foreign key to upstreams.
+	// request_logs.upstream_id 有指向 upstreams 的外键。
 	if _, err := state.DB.Exec(`
 		INSERT INTO upstreams (id, name, base_url) VALUES
 			(1, 'stats-a', 'https://a.example.com'),
@@ -41,9 +40,8 @@ func TestBulkChannelStatsGroupsPerChannel(t *testing.T) {
 		t.Fatalf("seed upstreams: %v", err)
 	}
 
-	// Channel 1: two recent requests inside the 6h sparkline window, half the
-	// prompt tokens served from cache. Channel 2: one old request outside the
-	// window — lifetime totals must still count it while the sparkline must not.
+	// 渠道 1：两个近期请求，都在走势图的 6 小时窗口内，输入 token 有一半来自
+	// 缓存。渠道 2：一个较早的请求，在窗口之外；累计值仍要算上它，走势图不能算。
 	_, err := state.DB.Exec(`
 		INSERT INTO request_logs
 			(created_at, method, path, client_type, upstream_id,
@@ -57,13 +55,12 @@ func TestBulkChannelStatsGroupsPerChannel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("seed logs: %v", err)
 	}
-	// Inserted by hand, so filed into stats_hourly as the log writer would.
+	// 这些行是手工插入的，所以要像日志写入器那样记入 stats_hourly。
 	if err := db.AddStats(context.Background(), state.DB, 1, 4); err != nil {
 		t.Fatalf("add stats: %v", err)
 	}
 
-	// Mount the routes the way the real router does, so the static /stats
-	// path is proven to win over the /{id} parameter route.
+	// 按真实路由的方式挂载，证明静态的 /stats 路径优先于带参数的 /{id} 路由。
 	router := chi.NewRouter()
 	router.Get("/api/admin/upstreams/{id}", AdminGetUpstream(state))
 	router.Get("/api/admin/upstreams/stats", AdminGetUpstreamsStats(state))
@@ -90,7 +87,7 @@ func TestBulkChannelStatsGroupsPerChannel(t *testing.T) {
 	if first.CacheHitRate != 50 {
 		t.Errorf("channel 1 cacheHitRate = %v, want 50", first.CacheHitRate)
 	}
-	// (150+250)/2 requests × 1000 = 200000 tokens per thousand requests.
+	// (150+250)/2 个请求 × 1000 = 每千次请求 200000 token。
 	if first.AvgTokensPer1M != 200000 {
 		t.Errorf("channel 1 avgTokensPer1M = %v, want 200000", first.AvgTokensPer1M)
 	}
@@ -116,7 +113,7 @@ func TestBulkChannelStatsGroupsPerChannel(t *testing.T) {
 		t.Errorf("channel 2 cacheHitRate = %v, want 0", second.CacheHitRate)
 	}
 
-	// The NULL-upstream row must not invent a channel.
+	// upstream_id 为 NULL 的行，不能凭空多出一个渠道。
 	if len(payload.Stats) != 2 {
 		t.Errorf("response has %d channels, want 2", len(payload.Stats))
 	}

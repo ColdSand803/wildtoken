@@ -18,8 +18,7 @@ import (
 
 const legacyKey = "sk-stored-in-the-clear"
 
-// legacyDatabase is a file database from before sealing: one channel whose key
-// sits in the clear.
+// legacyDatabase 建一个还没有加密功能时的文件数据库：里面一条渠道，Key 是明文。
 func legacyDatabase(t *testing.T) (*sql.DB, config.DatabaseSettings, int64) {
 	t.Helper()
 	ctx := context.Background()
@@ -83,7 +82,7 @@ func TestAFirstStartMakesAKeyFileAndSealsWhatWasInTheClear(t *testing.T) {
 		t.Errorf("stored %q, want it sealed", stored)
 	}
 
-	// A restart reads the same file back.
+	// 重启后读的还是同一个密钥文件。
 	if err := setUpSecrets(ctx, database, settings); err != nil {
 		t.Fatal(err)
 	}
@@ -92,8 +91,8 @@ func TestAFirstStartMakesAKeyFileAndSealsWhatWasInTheClear(t *testing.T) {
 	}
 }
 
-// Setting ENCRYPTION_KEY later moves what the key file sealed over to it; the
-// file is then needed only for older backups.
+// 后来设置了 ENCRYPTION_KEY，原先由密钥文件加密的内容会用它重新加密；此后密钥
+// 文件只有打开旧备份才用得到。
 func TestSettingEncryptionKeyLaterMovesTheCredentialsOverToIt(t *testing.T) {
 	database, settings, id := legacyDatabase(t)
 	ctx := context.Background()
@@ -108,7 +107,7 @@ func TestSettingEncryptionKeyLaterMovesTheCredentialsOverToIt(t *testing.T) {
 	keyPath, _ := secretKeyPath(settings)
 	os.Remove(keyPath)
 
-	// Surrounding whitespace is dropped, as faketoken drops it.
+	// 和 faketoken 一样去掉首尾空白。
 	settings.EncryptionKey = " " + settings.EncryptionKey + "\n"
 	if err := setUpSecrets(ctx, database, settings); err != nil {
 		t.Fatalf("ENCRYPTION_KEY alone: %v", err)
@@ -118,8 +117,7 @@ func TestSettingEncryptionKeyLaterMovesTheCredentialsOverToIt(t *testing.T) {
 	}
 }
 
-// Without the key that sealed them, startup stops rather than make a new key
-// over credentials it could never open again.
+// 缺了当初加密用的密钥就中止启动，不另造一把：那些凭证用新密钥永远打不开。
 func TestSealedCredentialsWithoutTheirKeyStopStartup(t *testing.T) {
 	database, settings, id := legacyDatabase(t)
 	ctx := context.Background()
@@ -145,9 +143,9 @@ func TestSealedCredentialsWithoutTheirKeyStopStartup(t *testing.T) {
 	}
 }
 
-// The plaintext is gone from the bytes on disk, not only from the column.
-// Enough channels to fill several pages: with one, an UPDATE alone happened to
-// leave nothing behind, while at 120 a quarter of the keys survived it.
+// 明文要从磁盘上的字节里消失，而不只是从列里消失。渠道数要够填满好几页：只有
+// 一条时，单靠 UPDATE 碰巧什么都不留；到 120 条，四分之一的 Key 在 UPDATE 之后
+// 还留在磁盘上。
 func TestSealingLeavesNoPlaintextInTheDatabaseFiles(t *testing.T) {
 	database, settings, _ := legacyDatabase(t)
 	ctx := context.Background()

@@ -5,8 +5,7 @@ import (
 	"testing"
 )
 
-// A list loaded before an invalidation predates the write that caused it.
-// Stored anyway, it stayed until the next write.
+// 失效之前加载的列表，早于引起失效的那次写入。照样存进缓存，就会一直留到下次写入。
 func TestAListLoadedBeforeAnInvalidationIsNotCached(t *testing.T) {
 	cache := NewModelsListCache()
 

@@ -8,8 +8,8 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/apperr"
 )
 
-// AddLogTokenUsage applies the positive deltas in the log transaction. Cap
-// before adding so SQLite cannot promote an overflowing INTEGER to REAL.
+// AddLogTokenUsage 在写日志的事务里累加 token 用量，增量都是正数。相加前先封顶，
+// 免得 INTEGER 溢出后 SQLite 把它变成 REAL。
 func AddLogTokenUsage(ctx context.Context, tx *sql.Tx, totals map[int64]int64) error {
 	if len(totals) == 1 {
 		for id, used := range totals {

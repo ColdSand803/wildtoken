@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// queryPlan renders EXPLAIN QUERY PLAN's details, one per line.
+// queryPlan 取出 EXPLAIN QUERY PLAN 的 detail，每条一行。
 func queryPlan(t *testing.T, database *sql.DB, query string) string {
 	t.Helper()
 	rows, err := database.QueryContext(context.Background(), "EXPLAIN QUERY PLAN "+query)
@@ -50,8 +50,8 @@ func TestLogClientTypesListsEachTypeOnceInNameOrder(t *testing.T) {
 	}
 }
 
-// The list seeks one index entry per type; a scan would read every log row
-// each time the log page opens.
+// 列客户端类型时，每种只在索引里定位一条；要是扫描，每次打开日志页都得读遍所有
+// 日志行。
 func TestLogClientTypesSeeksTheIndex(t *testing.T) {
 	plan := queryPlan(t, memoryDB(t), logClientTypesQuery)
 	if strings.Contains(plan, "SCAN request_logs") ||
@@ -60,8 +60,8 @@ func TestLogClientTypesSeeksTheIndex(t *testing.T) {
 	}
 }
 
-// A page of one client comes off the index in order. Indexed on client_type
-// alone, a common client's rows were all fetched and sorted per page.
+// 只看一种客户端时，一页日志按索引顺序直接取出。索引只建在 client_type 上的话，
+// 常见客户端每翻一页，都要把它的行全部取出来排序。
 func TestClientFilterPagesWithoutSorting(t *testing.T) {
 	database := memoryDB(t)
 	for _, query := range []string{

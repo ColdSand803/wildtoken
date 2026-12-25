@@ -32,7 +32,7 @@ func TestTrackerRefusesExhaustedQuota(t *testing.T) {
 	if ok {
 		t.Fatal("a token at its limit should be refused")
 	}
-	// A refusal reserves nothing, so it cannot keep the next request out.
+	// 拒绝不预占额度，所以不会挡住下一个请求。
 	if tracked := tracker.Tracked(); tracked != 0 {
 		t.Fatalf("a refused request left %d tokens held", tracked)
 	}
@@ -60,9 +60,8 @@ func TestTrackerBoundsBurstAdmission(t *testing.T) {
 	tracker := NewTracker()
 	limit := limitOf(10 * ProvisionalCost)
 
-	// This is what a check against the stored total alone could not see: every
-	// request of a burst reads the same total, so each one finds the room that
-	// the others have already taken.
+	// 只对照库里累计值的检查看不到这一点：同时涌来的请求读到同一个累计值，各自
+	// 看到的余量其实已经给了别的请求。
 	admitted := 0
 	reservations := make([]Reservation, 0, 100)
 	for range 100 {
@@ -97,8 +96,7 @@ func TestTrackerHoldsMeteredUsageUntilSettled(t *testing.T) {
 	tracker.Meter(1, 1000)
 	reservation.Release()
 
-	// The row has not committed, so the stored total still reads zero. Usage
-	// that is already known has to keep the next request out until it lands.
+	// 日志行还没提交，库里的累计值仍是零。已知的用量在入库之前，必须挡住下一个请求。
 	if _, ok := tracker.Admit(1, 0, limit); ok {
 		t.Fatal("metered usage was not weighed against the limit")
 	}
@@ -166,7 +164,7 @@ func TestTrackerConcurrentAdmission(t *testing.T) {
 	}
 	wg.Wait()
 
-	// Nothing is released, so the cap is exact however the goroutines interleave.
+	// 全程没有释放，所以不论 goroutine 怎样交错，上限都是准确的。
 	if admitted != 10 {
 		t.Fatalf("expected 10 concurrent admissions, got %d", admitted)
 	}
@@ -175,11 +173,9 @@ func TestTrackerConcurrentAdmission(t *testing.T) {
 func TestRetriesAreCoveredByOneReservation(t *testing.T) {
 	tracker := NewTracker()
 
-	// A downstream request that retries takes one reservation and meters each
-	// attempt as its usage becomes known. The attempts run one after another,
-	// so the provisional charge only ever stands in for the one in flight;
-	// this asserts the finished ones are held at their real cost rather than
-	// at another provisional charge each.
+	// 一个会重试的下游请求只预占一次，每次尝试的用量一知道就计入。各次尝试依次
+	// 进行，所以暂估用量只代表在途的那次；这里断言已结束的尝试按实际花费占用，
+	// 而不是每次各占一份暂估用量。
 	reservation, ok := tracker.Admit(1, 0, limitOf(1<<40))
 	if !ok {
 		t.Fatal("a token with room should be admitted")
@@ -188,8 +184,8 @@ func TestRetriesAreCoveredByOneReservation(t *testing.T) {
 		t.Fatalf("outstanding = %d, want one provisional charge", held)
 	}
 
-	tracker.Meter(1, 500) // the attempt that failed
-	tracker.Meter(1, 800) // the attempt that succeeded
+	tracker.Meter(1, 500) // 失败的那次尝试
+	tracker.Meter(1, 800) // 成功的那次尝试
 	reservation.Release()
 
 	if held := tracker.Outstanding(1); held != 1300 {

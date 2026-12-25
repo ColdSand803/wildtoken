@@ -2,5 +2,5 @@
 
 package app
 
-// giveToDirOwner has nothing to do on Windows, which has no owner to hand to.
+// giveToDirOwner 在 Windows 上什么都不做：那里没有属主可交。
 func giveToDirOwner(path, dir string) {}

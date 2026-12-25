@@ -30,7 +30,7 @@ func TestAnExhaustedQuotaIsRefusedBeforeReachingAnUpstream(t *testing.T) {
 	}
 	plaintext := created.Token
 
-	// Just under the limit: the request is still admitted.
+	// 差一点到上限：请求仍然放行。
 	if _, err := database.Exec(
 		"UPDATE api_tokens SET used_tokens = 999999 WHERE id = ?", created.ID); err != nil {
 		t.Fatalf("seed usage: %v", err)
@@ -39,8 +39,8 @@ func TestAnExhaustedQuotaIsRefusedBeforeReachingAnUpstream(t *testing.T) {
 		t.Errorf("a token below its limit got %d, want 200", status)
 	}
 
-	// At the limit exactly: refused. The request that crossed the limit was
-	// already allowed to finish, so the boundary is "used >= limit".
+	// 正好到上限：拒绝。跨过上限的那个请求已经让它跑完了，所以边界是
+	// "used >= limit"。
 	if _, err := database.Exec(
 		"UPDATE api_tokens SET used_tokens = 1000000 WHERE id = ?", created.ID); err != nil {
 		t.Fatalf("seed usage: %v", err)
@@ -50,9 +50,8 @@ func TestAnExhaustedQuotaIsRefusedBeforeReachingAnUpstream(t *testing.T) {
 		t.Fatalf("an exhausted token got %d, want 429", status)
 	}
 
-	// A quota refusal must not look like a bad credential: a client reading
-	// invalid_api_key is expected to stop and have its key replaced, whereas this
-	// is resolved by raising the limit or resetting usage.
+	// 额度拒绝不能看着像凭证错误：读到 invalid_api_key 的客户端理应停下来，等人
+	// 换 Key；额度用完则靠调高上限或重置用量解决。
 	var decoded map[string]any
 	if err := json.Unmarshal(body, &decoded); err != nil {
 		t.Fatalf("decode body: %v", err)
@@ -106,8 +105,7 @@ func TestAQuotaRefusalCarriesBothATopLevelCodeAndTheVendorShape(t *testing.T) {
 				t.Fatalf("decode: %v", err)
 			}
 
-			// A caller written against this proxy branches on the top level and
-			// does not need to know which vendor dialect the route speaks.
+			// 针对本网关编写的调用方按顶层分支，不必知道这条路由说的是哪家的协议。
 			if decoded["code"] != QuotaExhaustedCode {
 				t.Errorf("top-level code = %v, want %s", decoded["code"], QuotaExhaustedCode)
 			}
@@ -115,7 +113,7 @@ func TestAQuotaRefusalCarriesBothATopLevelCodeAndTheVendorShape(t *testing.T) {
 				t.Errorf("top-level message = %v, want %s", decoded["message"], QuotaExhaustedMessage)
 			}
 
-			// A vendor SDK only looks inside error, so that shape has to survive.
+			// 厂商 SDK 只看 error 里面，所以那个格式必须保留。
 			nested, ok := decoded["error"].(map[string]any)
 			if !ok {
 				t.Fatalf("error object missing: %s", recorder.Body.String())
@@ -123,7 +121,7 @@ func TestAQuotaRefusalCarriesBothATopLevelCodeAndTheVendorShape(t *testing.T) {
 			if nested["type"] != route.wantNestedType {
 				t.Errorf("nested type = %v, want %s", nested["type"], route.wantNestedType)
 			}
-			// The figures stay in the nested message where they were before.
+			// 具体数字仍在内层的 message 里，和原来一样。
 			if message, _ := nested["message"].(string); !strings.Contains(message, "1K") {
 				t.Errorf("nested message = %q, want the usage figures", message)
 			}
@@ -146,9 +144,8 @@ func TestAQuotaRefusalIsDistinguishableFromABadKey(t *testing.T) {
 		t.Fatalf("seed usage: %v", err)
 	}
 
-	// A wrong key stays 401 invalid_api_key; an exhausted quota is 429
-	// insufficient_quota. Collapsing the two would make a client give up on a
-	// credential that is merely out of budget.
+	// Key 错误仍是 401 invalid_api_key，额度用完是 429 insufficient_quota。两者
+	// 混为一谈，客户端就会放弃一个只是没了额度的凭证。
 	badStatus, _ := probeDownstream(t, database, "not-a-real-token")
 	if badStatus != http.StatusUnauthorized {
 		t.Errorf("a wrong key got %d, want 401", badStatus)
@@ -169,7 +166,7 @@ func TestAnUnlimitedTokenIsNeverRefusedForQuota(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	// A large total must not trip a limit the token does not have.
+	// 令牌没有上限时，累计值再大也不能触发限制。
 	if _, err := database.Exec(
 		"UPDATE api_tokens SET used_tokens = 999999999999 WHERE id = ?", created.ID); err != nil {
 		t.Fatalf("seed usage: %v", err)
@@ -214,8 +211,7 @@ func TestTheAdmittedRequestCarriesItsQuotaState(t *testing.T) {
 	}
 }
 
-// probeDownstream runs one request through the middleware and reports what the
-// caller would have seen.
+// probeDownstream 让一个请求走一遍中间件，返回调用方会看到的结果。
 func probeDownstream(t *testing.T, database *sql.DB, token string) (int, []byte) {
 	t.Helper()
 	limiter := ratelimit.NewLimiter()
@@ -233,8 +229,7 @@ func TestConcurrentRequestsCannotEachSpendTheLastOfTheQuota(t *testing.T) {
 	database := authTestDB(t)
 	ctx := context.Background()
 
-	// A budget with room for a handful of provisional charges, not for the
-	// fifty callers that arrive at once.
+	// 额度只够放下几笔暂估用量，容不下同时到来的五十个调用方。
 	limit := 4 * quota.ProvisionalCost
 	created, err := db.CreateToken(ctx, database, &models.APITokenIn{
 		Name: "limited", Enabled: true,
@@ -251,8 +246,8 @@ func TestConcurrentRequestsCannotEachSpendTheLastOfTheQuota(t *testing.T) {
 	admitted := make(chan struct{}, 64)
 	handler := RequireDownstream(database, limiter, quota.NewTracker())(http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {
-			// Held open so every caller is in flight at once, which is the
-			// window a check against the stored total alone could not see.
+			// 把请求停在这里，让所有调用方同时在途：只看库里累计值的检查，
+			// 漏掉的就是这个窗口。
 			admitted <- struct{}{}
 			<-release
 			w.WriteHeader(http.StatusOK)
@@ -270,10 +265,8 @@ func TestConcurrentRequestsCannotEachSpendTheLastOfTheQuota(t *testing.T) {
 		})
 	}
 
-	// Every caller has to be decided before any of them is released, or the
-	// ones that finish first hand their budget back and the later arrivals find
-	// room that was never theirs. The refused have reported; the admitted are
-	// parked in the handler.
+	// 必须等每个调用方都有了结论，才能放走任何一个；否则先结束的会把额度还回来，
+	// 后到的就看到本不属于它们的余量。遭拒的已经报了结果，放行的都停在处理函数里。
 	deadline := time.Now().Add(10 * time.Second)
 	for len(statuses)+len(admitted) < 64 {
 		if time.Now().After(deadline) {
@@ -328,16 +321,14 @@ func TestAdmissionWeighsUsageTheStoredTotalDoesNotShowYet(t *testing.T) {
 		t.Fatalf("an unused token got %d, want 200", status)
 	}
 
-	// A request that has finished but whose row is still queued has spent the
-	// budget even though the stored total reads zero. Admitting against the
-	// stored total alone handed the same tokens out twice.
+	// 请求已经结束、日志行还在排队时，额度已经花掉，库里的累计值却仍读作零。
+	// 原先只对照累计值放行，同一批 token 就给出去两次。
 	tracker.Meter(created.ID, 1000)
 	if status := probe(); status != http.StatusTooManyRequests {
 		t.Errorf("a token whose usage was still queued got %d, want 429", status)
 	}
 
-	// Once the row commits, the hold is released and the stored total carries
-	// it instead.
+	// 日志行提交后释放预占，改由库里的累计值体现。
 	tracker.Settle(created.ID, 1000)
 	if _, err := database.Exec(
 		"UPDATE api_tokens SET used_tokens = 1000 WHERE id = ?", created.ID); err != nil {

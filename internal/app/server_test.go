@@ -14,8 +14,8 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/models"
 )
 
-// A redirect to another host leaves the channel's credentials behind: Go drops
-// Authorization on its own, but x-api-key and override headers went along.
+// 重定向到别的主机时不带渠道的凭证：Authorization 由 Go 自己去掉，x-api-key 和
+// 覆盖规则加的请求头以前会跟着过去。
 func TestARedirectToAnotherHostCarriesNoCredentials(t *testing.T) {
 	received := make(chan http.Header, 1)
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -55,9 +55,8 @@ func TestARedirectDowngradingToHTTPIsRefused(t *testing.T) {
 	}
 }
 
-// Opening a connection takes no lock. With auto_vacuum among the connection
-// parameters every new pooled connection opened a write transaction, so while a
-// long writer held the lock a plain read failed with SQLITE_BUSY.
+// 打开连接不占锁。以前连接参数里有 auto_vacuum，连接池每新建一个连接都要开一次
+// 写事务，长时间的写入占着锁时，普通读取就报 SQLITE_BUSY 失败。
 func TestANewConnectionReadsWhileAWriterHoldsTheLock(t *testing.T) {
 	ctx := context.Background()
 	settings := config.Default().Database
@@ -71,7 +70,7 @@ func TestANewConnectionReadsWhileAWriterHoldsTheLock(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Set once by Init, the mode still reaches a new file.
+	// 由 Init 设一次，这个模式在新文件上仍会生效。
 	var mode int64
 	if err := database.QueryRow("PRAGMA auto_vacuum").Scan(&mode); err != nil || mode != 2 {
 		t.Fatalf("auto_vacuum = %d (%v), want 2 (incremental)", mode, err)
@@ -86,7 +85,7 @@ func TestANewConnectionReadsWhileAWriterHoldsTheLock(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A second pool, so the read has to open a connection of its own.
+	// 另开一个连接池，读取就必须自己新建连接。
 	started := time.Now()
 	reader, err := openDatabase(ctx, settings)
 	if err != nil {
@@ -102,8 +101,8 @@ func TestANewConnectionReadsWhileAWriterHoldsTheLock(t *testing.T) {
 	}
 }
 
-// The database holds keys and tokens in the clear, so it and its journal are
-// the owner's alone, whether created now or found open to others.
+// 数据库里的 Key 和令牌是明文，所以它和 journal 文件只归属主所有，不管是刚
+// 创建的，还是原来对别人开放的。
 func TestTheDatabaseIsReadableByItsOwnerAlone(t *testing.T) {
 	directory := t.TempDir()
 	fresh := filepath.Join(directory, "fresh.db")

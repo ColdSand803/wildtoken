@@ -2,7 +2,7 @@ package secret
 
 import "strings"
 
-// RedactedHeaders names common credential headers.
+// RedactedHeaders 列出常见的凭证头。
 var RedactedHeaders = []string{
 	"authorization", "api-key", "x-api-key", "cookie", "set-cookie",
 	"proxy-authorization", "proxy-authenticate", "x-admin-token",
@@ -15,7 +15,7 @@ var sensitiveHeaderParts = map[string]bool{
 	"signature": true, "token": true, "cookie": true,
 }
 
-// IsSensitiveHeaderName is shared by storage, logging and redirect filtering.
+// IsSensitiveHeaderName 由存储、日志和重定向过滤共用。
 func IsSensitiveHeaderName(name string) bool {
 	for _, header := range RedactedHeaders {
 		if strings.EqualFold(name, header) {

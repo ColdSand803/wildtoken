@@ -61,7 +61,7 @@ func TestResponseIDsAreRememberedBeforeStreamingThem(t *testing.T) {
 			}
 			buffer := make([]byte, 4096)
 			read, err := response.Body.Read(buffer)
-			// The final bytes may arrive together with EOF.
+			// 最后一批字节可能和 EOF 一起到。
 			if (err != nil && !errors.Is(err, io.EOF)) || read == 0 || len(remembered) != 1 || remembered[0] != "resp_saved" {
 				t.Fatalf("delivered=%d remembered=%v err=%v", read, remembered, err)
 			}

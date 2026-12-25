@@ -1,20 +1,20 @@
-# Environment and local secrets
+# 环境变量与本机密钥
 .env
 .env.*
 !.env.example
 
-# Machine-specific Compose overrides (internal DNS, local addresses)
+# 本机专用的 Compose 覆盖层（内网 DNS、内网地址）
 docker-compose.local.yml
 docker-compose.override.yml
 
-# Go build output
+# Go 构建产物
 /wildtoken
 /wildtoken.exe
 /wildtokenctl
 /wildtokenctl.exe
 .wildtoken.bin
 
-# Local AI tool state
+# 本地 AI 工具的状态
 .opencode/
 .slim/
 .agents/
@@ -22,7 +22,7 @@ docker-compose.override.yml
 .claude/
 .pi/
 
-# Runtime data and logs
+# 运行数据与日志
 *.log
 *.pid
 *.db
@@ -33,12 +33,12 @@ wildtoken.db*
 *.sqlite3
 data/
 /images/
-# The key that seals credentials, made beside the database on first start.
+# 加密凭证用的密钥，首次启动时生成在数据库旁边。
 *.key
 /backups/
 /.backup/
 
-# Editors and operating systems
+# 编辑器与操作系统
 .idea/
 .vscode/
 *.swp
@@ -46,7 +46,7 @@ data/
 .DS_Store
 Thumbs.db
 
-# Build output and local design references
+# 构建产物与本地设计参考
 /target/
 /渠道卡片/
 

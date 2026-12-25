@@ -15,17 +15,15 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/middleware"
 )
 
-// noStoreCacheControl keeps the console and its assets from being cached, so an
-// upgraded build is picked up on the next request rather than after a hard
-// reload.
+// noStoreCacheControl 禁止缓存控制台及其资源，升级后下一次请求就用上新构建，
+// 不用强制刷新。
 const noStoreCacheControl = "no-store, no-cache, must-revalidate, max-age=0"
 
-// NewRouter builds the complete HTTP surface.
+// NewRouter 组装服务的全部 HTTP 路由。
 func NewRouter(state *appstate.State) http.Handler {
 	router := chi.NewRouter()
 
-	// Everything but the relay below, whose responses are the upstream's and
-	// pass through as they came.
+	// 除下面的中转外，其余路由都挂在这里。中转的响应来自上游，原样透传。
 	console := router.With(securityHeaders)
 
 	console.Get("/health", handlers.HealthCheck(state))
@@ -42,8 +40,8 @@ func NewRouter(state *appstate.State) http.Handler {
 		noDirectoryListing(http.FileServer(http.Dir(state.Settings.ResourcePath("static")))))))
 	console.Mount("/theme-packs", noStore(http.StripPrefix("/theme-packs",
 		serveThemePackCSS(state.Settings.Themes.Dir))))
-	// Saved generated images. Public on purpose: <img> and a pasted link cannot
-	// send the admin header, and the 128-bit random name is the access check.
+	// 保存下来的生成图。有意公开：<img> 标签和粘贴出去的链接带不了管理员请求头，
+	// 128 位的随机文件名就是访问校验。
 	console.Mount("/images", state.Images.Handler())
 
 	console.Group(func(admin chi.Router) {
@@ -51,10 +49,8 @@ func NewRouter(state *appstate.State) http.Handler {
 		mountAdminRoutes(admin, state)
 	})
 
-	// Only the downstream compatibility API is intentionally cross-origin. The
-	// browser admin console is same-origin, so exposing its credentialed
-	// endpoints through permissive CORS would needlessly widen the attack
-	// surface.
+	// 只有下游兼容 API 有意允许跨域。浏览器里的管理控制台是同源的，用宽松的
+	// CORS 放开它那些要凭证的接口，只会平白扩大攻击面。
 	router.Group(func(proxyRoutes chi.Router) {
 		proxyRoutes.Use(allowAnyOrigin)
 		proxyRoutes.Use(middleware.RequireDownstream(state.DB, state.TokenRateLimiter, state.Quotas))
@@ -141,19 +137,15 @@ func mountAdminRoutes(router chi.Router, state *appstate.State) {
 	})
 }
 
-// serveThemePackCSS serves the stylesheets under the configured theme directory.
+// serveThemePackCSS 提供主题目录下的样式表。
 //
-// A plain FileServer over that directory answered any path ending in a slash
-// with a listing of it, and this route is deliberately outside the admin
-// credential. The directory is whatever the operator configured — the
-// WILDTOKEN_THEME_DIR override accepts any path at all — so the listing named
-// every file under it to anyone who asked.
+// 以前直接对这个目录用 FileServer，凡是以斜杠结尾的路径都会返回目录列表，而这条
+// 路由有意不要求管理员凭证。目录由管理员配置，WILDTOKEN_THEME_DIR 这个覆盖项又
+// 接受任意路径，于是谁来请求都能看到目录下所有文件的名字。
 //
-// What remains reachable is any .css file anywhere below that directory,
-// including through a symlink pointing out of it. That is wider than the
-// manifests describe; it is bounded to a file type the console actually loads,
-// which is what closes the enumeration. Pointing the theme directory at
-// something that is not a theme directory is still the operator's to get right.
+// 现在能取到的是该目录下任意层级的 .css 文件，包括经符号链接指到目录外的。这比
+// 清单描述的范围宽，但限定在控制台真正会加载的文件类型，也就堵住了枚举。别把
+// 主题目录指到不是主题目录的地方，这一点仍由管理员自己负责。
 func serveThemePackCSS(dir string) http.Handler {
 	files := http.FileServer(http.Dir(dir))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -165,14 +157,12 @@ func serveThemePackCSS(dir string) http.Handler {
 	})
 }
 
-// noDirectoryListing refuses the trailing-slash paths a FileServer answers with
-// a listing of the directory.
+// noDirectoryListing 拒绝以斜杠结尾的路径，FileServer 会对它们返回目录列表。
 //
-// The console needs the files under /static by name; nothing needs an index of
-// them, and this route is outside the admin credential like the theme one.
+// 控制台按名字取 /static 下的文件，没有谁需要索引；这条路由和主题那条一样，不
+// 要求管理员凭证。
 //
-// The mount point itself arrives with an empty path once its prefix is
-// stripped, which the FileServer turns into "/" and lists.
+// 访问挂载点本身时，去掉前缀后路径为空，FileServer 会把它变成 "/" 并列出目录。
 func noDirectoryListing(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "" || strings.HasSuffix(r.URL.Path, "/") {
@@ -195,9 +185,8 @@ func allowAnyOrigin(next http.Handler) http.Handler {
 		header := w.Header()
 		header.Set("access-control-allow-origin", "*")
 		header.Set("access-control-allow-methods", "*")
-		// The wildcard never covers Authorization, which is how most clients
-		// send their key, so a preflight is answered with the headers it asked
-		// for. Answered with "*" alone, a browser refused every Bearer request.
+		// 通配符从不包括 Authorization，而大多数客户端正是用它发 Key，所以预检
+		// 请求问了哪些头，就答哪些头。以前只答 "*"，浏览器拒绝了所有 Bearer 请求。
 		if requested := r.Header.Get("access-control-request-headers"); requested != "" {
 			header.Set("access-control-allow-headers", requested)
 			header.Add("vary", "access-control-request-headers")
@@ -212,12 +201,11 @@ func allowAnyOrigin(next http.Handler) http.Handler {
 	})
 }
 
-// serveConsoleFile serves the console from its resolved resource path.
+// serveConsoleFile 从解析好的资源路径提供控制台页面。
 //
-// The build output lives under web/dist; the bundle's asset paths are already
-// prefixed with /console/ by Vite's base setting. A missing build is reported
-// rather than served as an empty page, so the cause is visible instead of
-// looking like a blank console.
+// 构建产物在 web/dist 下，其中的资源路径已经由 Vite 的 base 设置加上 /console/
+// 前缀。找不到构建产物时直接报出来，不返回空页面，这样看得到原因，而不是一个
+// 空白的控制台。
 func serveConsoleFile(index string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		html, err := os.ReadFile(index)
@@ -233,21 +221,19 @@ func serveConsoleFile(index string) http.HandlerFunc {
 	}
 }
 
-// AdminURLFromSettings builds the browser-facing console URL.
+// AdminURLFromSettings 生成在浏览器里打开的控制台地址。
 //
-// When the server binds on all interfaces (0.0.0.0 or ::), loopback is opened
-// instead, because a wildcard address is not something a browser can visit.
+// 服务监听全部网卡（0.0.0.0 或 ::）时改用本机地址，因为浏览器无法访问通配地址。
 func AdminURLFromSettings(host string, port uint16) string {
 	switch host {
 	case "0.0.0.0", "::", "[::]":
 		host = "127.0.0.1"
 	}
-	// JoinHostPort brackets an IPv6 host; "::1:3100" is no address at all.
+	// JoinHostPort 会给 IPv6 主机加方括号；"::1:3100" 根本不是有效地址。
 	return "http://" + net.JoinHostPort(strings.Trim(host, "[]"), strconv.Itoa(int(port))) + "/console"
 }
 
-// IsLoopbackBindHost reports whether a configured bind host only accepts local
-// connections.
+// IsLoopbackBindHost 判断配置的监听主机是否只接受本机连接。
 func IsLoopbackBindHost(host string) bool {
 	trimmed := strings.TrimSpace(host)
 	if inner, found := strings.CutPrefix(trimmed, "["); found {

@@ -4,8 +4,8 @@ package main
 
 import _ "embed"
 
-// trayIconPNG is a 32x32 tile carrying a light "W", matching the icon the Rust
-// build drew at runtime.
+// trayIconPNG 是 32x32 的方形图标，上面有一个浅色的 "W"，与 Rust 版运行时画的
+// 图标一致。
 //
 //go:embed assets/tray-icon.png
 var trayIconPNG []byte

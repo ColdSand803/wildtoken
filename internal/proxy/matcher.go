@@ -15,7 +15,7 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/models"
 )
 
-// normalizeModelMatch trims whitespace and lowercases a model name.
+// normalizeModelMatch 去掉模型名首尾的空白，并转成小写。
 func normalizeModelMatch(value string) string {
 	return strings.ToLower(strings.TrimSpace(value))
 }
@@ -30,18 +30,15 @@ type parsedModelMapping struct {
 	value         *string
 }
 
-// parsedUpstream caches the decoded model fields of one row, so the proxy hot
-// path never reparses JSON.
+// parsedUpstream 缓存一行渠道记录解码后的模型字段，转发的热路径不用反复解析 JSON。
 type parsedUpstream struct {
 	row           models.UpstreamRow
 	modelNames    []parsedModelName
 	modelPrefixes []string
 	modelMappings []parsedModelMapping
-	// groupIDs are the groups this channel serves. A token may only reach a
-	// channel that shares its group.
+	// groupIDs 是这个渠道服务的分组。令牌只能用到与它同分组的渠道。
 	groupIDs map[int64]bool
-	// keys are its enabled keys in rotation order; none means it signs in
-	// through its headers.
+	// keys 是这个渠道启用的 Key，按轮换顺序排列；一把都没有，就靠请求头认证。
 	keys []models.UpstreamKey
 }
 
@@ -68,8 +65,8 @@ func newParsedUpstream(row models.UpstreamRow, groupIDs []int64) *parsedUpstream
 		}
 	}
 
-	// Mapping values that are not strings are kept as keys with no target, so a
-	// malformed entry still scores as an exact match without forwarding a bad name.
+	// 映射的值不是字符串时，只留键、不设目标：写坏的条目仍按精确匹配计分，但
+	// 不会把错误的名字转发出去。
 	var mappings map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(row.ModelMappings), &mappings); err == nil {
 		keys := make([]string, 0, len(mappings))
@@ -90,7 +87,7 @@ func newParsedUpstream(row models.UpstreamRow, groupIDs []int64) *parsedUpstream
 	return upstream
 }
 
-// routingSnapshot is an immutable view of every enabled upstream.
+// routingSnapshot 是所有已启用上游的不可变视图。
 type routingSnapshot struct {
 	upstreams []*parsedUpstream
 	byID      map[int64]*parsedUpstream
@@ -116,11 +113,10 @@ func newRoutingSnapshot(rows []models.UpstreamRow, membership map[int64][]int64,
 	return snapshot
 }
 
-// RoutingCache holds the parsed enabled-upstream snapshot.
+// RoutingCache 保存已启用上游解析后的快照。
 //
-// The cache stores parsed model fields so the proxy hot path does not query
-// SQLite and reparse JSON on every request. Admin upstream mutations invalidate
-// it; the next proxy request reloads from SQLite.
+// 缓存的是解析好的模型字段，转发的热路径不用每个请求都查 SQLite、重新解析 JSON。
+// 管理端改动上游会使它失效，下一个转发请求再从 SQLite 加载。
 type RoutingCache struct {
 	mu       sync.RWMutex
 	value    *routingSnapshot
@@ -135,11 +131,10 @@ func (c *RoutingCache) get() *routingSnapshot {
 	return c.value
 }
 
-// Invalidate advances the revision and then drops the snapshot, so a load
-// already in flight cannot publish data that predates this call.
+// Invalidate 先递增版本号，再丢掉快照，这样已经开始的加载就没法发布早于这次
+// 调用的数据。
 //
-// The revision moves first on purpose: a loader compares it before publishing,
-// so raising it is what makes an in-flight load give up.
+// 先动版本号是有意的：加载方发布前会比对它，版本号变了，在途的加载才会放弃。
 func (c *RoutingCache) Invalidate() {
 	c.revision.Add(1)
 	c.mu.Lock()
@@ -185,16 +180,15 @@ func (c *RoutingCache) getOrLoad(ctx context.Context, database *sql.DB) (*routin
 
 func (c *RoutingCache) isCached() bool { return c.get() != nil }
 
-// modelMatchScore ranks how a channel serves a model:
+// modelMatchScore 给渠道对模型的匹配程度打分：
 //
-//   - 2: exact match in model_mappings or model_names
-//   - 1: prefix match in model_prefixes
-//   - 0: no match
+//   - 2：model_mappings 或 model_names 精确匹配
+//   - 1：model_prefixes 前缀匹配
+//   - 0：不匹配
 //
-// A listed name that merely starts or ends with the request is no match. It
-// used to be one: a request for gpt-4o went to a channel listing only
-// gpt-4o-mini, rewritten to fit, and failover away from a channel that did list
-// gpt-4o landed there too.
+// 列出的名字只是以请求的名字开头或结尾，不算匹配。以前算：请求 gpt-4o 会送到只
+// 列了 gpt-4o-mini 的渠道，模型名也随之改写；从列了 gpt-4o 的渠道故障切换时，
+// 同样会落到那里。
 func modelMatchScore(upstream *parsedUpstream, model *string) int32 {
 	if model == nil {
 		return 0
@@ -223,11 +217,11 @@ func matchesModel(upstream *parsedUpstream, model *string) bool {
 	return model == nil || modelMatchScore(upstream, model) > 0
 }
 
-// selectForwardModel picks the model name sent upstream.
+// selectForwardModel 决定发给上游的模型名。
 //
-//  1. An exact mapping key returns the mapped value.
-//  2. Else a model_names entry equal to the request, as the channel spells it.
-//  3. Otherwise the original model is forwarded unchanged.
+//  1. 有精确匹配的映射键，返回映射到的值。
+//  2. 否则，model_names 里有与请求相同的名字，就用渠道的写法。
+//  3. 都没有，原样转发请求里的模型名。
 func selectForwardModel(upstream *parsedUpstream, requestedModel *string) *string {
 	if requestedModel == nil {
 		return nil
@@ -251,8 +245,7 @@ func selectForwardModel(upstream *parsedUpstream, requestedModel *string) *strin
 	return &forwarded
 }
 
-// Selection is the chosen upstream, the model name to forward, and the keys
-// an attempt picks one of.
+// Selection 包含选中的上游、要转发的模型名，以及每次尝试从中挑一把的 Key。
 type Selection struct {
 	Upstream     models.UpstreamRow
 	ForwardModel *string
@@ -267,20 +260,17 @@ func newSelection(upstream *parsedUpstream, model *string) *Selection {
 	}
 }
 
-// SelectUpstream chooses the upstream that serves a request.
+// SelectUpstream 选出处理请求的上游。
 //
-//  1. Direct selection via `x-wildtoken-upstream` header or `upstream` query
-//     parameter (the value can be an id or a name). A direct selection still has
-//     to serve the caller's group and match the model.
-//  2. Otherwise every enabled upstream is considered, narrowed first to the ones
-//     serving the caller's group. This filter comes before all the others: a
-//     model reachable from one group and not from another is group membership
-//     doing its job, not a routing fault.
-//  3. Channels in `exclude` are dropped as if disabled — the caller found their
-//     rate limit full this round, so re-selection falls over to the rest.
-//  4. Candidates are filtered by model match score, keeping only the highest.
-//  5. Priority groups are visited from highest to lowest. Within the first group
-//     whose total effective weight is positive, one is chosen by weighted random.
+//  1. 用 `x-wildtoken-upstream` 请求头或 `upstream` 查询参数直接指定，值可以是
+//     id 或名字。直接指定的上游仍要服务于调用方的分组，也要匹配模型。
+//  2. 否则考虑所有启用的上游，先只留下服务于调用方分组的。这一步排在其他筛选
+//     之前：某个模型在这个分组能用、在那个分组不能用，是分组本来的作用，不是
+//     路由故障。
+//  3. `exclude` 里的渠道当作停用，直接去掉：调用方发现它们这一轮限速已满，重新
+//     选择时就落到其余渠道。
+//  4. 候选渠道按模型匹配分筛选，只留最高分的。
+//  5. 优先级层从高到低依次看，在第一个有效权重总和为正的层里，按权重随机选一个。
 func SelectUpstream(
 	ctx context.Context,
 	database *sql.DB,
@@ -316,14 +306,11 @@ func selectFromSnapshot(
 		return nil
 	}
 
-	// Group isolation is applied before model matching, so a token can never
-	// reach a channel outside its group, and a model served only elsewhere reads
-	// as "no route" rather than leaking that the channel exists.
+	// 分组隔离放在模型匹配之前：令牌永远用不到分组以外的渠道；只有别的分组
+	// 才有的模型，表现为「没有路由」，不会泄露那个渠道的存在。
 	reachable := filterByGroup(snapshot.upstreams, groupID)
-	// Exclusion is applied before model scoring for the same reason a disabled
-	// channel is: a rate-limited exact match must not shadow a routable prefix
-	// match, or skipping the channel would turn into "no route" instead of a
-	// failover.
+	// 排除放在模型打分之前，理由和停用的渠道一样：限速已满的精确匹配不能挡住还
+	// 能路由的前缀匹配，否则跳过这个渠道的结果是「没有路由」，而不是故障切换。
 	reachable = filterExcluded(reachable, exclude)
 	if len(reachable) == 0 {
 		return nil
@@ -337,12 +324,11 @@ func selectFromSnapshot(
 	return selectWeightedByPriority(candidates, autoWeight, policy, model)
 }
 
-// selectDirect resolves an explicit selector, which may be an id or a name.
+// selectDirect 解析直接指定的渠道，可以是 id 或名字。
 //
-// Model matching and group membership both still apply: a selector is a routing
-// hint, not a way around the isolation a token's group establishes. Unlike zero
-// weight and zero health, an exclusion is honored even here, because it means
-// the channel's rate limit already refused this request.
+// 模型匹配和分组归属照样要检查：指定渠道只是路由提示，不能借它绕过令牌分组的
+// 隔离。权重为零、健康分为零在这里都不拦，排除却照样生效，因为它意味着渠道的
+// 限速已经拒绝过这个请求。
 func selectDirect(snapshot *routingSnapshot, selector string, model *string,
 	groupID int64, exclude map[int64]bool) *Selection {
 	if id, err := strconv.ParseInt(selector, 10, 64); err == nil {
@@ -358,7 +344,7 @@ func selectDirect(snapshot *routingSnapshot, selector string, model *string,
 	return nil
 }
 
-// filterExcluded drops the channels the caller has ruled out for this request.
+// filterExcluded 去掉调用方为这个请求排除的渠道。
 func filterExcluded(upstreams []*parsedUpstream, exclude map[int64]bool) []*parsedUpstream {
 	if len(exclude) == 0 {
 		return upstreams
@@ -372,12 +358,12 @@ func filterExcluded(upstreams []*parsedUpstream, exclude map[int64]bool) []*pars
 	return kept
 }
 
-// servesGroup reports whether a channel is reachable from a group.
+// servesGroup 判断某个分组能否用到这个渠道。
 func (u *parsedUpstream) servesGroup(groupID int64) bool {
 	return u.groupIDs[groupID]
 }
 
-// filterByGroup keeps only the channels a group can reach.
+// filterByGroup 只留下分组能用到的渠道。
 func filterByGroup(upstreams []*parsedUpstream, groupID int64) []*parsedUpstream {
 	reachable := make([]*parsedUpstream, 0, len(upstreams))
 	for _, upstream := range upstreams {
@@ -388,7 +374,7 @@ func filterByGroup(upstreams []*parsedUpstream, groupID int64) []*parsedUpstream
 	return reachable
 }
 
-// filterByBestModelScore keeps only the upstreams tied at the highest score.
+// filterByBestModelScore 只留下并列最高分的上游。
 func filterByBestModelScore(upstreams []*parsedUpstream, model *string) []*parsedUpstream {
 	if model == nil {
 		return upstreams
@@ -413,8 +399,8 @@ func filterByBestModelScore(upstreams []*parsedUpstream, model *string) []*parse
 	return candidates
 }
 
-// selectWeightedByPriority walks priority groups high to low, choosing by
-// weighted random within the first group that has any routable weight.
+// selectWeightedByPriority 从高到低逐个看优先级层，在第一个有可路由权重的层里按
+// 权重随机选择。
 func selectWeightedByPriority(
 	candidates []*parsedUpstream,
 	autoWeight *AutoWeightManager,
@@ -456,7 +442,7 @@ func selectWeightedByPriority(
 	return nil
 }
 
-// weightedIndex picks an index with probability proportional to its weight.
+// weightedIndex 随机选一个下标，概率与权重成正比。
 func weightedIndex(weights []uint64, total uint64) int {
 	if total == 0 {
 		return 0

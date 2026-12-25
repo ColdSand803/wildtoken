@@ -80,7 +80,7 @@ func runIntegration(ctx context.Context, c *client.Client, token string, args []
 		if o.embedToken && o.out == "" && !o.showSecrets {
 			return errors.New("exporting a literal token requires a private --out file or explicit --show-secrets")
 		}
-		o.showSecrets = true // Only this generated fragment, never an existing configuration.
+		o.showSecrets = true // 仅限这段生成的内容，不涉及已有配置
 		return output(stdout, desired, o)
 	}
 	path, err := integration.ConfigPath(tool, o.scope, o.config)

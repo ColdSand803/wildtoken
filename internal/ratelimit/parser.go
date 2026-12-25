@@ -8,22 +8,21 @@ import (
 	"time"
 )
 
-// RateLimit represents a parsed rate limit configuration.
+// RateLimit 是解析后的限速配置。
 type RateLimit struct {
-	Requests int64         // Number of requests allowed
-	Window   time.Duration // Time window
+	Requests int64         // 允许的请求数
+	Window   time.Duration // 时间窗口
 }
 
 var rateLimitPattern = regexp.MustCompile(`^(\d+)/(\d+)?([smhd])$`)
 
-// ParseRateLimit parses a rate limit expression like "100/m", "1000/h", "50/10s".
-// Supported formats:
-//   - 100/s  → 100 requests per second
-//   - 100/m  → 100 requests per minute
-//   - 1000/h → 1000 requests per hour
-//   - 10000/d → 10000 requests per day
-//   - 50/10s → 50 requests per 10 seconds
-//   - 200/5m → 200 requests per 5 minutes
+// ParseRateLimit 解析限速表达式，例如 "100/m"、"1000/h"、"50/10s"。支持的格式：
+//   - 100/s → 每秒 100 个请求
+//   - 100/m → 每分钟 100 个请求
+//   - 1000/h → 每小时 1000 个请求
+//   - 10000/d → 每天 10000 个请求
+//   - 50/10s → 每 10 秒 50 个请求
+//   - 200/5m → 每 5 分钟 200 个请求
 func ParseRateLimit(expr string) (*RateLimit, error) {
 	if expr == "" {
 		return nil, nil
@@ -62,8 +61,8 @@ func ParseRateLimit(expr string) (*RateLimit, error) {
 		return nil, fmt.Errorf("invalid time unit: %s (must be s, m, h, or d)", unit)
 	}
 
-	// An oversized multiplier wraps the window negative, which admits every
-	// request: 1/106752d passed validation and limited nothing.
+	// 倍数过大会让窗口溢出成负数，于是所有请求都放行：1/106752d 曾经通过校验，
+	// 却什么都没限制。
 	if multiplier > math.MaxInt64/int64(baseWindow) {
 		return nil, fmt.Errorf("rate limit window is too long: %s", expr)
 	}

@@ -2,8 +2,8 @@
 
 package main
 
-// runTray reports whether a tray UI took over the process.
+// runTray 判断托盘界面是否接管了进程。
 //
-// Only Windows ships one, matching the Rust build: Linux and macOS run as a
-// plain foreground server, which also keeps every target free of cgo.
+// 只有 Windows 带托盘，与 Rust 版一致：Linux 和 macOS 是普通的前台服务，各目标
+// 平台也因此都不依赖 cgo。
 func runTray() bool { return false }

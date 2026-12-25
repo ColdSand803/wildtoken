@@ -24,8 +24,7 @@ func TestLegacySnapshotsSplitIntoMetadataAndBody(t *testing.T) {
 	}
 }
 
-// A shape this package does not write is kept whole, so it renders exactly as
-// it did rather than as a guess.
+// 这个包不会写出的格式要整份保留，输出才和原来完全一样，而不是猜出来的。
 func TestUnknownLegacyShapesAreKeptVerbatim(t *testing.T) {
 	for name, raw := range map[string]string{
 		"string body":   `{"body":"plain text","method":"GET"}`,
@@ -45,8 +44,7 @@ func TestUnknownLegacyShapesAreKeptVerbatim(t *testing.T) {
 	}
 }
 
-// A row whose bodies were already cleared keeps only its metadata, and reads
-// back as it did.
+// 正文早已清掉的行只留元数据，读出来和原来一样。
 func TestClearedLegacySnapshotsKeepOnlyMetadata(t *testing.T) {
 	raw := `{"body":{"cleared":true},"headers":{"a":"b"},"status":200}`
 	snapshot, verbatim := FromLegacy([]byte(raw), true)

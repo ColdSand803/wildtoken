@@ -1,5 +1,5 @@
 /**
- * Verify that the all-time token usage statistics are included in the API response.
+ * 确认接口响应里带有全部时间的 token 用量统计。
  */
 
 import { strict as assert } from 'node:assert';

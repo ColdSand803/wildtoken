@@ -37,7 +37,7 @@ func GetResponseRoute(ctx context.Context, database Queryer, tokenID int64,
 	return route, true, nil
 }
 
-// StoreResponseRoute refuses an ID reused by another provider account.
+// StoreResponseRoute 拒绝写入已归另一个提供商账号的 ID。
 func StoreResponseRoute(ctx context.Context, database Queryer, route models.ResponseRoute) error {
 	var id string
 	err := database.QueryRowContext(ctx, `INSERT INTO response_routes

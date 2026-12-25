@@ -16,8 +16,7 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/models"
 )
 
-// noRetries keeps a failing request to one attempt, so a test does not wait
-// out the same-channel retry interval.
+// noRetries 让失败的请求只尝试一次，测试就不必等完同一渠道的重试间隔。
 func noRetries(state *appstate.State) {
 	settings := state.Runtime.Get()
 	settings.MaxRetries = 0
@@ -32,8 +31,7 @@ func proxyCall(router http.Handler, method, path, body string) *httptest.Respons
 	return recorder
 }
 
-// Files, batches and the like belong to the upstream account every token
-// shares; the gateway does not relay them.
+// 文件、批处理之类属于所有令牌共用的上游账户，网关不转发。
 func TestAnAccountEndpointIsNotRelayed(t *testing.T) {
 	state := proxyRateLimitState(t)
 	server, hits := countingUpstream(t)
@@ -47,7 +45,7 @@ func TestAnAccountEndpointIsNotRelayed(t *testing.T) {
 	}
 }
 
-// An oversized body is refused as 413, in the protocol the caller speaks.
+// 超限的正文以 413 拒绝，错误按调用方所用的协议返回。
 func TestAnOversizedBodyIsRefusedInTheCallersProtocol(t *testing.T) {
 	state := proxyRateLimitState(t)
 	insertCallerToken(t, state.DB, "caller-token")
@@ -65,8 +63,7 @@ func TestAnOversizedBodyIsRefusedInTheCallersProtocol(t *testing.T) {
 	}
 }
 
-// A body declared over the limit is refused before it is read; the one
-// that only shows its size as it arrives is the case above.
+// 声明的长度超限时，读取之前就拒绝；边收边才发现超限的情况，见上一个用例。
 func TestADeclaredOversizedBodyIsRefusedUnread(t *testing.T) {
 	state := proxyRateLimitState(t)
 	insertCallerToken(t, state.DB, "caller-token")
@@ -83,7 +80,7 @@ func TestADeclaredOversizedBodyIsRefusedUnread(t *testing.T) {
 	}
 }
 
-// A declared length arrives whole, in one allocation of that size.
+// 声明了长度的正文要完整读入，而且只按这个大小分配一次内存。
 func TestADeclaredBodyIsReadWhole(t *testing.T) {
 	sent := `{"model":"m","messages":[{"role":"user","content":"` + strings.Repeat("é", 70000) + `"}]}`
 	request := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(sent))
@@ -118,8 +115,8 @@ func (zeros) Read(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// The transport's error names the upstream URL, path and query. That is for
-// the log; the caller is told only that the upstream failed.
+// 传输层的错误里带着上游的 URL、路径和查询参数。这些只能进日志，对调用方只说
+// 上游失败。
 func TestAFailedUpstreamIsNotDescribedToTheCaller(t *testing.T) {
 	state := proxyRateLimitState(t)
 	noRetries(state)
@@ -133,7 +130,7 @@ func TestAFailedUpstreamIsNotDescribedToTheCaller(t *testing.T) {
 	}
 }
 
-// A timeout answers 504, as the log records it, not 502.
+// 超时回 504，和日志里记的一致，不是 502。
 func TestAnUpstreamTimeoutAnswers504(t *testing.T) {
 	state := proxyRateLimitState(t)
 	noRetries(state)
@@ -161,8 +158,7 @@ func TestAnUpstreamTimeoutAnswers504(t *testing.T) {
 	}
 }
 
-// A channel whose stored headers no longer build a request is logged and
-// passed over, not the end of the request.
+// 存储的请求头已经拼不出请求的渠道，记下日志后跳过，请求不能就此结束。
 func TestAMisconfiguredChannelIsPassedOver(t *testing.T) {
 	state := proxyRateLimitState(t)
 	insertCallerToken(t, state.DB, "caller-token")
@@ -193,8 +189,8 @@ func TestAMisconfiguredChannelIsPassedOver(t *testing.T) {
 	}
 }
 
-// An archived channel does not route, so a model list asked for it names
-// nothing, whatever an old row's enabled column says.
+// 归档的渠道不参与路由，所以单独查它的模型列表时一个都不列，不管旧行的 enabled
+// 列写着什么。
 func TestAnArchivedChannelListsNoModels(t *testing.T) {
 	state := proxyRateLimitState(t)
 	insertCallerToken(t, state.DB, "caller-token")

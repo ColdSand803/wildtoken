@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// The whole-body decodes decodeMembers replaced, kept as references.
+// decodeMembers 取代的整段解码，留作对照。
 func wholeBodyUsage(body []byte) TokenUsage {
 	var payload jsonValue
 	if err := json.Unmarshal(body, &payload); err == nil {
@@ -90,7 +90,7 @@ func FuzzSummary(f *testing.F) {
 	f.Fuzz(func(t *testing.T, body []byte) { checkSummaryAgrees(t, body) })
 }
 
-// Only usage is decoded from a long completion, not its content.
+// 回答再长，也只解码用量，不解码内容。
 func TestSummaryLeavesContentUndecoded(t *testing.T) {
 	body := []byte(`{"content":[{"type":"text","text":"` + strings.Repeat("x", 1<<20) +
 		`"}],"usage":{"input_tokens":3,"output_tokens":2}}`)
@@ -104,7 +104,7 @@ func TestSummaryLeavesContentUndecoded(t *testing.T) {
 	if usage.TotalTokens == nil || *usage.TotalTokens != 5 {
 		t.Fatalf("usage = %+v", usage)
 	}
-	// The whole-body decode allocated the 1 MiB text at least once per call.
+	// 整段解码每次调用至少要给这 1 MiB 文本分配一次内存。
 	if perCall := (after.TotalAlloc - before.TotalAlloc) / 10; perCall > 64<<10 {
 		t.Fatalf("ExtractUsage allocated %d bytes per call", perCall)
 	}

@@ -16,8 +16,8 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/logbody"
 )
 
-// legacyCreateRequestLogPayloads is the table snapshots were stored in whole,
-// as JSON, before bodies were stored by chunk. Tests build it to migrate.
+// legacyCreateRequestLogPayloads 是正文改为切块存储之前的快照表，整份快照存成
+// JSON。测试建出它，用来迁移。
 const legacyCreateRequestLogPayloads = `
 CREATE TABLE IF NOT EXISTS request_log_payloads (
     request_log_id INTEGER PRIMARY KEY
@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS request_log_payloads (
         CHECK (bodies_cleared IN (0, 1))
 );`
 
-// textSnapshot captures a whole body under the given metadata.
+// textSnapshot 生成带给定元数据的快照，正文不截断。
 func textSnapshot(meta, body string) *logbody.Snapshot {
 	return &logbody.Snapshot{
 		Meta: []byte(meta),
@@ -42,8 +42,8 @@ func textSnapshot(meta, body string) *logbody.Snapshot {
 	}
 }
 
-// storeTestLog writes a log row and its snapshots the way the log writer does:
-// cut and packed first, stored in one write transaction.
+// storeTestLog 照日志写入器的做法写一行日志和它的快照：先切块、压缩，再在一个写
+// 事务里存入。
 func storeTestLog(t *testing.T, database *sql.DB, age string, snapshots ...*logbody.Snapshot) int64 {
 	t.Helper()
 	ctx := context.Background()
@@ -78,8 +78,8 @@ func storeTestLog(t *testing.T, database *sql.DB, age string, snapshots ...*logb
 	return logID
 }
 
-// seedLegacyPayloads builds the table snapshots were kept in before bodies
-// were stored by chunk, fills it, and migrates it as an upgraded start would.
+// seedLegacyPayloads 建出正文切块存储之前的快照表，填好数据，再像升级后启动
+// 那样迁移。
 func seedLegacyPayloads(t *testing.T, database *sql.DB, statements ...string) {
 	t.Helper()
 	for _, statement := range append([]string{legacyCreateRequestLogPayloads}, statements...) {
@@ -110,8 +110,7 @@ func readSnapshot(t *testing.T, database *sql.DB, logID int64, field LogSnapshot
 	return string(snapshot)
 }
 
-// randomText is words drawn at random, seeded, so the chunker has content to
-// cut on the way it does in a real conversation.
+// randomText 用固定种子随机抽词拼成文本，切块器才能像面对真实对话那样按内容切分。
 func randomText(random *rand.Rand, n int) string {
 	words := strings.Fields("the a model tool call result file line error test build user " +
 		"assistant read write change function value return list map key")
@@ -153,8 +152,8 @@ func TestStoredSnapshotsReadBackAsCaptured(t *testing.T) {
 	}
 }
 
-// The header set a client sends on every request is stored once, and two turns
-// of one conversation share every chunk but the tail.
+// 客户端每个请求都带的那组请求头只存一份；同一段对话的前后两轮，除末尾外的块
+// 全部共用。
 func TestRowsShareMetadataAndChunks(t *testing.T) {
 	database := memoryDB(t)
 	random := rand.New(rand.NewPCG(3, 4))
@@ -200,7 +199,7 @@ func TestCollectingChunksKeepsWhatAStoredBodyLists(t *testing.T) {
 		t.Fatalf("collected %d chunks (%v), want the cleared rows' own", collected, err)
 	}
 
-	// What the kept row lists, shared prefix included, is all still there.
+	// 留下的那行列出的块都还在，包括共用的前缀。
 	var listed int64
 	look, err := chunkCollector.look(ctx, database)
 	if err != nil {
@@ -222,8 +221,8 @@ func TestCollectingChunksKeepsWhatAStoredBodyLists(t *testing.T) {
 	}
 }
 
-// A chunk nothing listed when the collector looked, which a row written before
-// its sweep lists again, must survive: the sweep catches up on new records.
+// 回收做查找时没人用的块，清扫之前又有新写的行用上了它，就必须留住：清扫会先补
+// 看新记录。
 func TestCollectionSparesAChunkListedDuringItsSweep(t *testing.T) {
 	database := memoryDB(t)
 	ctx := context.Background()
@@ -436,16 +435,15 @@ func TestMigrationKeepsWhatTheConsoleRead(t *testing.T) {
 	cleared := `{"body":{"cleared":true},"headers":{"a":"b"},"method":"POST","url":"https://x"}`
 	odd := `{"body":"a string body from an old release","method":"GET"}`
 	seedLegacyPayloads(t, database,
-		// Identical upstream request, explicitly absent downstream response.
+		// 上游请求相同，下游响应明确标为缺失。
 		`INSERT INTO request_log_payloads VALUES (1, '`+request+`', NULL, 0, '`+response+`', NULL, 1, 0)`,
-		// A rewritten upstream request, the same response on both sides.
+		// 上游请求改写过，两侧的响应相同。
 		`INSERT INTO request_log_payloads VALUES (2, '`+request+`', '`+rewritten+`', 1, '`+response+`', NULL, 0, 0)`,
-		// Bodies already cleared by the keep count.
+		// 正文已按保留条数清掉。
 		`INSERT INTO request_log_payloads VALUES (3, '`+cleared+`', NULL, 0, NULL, NULL, 0, 1)`,
-		// A shape this release does not write, and a snapshot that never parsed.
+		// 一个是这一版不会写出的形状，一个是从来就解析不了的快照。
 		`INSERT INTO request_log_payloads VALUES (4, '`+odd+`', NULL, 0, '{not json', NULL, 0, 0)`,
-		// An orphan, which the new foreign key would refuse. Only a copy made
-		// with foreign keys off can hold one.
+		// 一条孤儿行，新表的外键不收。只有关掉外键做出来的副本里才会有。
 		`PRAGMA foreign_keys = OFF`,
 		`INSERT INTO request_log_payloads VALUES (99, '`+request+`', NULL, 0, NULL, NULL, 0, 0)`,
 		`PRAGMA foreign_keys = ON`,
@@ -481,7 +479,7 @@ func TestMigrationKeepsWhatTheConsoleRead(t *testing.T) {
 		"SELECT COUNT(*) FROM sqlite_master WHERE name = 'request_log_payloads'"); tables != 0 {
 		t.Error("the old table was not dropped")
 	}
-	// Starting again finds nothing to migrate.
+	// 再启动一次，没有要迁移的东西。
 	if err := Init(context.Background(), database); err != nil {
 		t.Fatalf("second init: %v", err)
 	}
@@ -525,8 +523,7 @@ func TestAnInterruptedMigrationResumes(t *testing.T) {
 	}
 }
 
-// A database created before the limits were widened keeps every setting it
-// held, in whatever order its columns were added.
+// 放宽上限之前建的库，原有设置都要保留，不管各列是按什么顺序加上的。
 func TestWideningTheSettingsLimitsKeepsEveryValue(t *testing.T) {
 	database, err := sql.Open("sqlite", "file:"+t.Name()+"?mode=memory&cache=shared")
 	if err != nil {
@@ -535,7 +532,7 @@ func TestWideningTheSettingsLimitsKeepsEveryValue(t *testing.T) {
 	database.SetMaxOpenConns(1)
 	defer database.Close()
 
-	// The table as an early release created it, before most columns existed.
+	// 早期版本建的表，那时大部分列还没有。
 	if _, err := database.Exec(`CREATE TABLE runtime_settings (
         id INTEGER PRIMARY KEY CHECK (id = 1),
         log_body_keep_count INTEGER NOT NULL CHECK (log_body_keep_count BETWEEN 1 AND 10000),
@@ -583,8 +580,8 @@ func TestWideningTheSettingsLimitsKeepsEveryValue(t *testing.T) {
 	}
 }
 
-// Writes, clearing with collection, and reads run at once on a file database
-// with real locking. A read sees a body whole or cleared, never part of one.
+// 在文件数据库上用真实的锁，让写入、清理加回收、读取同时跑。读到的正文要么完整，
+// 要么已清理，绝不会只有一部分。
 func TestConcurrentWritesCleanupAndReadsNeverShowAPartialBody(t *testing.T) {
 	database := openContendedDB(t, SQLiteTxLock)
 	ctx := context.Background()
@@ -655,8 +652,7 @@ func TestConcurrentWritesCleanupAndReadsNeverShowAPartialBody(t *testing.T) {
 				return
 			}
 			if got.Body.Cleared {
-				// Reading as cleared is only right for a row that was cleared;
-				// otherwise a chunk went missing under the read.
+				// 只有清理过的行才该读成已清理；否则就是读取过程中丢了块。
 				var flagged int64
 				if err := database.QueryRow(`SELECT bodies_cleared FROM request_log_snapshots
                     WHERE request_log_id = ?`, id).Scan(&flagged); err != nil || flagged != 1 {

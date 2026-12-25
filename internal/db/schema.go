@@ -1,4 +1,4 @@
-// Package db owns the SQLite schema and every query WildToken issues.
+// Package db 负责 SQLite 表结构，以及 WildToken 发出的所有查询。
 package db
 
 import (
@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// ensureColumn adds a column when a database created by an older schema lacks it.
+// ensureColumn 在旧表结构建的库缺少某一列时把它补上。
 func ensureColumn(ctx context.Context, db *sql.DB, table, column, definition string) error {
 	var exists int64
 	query := fmt.Sprintf("SELECT COUNT(*) FROM pragma_table_info('%s') WHERE name = ?", table)
@@ -23,18 +23,14 @@ func ensureColumn(ctx context.Context, db *sql.DB, table, column, definition str
 	return err
 }
 
-// seedPromptTemplatesOnce inserts the starting model-test templates, but only
-// into a table that has never held any.
+// seedPromptTemplatesOnce 写入初始的模型测试模板，但只写进从没有过模板的表。
 //
-// Seeding on every start meant a template the operator deleted came back at the
-// next restart, and one they renamed came back alongside the rename as a
-// duplicate. ON CONFLICT(name) DO NOTHING protects a row that still exists; it
-// says nothing about one that was removed on purpose. These rows are starting
-// examples, not an invariant to restore.
+// 以前每次启动都写，管理员删掉的模板重启后又回来了；改过名的，原名那份会再
+// 冒出来，和改名后的重复。ON CONFLICT(name) DO NOTHING 只保护还在的行，管不了
+// 特意删掉的。这些行只是入门示例，不是必须恢复的内容。
 //
-// An empty table is not proof of a new one: the operator may have deleted every
-// row. AUTOINCREMENT leaves a sqlite_sequence entry behind once any row was
-// written, which is what tells the two apart.
+// 表是空的，不代表它是新的：管理员可能把行都删了。只要写过一行，AUTOINCREMENT
+// 就会在 sqlite_sequence 里留下记录，两种情况靠它区分。
 func seedPromptTemplatesOnce(ctx context.Context, db *sql.DB) error {
 	var used int64
 	if err := db.QueryRowContext(ctx,
@@ -52,12 +48,11 @@ func seedPromptTemplatesOnce(ctx context.Context, db *sql.DB) error {
 	return nil
 }
 
-// Init creates the current database schema, seeds defaults, and enables the
-// SQLite runtime settings WildToken depends on.
+// Init 建出当前的表结构，写入默认数据，并打开 WildToken 依赖的 SQLite 运行参数。
 func Init(ctx context.Context, db *sql.DB) error {
 	statements := []string{
-		// First: journal_mode or the first table would write page 1 of a new
-		// file and fix it without auto-vacuum.
+		// 必须排在最前：否则 journal_mode 或第一张表会先写下新文件的第 1 页，
+		// 文件就此定成不带 auto-vacuum。
 		incrementalVacuum,
 		"PRAGMA journal_mode=WAL;",
 		"PRAGMA foreign_keys=ON;",
@@ -72,31 +67,28 @@ func Init(ctx context.Context, db *sql.DB) error {
 		createLogChunks,
 		createRequestLogSnapshots,
 		createRequestLogBodies,
-		// The keep-count cleanup walks the newest rows that still have bodies.
+		// 按保留条数清理时，要从新到旧遍历仍有正文的行。
 		"CREATE INDEX IF NOT EXISTS idx_request_log_snapshots_uncleared ON request_log_snapshots(request_log_id) WHERE bodies_cleared = 0;",
 		"CREATE INDEX IF NOT EXISTS idx_request_logs_created_at ON request_logs(created_at);",
 		"CREATE INDEX IF NOT EXISTS idx_request_logs_upstream_created_at ON request_logs(upstream_id, created_at);",
-		// The DESC pair these replace was never used. id is the rowid, which
-		// every index entry already carries, so the ASC indexes are (created_at,
-		// id) and (upstream_id, created_at, id) — a reverse scan of either
-		// satisfies ORDER BY created_at DESC, id DESC without a sort. The
-		// planner picked the ASC index even when both were present.
+		// 上面两条索引取代的那对 DESC 索引从来没用上。id 就是 rowid，每个索引项
+		// 本来就带着它，所以两条 ASC 索引实际是 (created_at, id) 和
+		// (upstream_id, created_at, id)，反向扫描哪一条都能满足 ORDER BY
+		// created_at DESC, id DESC，不用排序。两种索引都在时，查询规划器选的
+		// 也是 ASC。
 		//
-		// Measured on 200k rows: dropping them left every query plan unchanged
-		// with no temporary B-tree, halved the time to insert 50k rows, and
-		// returned 20 MB of the 37 MB the indexes occupied. request_logs takes
-		// a row per proxied request, so that write cost was on the hot path.
+		// 在 20 万行上实测：删掉它们，查询计划全都没变，也没出现临时 B 树；插入
+		// 5 万行的耗时减半；索引占用的 37 MB 里腾出了 20 MB。request_logs 每个
+		// 代理请求写一行，这份写入开销就在热路径上。
 		"DROP INDEX IF EXISTS idx_request_logs_created_at_id_desc;",
 		"DROP INDEX IF EXISTS idx_request_logs_upstream_created_at_id_desc;",
-		// downstream_token_id carries ON DELETE SET NULL. Without an index
-		// SQLite has to scan every log row to apply it, so deleting one token
-		// took the write lock for as long as that scan, with every proxied
-		// request's log write queued behind it.
+		// downstream_token_id 带 ON DELETE SET NULL。没有索引时，SQLite 要扫描
+		// 全部日志行才能执行它，删一个令牌，写锁就要占到扫描结束，期间每个代理
+		// 请求的日志写入都在后面排队。
 		"CREATE INDEX IF NOT EXISTS idx_request_logs_downstream_token_created_at ON request_logs(downstream_token_id, created_at);",
-		// The log page's client filter, and the list of clients it offers.
-		// created_at is in it because the page sorts by it: on client_type
-		// alone, a page of pi (120k of 232k rows) sorted all of them, 33 ms
-		// against 0.2 ms.
+		// 供日志页按客户端筛选，也供它列出可选的客户端。带上 created_at 是因为
+		// 页面按它排序：只索引 client_type 时，取一页 pi 的日志（23.2 万行里它
+		// 占 12 万）要把它们全部排序，耗时 33 ms，带上后是 0.2 ms。
 		"CREATE INDEX IF NOT EXISTS idx_request_logs_client_created_at ON request_logs(client_type, created_at);",
 		createAPITokens,
 		createResponseRoutes,
@@ -119,18 +111,16 @@ func Init(ctx context.Context, db *sql.DB) error {
 	for _, column := range []struct{ name, definition string }{
 		{"weight", "INTEGER NOT NULL DEFAULT 100 CHECK (weight BETWEEN 0 AND 10000)"},
 		{"auto_weight_enabled", "INTEGER NOT NULL DEFAULT 1 CHECK (auto_weight_enabled IN (0, 1))"},
-		// NULL means the channel is not rate-limited; the stored shape is the
-		// operator's expression ("100/m"), mirroring api_tokens.rate_limit.
+		// NULL 表示渠道不限速；存的是管理员填的限速表达式（"100/m"），与
+		// api_tokens.rate_limit 相同。
 		{"rate_limit", "TEXT"},
-		// Reasoning-effort rewrites, as a JSON object keyed by the downstream
-		// value in lower case ({"max":"xhigh"}). The default is an empty object
-		// so a row created by an older schema reads as "forward unchanged"
-		// rather than as a JSON parse failure.
+		// 思考强度的改写规则，JSON 对象，键是下游给的值，转成小写
+		// （{"max":"xhigh"}）。默认是空对象，旧表结构建的行读出来就是「原样
+		// 转发」，而不是 JSON 解析失败。
 		{"effort_mappings", "TEXT NOT NULL DEFAULT '{}'"},
-		// A channel taken out of routing without being deleted. Archiving sets
-		// enabled = 0 and stashes what it was here, so unarchiving restores that
-		// instead of assuming the channel used to route. NULL means "not
-		// archived", which is also what a fresh column reads as.
+		// 渠道退出路由但不删除。归档把 enabled 置 0，原来的值存进
+		// archived_prev_enabled，取消归档时照它恢复，不假定渠道原先在参与路由。
+		// NULL 表示「未归档」，刚加上的列读出来也是 NULL。
 		{"archived", "INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1))"},
 		{"archived_prev_enabled", "INTEGER"},
 	} {
@@ -145,27 +135,24 @@ func Init(ctx context.Context, db *sql.DB) error {
 	for _, column := range []struct{ name, definition string }{
 		{"request_model", "TEXT"},
 		{"upstream_model", "TEXT"},
-		// The effort actually sent upstream, which differs from reasoning_effort
-		// only when the channel's effort mapping rewrote it. NULL means "the
-		// same as the request asked for".
+		// 实际发给上游的思考强度，只有渠道的思考强度映射改写过它，才会与
+		// reasoning_effort 不同。NULL 表示「与请求要的相同」。
 		{"upstream_reasoning_effort", "TEXT"},
 		{"prompt_cached_tokens", "INTEGER"},
 		{"cache_creation_tokens", "INTEGER"},
 		{"completion_reasoning_tokens", "INTEGER"},
-		// Client address. NULL on rows written before this column existed, which
-		// the console renders as a dash rather than inventing an address.
+		// 客户端地址。加这一列之前写入的行是 NULL，控制台显示成短横线，不编造地址。
 		{"client_ip", "TEXT"},
-		// The client named in X-Real-Client, beside the one client_type reads
-		// from the headers. NULL when the caller named none, and on older rows.
+		// X-Real-Client 里声明的客户端，与 client_type 从请求头认出的那个并列
+		// 记录。调用方没有声明时为 NULL，旧行也是 NULL。
 		{"declared_client", "TEXT"},
-		// The key an attempt used: 0 and '' for a channel without keys or a row
-		// from before them. The name is a copy, so it outlives a rename.
+		// 这次尝试用的 Key。渠道没有 Key，或者这一行写在有 Key 表之前，就是
+		// 0 和 ''。名称存的是副本，Key 改名后仍是当时的名字。
 		{"upstream_key_id", "INTEGER NOT NULL DEFAULT 0"},
 		{"upstream_key_name", "TEXT NOT NULL DEFAULT ''"},
-		// A failed attempt is logged on its own row before the next one runs.
-		// request_id ties those rows to the one recording how the request
-		// ended; retried = 1 marks the attempts, which request counts skip.
-		// Older rows carry NULL and 0: each counts as a request, as before.
+		// 失败的尝试在下一次尝试开始之前单独记一行。request_id 把这些行和记录
+		// 请求最终结果的那行连起来；retried = 1 标记这些尝试，统计请求数时跳过。
+		// 旧行里是 NULL 和 0，照旧每行算一个请求。
 		{"request_id", "INTEGER"},
 		{"retried", "INTEGER NOT NULL DEFAULT 0 CHECK (retried IN (0, 1))"},
 	} {
@@ -173,7 +160,7 @@ func Init(ctx context.Context, db *sql.DB) error {
 			return err
 		}
 	}
-	// The detail view lists a request's attempts; only proxied rows have an id.
+	// 详情页要列出一个请求的各次尝试；只有代理请求的行才有 request_id。
 	if _, err := db.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS idx_request_logs_request_id
         ON request_logs(request_id) WHERE request_id IS NOT NULL`); err != nil {
 		return err
@@ -191,20 +178,18 @@ func Init(ctx context.Context, db *sql.DB) error {
 	if err := ensureColumn(ctx, db, "api_tokens", "expires_at", "TEXT"); err != nil {
 		return err
 	}
-	// A token reaches only its own group's channels. The column is added without
-	// a foreign key because SQLite cannot attach one to an existing table; the
-	// stores enforce the reference instead.
+	// 令牌只能用自己分组里的渠道。加这一列时没带外键，因为 SQLite 不能给已有的
+	// 表加外键，引用是否有效改由存储层保证。
 	if err := ensureColumn(ctx, db, "api_tokens", "group_id", "INTEGER"); err != nil {
 		return err
 	}
-	// The running total is kept on the token rather than aggregated from
-	// request_logs: logs are pruned by the retention policy, which would make a
-	// quota silently refill once its usage aged out.
+	// 累计用量记在令牌上，不从 request_logs 汇总：日志会按保留期清理，靠它汇总
+	// 的话，用量一过期，额度就悄悄恢复了。
 	for _, column := range []struct{ name, definition string }{
 		{"used_tokens", "INTEGER NOT NULL DEFAULT 0"},
 		{"limit_tokens", "INTEGER"},
 		{"rate_limit", "TEXT"},
-		// JSON array of permitted model names; empty means any.
+		// 允许请求的模型名，JSON 数组；为空表示不限。
 		{"allowed_models", "TEXT NOT NULL DEFAULT '[]'"},
 	} {
 		if err := ensureColumn(ctx, db, "api_tokens", column.name, column.definition); err != nil {
@@ -215,8 +200,7 @@ func Init(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 
-	// Existing rows join the default group, so an upgraded database keeps
-	// routing exactly as it did before groups existed.
+	// 已有的行并入默认分组，升级后的库路由方式与没有分组时完全一样。
 	for _, statement := range []string{backfillUpstreamGroups, backfillTokenGroups} {
 		if _, err := db.ExecContext(ctx, statement); err != nil {
 			return err
@@ -235,7 +219,7 @@ func Init(ctx context.Context, db *sql.DB) error {
 		{"auto_weight_recovery_interval_seconds", "INTEGER NOT NULL DEFAULT 60 CHECK (auto_weight_recovery_interval_seconds BETWEEN 1 AND 3600)"},
 		{"proxy_enabled", "INTEGER NOT NULL DEFAULT 0 CHECK (proxy_enabled IN (0, 1))"},
 		{"proxy_url", "TEXT NOT NULL DEFAULT ''"},
-		// 0 means "inherit the startup config"; existing rows keep behaving as before.
+		// 0 表示「沿用启动配置」；已有的行行为不变。
 		{"default_upstream_timeout_seconds", "INTEGER NOT NULL DEFAULT 0 CHECK (default_upstream_timeout_seconds BETWEEN 0 AND 3600)"},
 		{"image_storage_max_mb", "INTEGER NOT NULL DEFAULT 10240 CHECK (image_storage_max_mb BETWEEN 0 AND 1048576)"},
 		{"dashboard_multiplier", "REAL NOT NULL DEFAULT 1 CHECK (dashboard_multiplier > 0 AND dashboard_multiplier <= 1000)"},
@@ -254,14 +238,12 @@ func Init(ctx context.Context, db *sql.DB) error {
 	return migrateLegacyLogPayloads(ctx, db)
 }
 
-// widenRuntimeSettingsLimits rebuilds a settings table whose CHECK constraints
-// still carry the log limits of a release that stored bodies whole: at most
-// 10,000 rows with bodies and 1 MiB per body.
+// widenRuntimeSettingsLimits 重建 CHECK 约束仍是旧日志上限的设置表。旧上限来自
+// 整份存正文的版本：最多 10,000 行带正文，每份正文最大 1 MiB。
 //
-// SQLite cannot alter a constraint, so the table is recreated under another
-// name, filled by column name — a database that gained columns through
-// ensureColumn has them at the end, not where the definition puts them — and
-// renamed into place, all in one transaction.
+// SQLite 不能修改约束，所以换个表名重建，按列名把数据填过去，再改回原名，全在
+// 一个事务里。按列名填，是因为经 ensureColumn 补列的库里，补上的列排在末尾，
+// 不在定义所写的位置。
 func widenRuntimeSettingsLimits(ctx context.Context, db *sql.DB) error {
 	var definition string
 	if err := db.QueryRowContext(ctx,
@@ -269,8 +251,7 @@ func widenRuntimeSettingsLimits(ctx context.Context, db *sql.DB) error {
 		Scan(&definition); err != nil {
 		return fmt.Errorf("read the settings table definition: %w", err)
 	}
-	// A substring test rather than a comparison: after the rename SQLite keeps
-	// the table name quoted in the stored definition.
+	// 用子串判断，不做整体比较：改名之后，SQLite 保存的定义里表名带着引号。
 	if strings.Contains(definition, keepCountCheck) && strings.Contains(definition, maxBytesCheck) {
 		return nil
 	}
@@ -295,16 +276,14 @@ func widenRuntimeSettingsLimits(ctx context.Context, db *sql.DB) error {
 	return tx.Commit()
 }
 
-// incrementalVacuum asks for incremental auto-vacuum. The mode belongs to the
-// file, and asking opens a write transaction that rewrites page 1 even when the
-// mode is already set, so it is asked only where a file is made or rebuilt,
-// never once per connection.
+// incrementalVacuum 请求增量 auto-vacuum。模式属于文件，而且即使已经是这个模式，
+// 再请求也会开一个写事务重写第 1 页，所以只在新建或重建文件时请求，绝不每条连接
+// 都做一次。
 const incrementalVacuum = "PRAGMA auto_vacuum = INCREMENTAL;"
 
-// vacuum runs a VACUUM statement on a connection that asked for incremental
-// auto-vacuum. VACUUM gives the file it builds the mode its connection asked
-// for, or the source's mode when it asked for none, so this is what turns a
-// database from before incremental mode into one.
+// vacuum 在请求过增量 auto-vacuum 的连接上执行一条 VACUUM 语句。VACUUM 建出的
+// 文件采用该连接请求的模式，没请求过就沿用源文件的模式，所以早于增量模式的库要
+// 靠它转过来。
 func vacuum(ctx context.Context, database *sql.DB, statement string, args ...any) error {
 	conn, err := database.Conn(ctx)
 	if err != nil {
@@ -319,8 +298,8 @@ func vacuum(ctx context.Context, database *sql.DB, statement string, args ...any
 	return err
 }
 
-// CheckAutoVacuum warns when incremental auto-vacuum is not active, which means
-// deleted log pages are never returned to the filesystem.
+// CheckAutoVacuum 在增量 auto-vacuum 没有生效时告警，那意味着删日志空出的页永远
+// 不会还给文件系统。
 func CheckAutoVacuum(ctx context.Context, db *sql.DB) error {
 	var mode int64
 	if err := db.QueryRowContext(ctx, "PRAGMA auto_vacuum").Scan(&mode); err != nil {

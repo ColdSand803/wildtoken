@@ -25,7 +25,7 @@ func TestARestrictedTokenIsRefusedModelsOutsideItsAllowlist(t *testing.T) {
 	}
 	router := proxyRateLimitRouter(state)
 
-	// test-model is routable but not on the list: refused before any channel.
+	// test-model 可以路由，但不在白名单里：还没到任何渠道就要拒绝。
 	response := sendProxyRequest(router, created.Token)
 	if response.Code != http.StatusForbidden {
 		t.Fatalf("got %d, want 403: %s", response.Code, response.Body.String())
@@ -34,7 +34,7 @@ func TestARestrictedTokenIsRefusedModelsOutsideItsAllowlist(t *testing.T) {
 		t.Fatalf("upstream hit %d times, want 0", hits.Load())
 	}
 
-	// Widening the list by prefix admits it.
+	// 用前缀放宽白名单后，就会放行。
 	if _, err := db.UpdateToken(context.Background(), state.DB, created.ID, &models.APITokenUpdateIn{
 		Name: "restricted", AllowedModels: []string{"test-*"},
 	}); err != nil {

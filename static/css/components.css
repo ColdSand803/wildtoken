@@ -1,6 +1,5 @@
-/* ── WildToken console primitives ─────────────────────────
-   Theme packs restyle these through CSS variables and the
-   existing dashboard-* hooks. Keep both class families. */
+/* ── WildToken 控制台基础组件 ─────────────────────────────
+   主题包通过 CSS 变量和现有的 dashboard-* 钩子改它们的样式，两套类名都要保留。 */
 
 .wt-sr-only {
   border: 0;
@@ -291,7 +290,7 @@ html[data-density="compact"] .wt-seg-btn {
   }
 }
 
-/* ── View toggle buttons ─────────────────────────────────── */
+/* ── 视图切换按钮 ────────────────────────────────────────── */
 
 /* 分段控件本身不再画出边框和内边距，由里面的按钮各自承担。
 
@@ -343,7 +342,7 @@ html[data-density="compact"] .wt-seg-btn {
   color: white;
 }
 
-/* ── Channel cards grid ─────────────────────────────────── */
+/* ── 渠道卡片网格 ───────────────────────────────────────── */
 
 .upstream-cards-grid {
   display: grid;
@@ -393,7 +392,7 @@ html[data-density="compact"] .wt-seg-btn {
   transform: none;
 }
 
-/* Card header */
+/* 卡片头部 */
 
 .channel-card-header {
   display: flex;
@@ -453,7 +452,7 @@ html[data-density="compact"] .wt-seg-btn {
   letter-spacing: 0.02em;
 }
 
-/* Sparkline chart */
+/* 迷你曲线图 */
 
 .channel-card-sparkline {
   display: flex;
@@ -592,7 +591,7 @@ html[data-density="compact"] .wt-seg-btn {
   color: var(--muted);
 }
 
-/* Metrics tiles */
+/* 指标块 */
 
 .channel-card-metrics {
   display: grid;
@@ -628,7 +627,7 @@ html[data-density="compact"] .wt-seg-btn {
   font-variant-numeric: tabular-nums;
 }
 
-/* Card action button */
+/* 卡片操作按钮 */
 
 .channel-card-action {
   width: 100%;
@@ -661,7 +660,7 @@ html[data-density="compact"] .wt-seg-btn {
   border-color: var(--line);
 }
 
-/* Empty and loading states */
+/* 空状态与加载中 */
 
 .cards-loading,
 .cards-empty {
@@ -688,7 +687,7 @@ html[data-density="compact"] .wt-seg-btn {
   margin-top: 12px;
 }
 
-/* Responsive adjustments */
+/* 响应式调整 */
 
 @media (max-width: 900px) {
   .upstream-cards-grid {

@@ -10,15 +10,14 @@ import (
 	"time"
 )
 
-// TestScaleDashboardQueries times the dashboard's queries on 180 days of
-// traffic, 14,000 requests a day. It builds the database once at SCALE_DB and
-// reuses it.
+// TestScaleDashboardQueries 在 180 天、每天 14,000 个请求的数据上，给看板的各个
+// 查询计时。数据库在 SCALE_DB 处只建一次，之后重复使用。
 //
 //	SCALE_DB=/tmp/scale.db go test -tags scale ./internal/db -run Scale -v
 //
-// SCALE_MODE=narrow files a few channels and models an hour, closer to live
-// traffic (3 combinations an hour there); the default has every hour see all
-// 50 channels and 12 models, the worst case for stats_hourly.
+// SCALE_MODE=narrow 每小时只写少数几个渠道和模型，更接近线上流量（线上每小时
+// 3 种组合）；默认每小时都出现全部 50 个渠道和 12 个模型，是 stats_hourly 的最
+// 坏情况。
 func TestScaleDashboardQueries(t *testing.T) {
 	path := os.Getenv("SCALE_DB")
 	fresh := false
@@ -37,8 +36,8 @@ func TestScaleDashboardQueries(t *testing.T) {
 	}
 	t.Logf("init (backfills stats_hourly once) %v", time.Since(initStart).Round(time.Millisecond))
 	if fresh {
-		// SCALE_MODE=narrow: a few channels and models an hour, as live traffic
-		// has; otherwise every hour sees all 50 channels and 12 models.
+		// SCALE_MODE=narrow：每小时只有少数几个渠道和模型，和线上流量一样；否则
+		// 每小时都出现全部 50 个渠道和 12 个模型。
 		channel, model := "(i % 50) + 1", "'model-' || (i % 12)"
 		if os.Getenv("SCALE_MODE") == "narrow" {
 			channel = "((i / 20000) % 10) * 5 + (i % 5) + 1"
@@ -72,7 +71,7 @@ FROM n`)
 	database.QueryRow("SELECT COUNT(*) FROM stats_hourly").Scan(&filed)
 	t.Logf("rows: %d", rows)
 	if rows > 0 && filed == 0 {
-		// Seeded by hand after Init: file the rows as an upgrade would.
+		// 数据是 Init 之后手工灌的，要像升级那样把它们汇总进去。
 		start := time.Now()
 		if _, err := database.Exec("DROP TABLE stats_hourly"); err != nil {
 			t.Fatal(err)

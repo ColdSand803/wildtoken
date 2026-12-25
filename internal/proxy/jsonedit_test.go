@@ -16,8 +16,8 @@ func checkPrepared(t *testing.T, label, got, want string) {
 	}
 }
 
-// Re-encoding sorted the keys, compacted the layout and escaped <b> as
-// \u003cb\u003e. Only the three rewritten values may change now.
+// 以前整体重新编码，会把键重新排序、把排版压紧，还把 <b> 转义成 \u003cb\u003e。
+// 现在只允许改写的那三个值有变化。
 func TestARewriteLeavesEveryOtherByteAsSent(t *testing.T) {
 	body := `{
   "stream": true,
@@ -60,15 +60,15 @@ func TestUsageIsAskedForWhateverShapeStreamOptionsTakes(t *testing.T) {
 	}
 }
 
-// Routing reads the last "model", as json.Unmarshal does; an upstream may read
-// the first. Both must carry the forwarded name.
+// 有重复的 "model" 时，路由和 json.Unmarshal 一样读最后一个，上游却可能读
+// 第一个，所以两个都要换成转发的名字。
 func TestEveryDuplicateModelIsRewritten(t *testing.T) {
 	got := PrepareUpstreamBody([]byte(`{"model":"cheap","model":"routed"}`),
 		ptrTo("routed"), "messages", nil)
 	checkPrepared(t, "duplicates", string(got), `{"model":"routed","model":"routed"}`)
 }
 
-// Names are matched decoded: "mod\u0065l" is the model to every JSON parser.
+// 成员名解码后再比较：在任何 JSON 解析器看来，"mod\u0065l" 就是 model。
 func TestAnEscapedMemberNameIsStillTheModel(t *testing.T) {
 	got := PrepareUpstreamBody([]byte(`{"mod\u0065l":"requested"}`), ptrTo("forwarded"), "messages", nil)
 	checkPrepared(t, "escaped name", string(got), `{"mod\u0065l":"forwarded"}`)
@@ -85,8 +85,8 @@ func TestABodyThatIsNotOneObjectIsLeftAlone(t *testing.T) {
 	}
 }
 
-// A non-object reasoning holds no effort to rewrite; inventing an object there
-// would send a shape the caller never did.
+// reasoning 不是对象时，里面没有思考强度可改；凭空造一个对象，发出去的就成了
+// 调用方没发过的形状。
 func TestANonObjectEffortParentIsLeftAlone(t *testing.T) {
 	body := `{"reasoning":"max","output_config":null}`
 	got := PrepareUpstreamBody([]byte(body), nil, "responses", map[string]string{"max": "xhigh"})

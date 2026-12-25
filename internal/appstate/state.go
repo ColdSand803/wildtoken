@@ -1,4 +1,4 @@
-// Package app wires the HTTP server, its shared state, and background tasks.
+// Package app 负责组装 HTTP 服务器、共享状态和后台任务。
 package appstate
 
 import (
@@ -21,10 +21,10 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/ratelimit"
 )
 
-// SettingsStore holds the operator-editable runtime policy.
+// SettingsStore 保存管理员可改的运行策略。
 //
-// It is read on every proxied request and written only by the admin console, so
-// reads take a shared lock and the value is copied out rather than shared.
+// 每个转发的请求都要读它，只有控制台会写，所以读取用共享锁，返回的是副本，不
+// 共享原值。
 type SettingsStore struct {
 	mu      sync.RWMutex
 	current models.RuntimeSettings
@@ -46,16 +46,16 @@ func (s *SettingsStore) Set(settings models.RuntimeSettings) {
 	s.current = settings
 }
 
-// ModelsListCache caches the aggregated GET /v1/models response per group.
+// ModelsListCache 按分组缓存聚合后的 GET /v1/models 响应。
 //
-// The response is keyed by group because a token only reaches its own group's
-// channels: one shared entry would advertise models a caller cannot route to.
+// 以分组为键，是因为令牌只能用到本组的渠道：共用一份的话，会列出调用方路由
+// 不到的模型。
 //
-// It is invalidated explicitly on upstream and group write operations.
-// Concurrent misses may reload the same value, which is intentional and harmless.
+// 上游和分组有写操作时显式失效。并发未命中时可能重复加载同一个值，这是有意的，
+// 也没有坏处。
 //
-// A load that raced an invalidation must not store what it read, or the stale
-// list stays until the next write. The revision is what tells it.
+// 加载途中碰上失效，读到的结果就不能再存，否则过时的列表会一直留到下次写操作。
+// 有没有碰上，靠版本号判断。
 type ModelsListCache struct {
 	mu       sync.RWMutex
 	byGroup  map[int64]json.RawMessage
@@ -72,15 +72,14 @@ func (c *ModelsListCache) Get(groupID int64) json.RawMessage {
 	return c.byGroup[groupID]
 }
 
-// Revision is read before a load and handed back to Set.
+// Revision 在加载前读取，存入时交还给 Set。
 func (c *ModelsListCache) Revision() uint64 {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return c.revision
 }
 
-// Set stores a loaded list, unless the cache was invalidated after the load
-// began at revision.
+// Set 存入加载好的列表。revision 是开始加载时的版本号，之后缓存失效过就不存。
 func (c *ModelsListCache) Set(groupID int64, value json.RawMessage, revision uint64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -90,8 +89,7 @@ func (c *ModelsListCache) Set(groupID int64, value json.RawMessage, revision uin
 	c.byGroup[groupID] = value
 }
 
-// Invalidate drops every group's entry, because one channel edit can change
-// what several groups advertise.
+// Invalidate 清掉所有分组的缓存，因为改一个渠道可能影响几个分组列出的模型。
 func (c *ModelsListCache) Invalidate() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -99,7 +97,7 @@ func (c *ModelsListCache) Invalidate() {
 	clear(c.byGroup)
 }
 
-// State is the shared application state every handler receives.
+// State 是每个处理函数都会拿到的共享应用状态。
 type State struct {
 	DB          *sql.DB
 	HTTPClient  *http.Client
@@ -112,33 +110,30 @@ type State struct {
 	LogWriter   *proxy.LogWriter
 	ModelsCache *ModelsListCache
 	Routing     *proxy.RoutingCache
-	// ActiveRequests holds what is being proxied right now, which no log row
-	// covers: a row only exists once the request is over.
+	// ActiveRequests 记录此刻正在转发的请求。日志里查不到它们：请求结束后才有
+	// 日志行。
 	ActiveRequests *proxy.ActiveRegistry
-	// Keys rotates each channel's keys and sits out the ones refused.
+	// Keys 轮换使用每个渠道的 Key，被拒绝的先冷却。
 	Keys *proxy.KeyPicker
-	// TokenRateLimiter and UpstreamRateLimiter enforce the per-token and
-	// per-channel rate expressions. They must stay separate instances: both key
-	// their windows by an int64 id, so sharing one would let a token and a
-	// channel with the same id count against each other.
+	// TokenRateLimiter 和 UpstreamRateLimiter 分别执行令牌和渠道的限速表达式。
+	// 两者必须是各自独立的实例：窗口都以 int64 的 id 为键，共用一个实例的话，id
+	// 相同的令牌和渠道会互相占用次数。
 	TokenRateLimiter    *ratelimit.Limiter
 	UpstreamRateLimiter *ratelimit.Limiter
-	// Quotas holds the usage that a token has committed to but that its stored
-	// total does not show yet, so admission weighs requests still in flight.
+	// Quotas 记录令牌已经占用、但库里累计值还没体现的用量，准入时据此把在途请求
+	// 也算进去。
 	Quotas *quota.Tracker
-	// Images saves generated images out of logged responses. Nil when no
-	// directory is configured; every method treats nil as "off".
+	// Images 从要记日志的响应里取出生成的图片，另存为文件。没配置目录时为 nil，
+	// 所有方法都把 nil 当作「关闭」。
 	Images    *imagestore.Store
 	StartedAt time.Time
-	// Stopping closes when shutdown begins. A stream with no end of its own,
-	// such as the console's live log, returns on it; otherwise it held the
-	// request drain open until the drain timed out. Nil never closes.
+	// Stopping 在关停开始时关闭。控制台实时日志这类自己不会结束的流，看到它关闭就
+	// 返回；否则关停时等请求排空，会被它们一直拖到超时。为 nil 时永远不会关闭。
 	Stopping <-chan struct{}
 }
 
-// EffectiveUpstreamTimeoutSeconds is the fallback timeout for channels that
-// leave theirs unset: the operator-edited runtime value when one is set,
-// otherwise the startup config.
+// EffectiveUpstreamTimeoutSeconds 是渠道没设超时时用的兜底值：管理员在运行时
+// 设了值就用那个值，否则用启动配置。
 func (s *State) EffectiveUpstreamTimeoutSeconds() float64 {
 	if runtime := s.Runtime.Get(); runtime.DefaultUpstreamTimeoutSeconds > 0 {
 		return float64(runtime.DefaultUpstreamTimeoutSeconds)
@@ -146,7 +141,7 @@ func (s *State) EffectiveUpstreamTimeoutSeconds() float64 {
 	return s.Settings.Upstream.DefaultTimeoutSeconds
 }
 
-// ProxyDeps assembles the dependencies one forwarded request needs.
+// ProxyDeps 组装转发一个请求所需的依赖。
 func (s *State) ProxyDeps() proxy.Deps {
 	return proxy.Deps{
 		HTTPClient:     s.HTTPClient,
@@ -158,14 +153,13 @@ func (s *State) ProxyDeps() proxy.Deps {
 	}
 }
 
-// AutoWeightPolicy reads the current health policy.
+// AutoWeightPolicy 读取当前的健康策略。
 func (s *State) AutoWeightPolicy() proxy.AutoWeightPolicy {
 	settings := s.Runtime.Get()
 	return proxy.NewAutoWeightPolicy(&settings)
 }
 
-// LoadRuntimeSettings reads the persisted policy, falling back to safe startup
-// defaults if it is absent or invalid.
+// LoadRuntimeSettings 读取库里保存的策略，缺失或无效时退回安全的启动默认值。
 func LoadRuntimeSettings(ctx context.Context, database *sql.DB) models.RuntimeSettings {
 	settings, ok, err := db.LoadRuntimeSettings(ctx, database)
 	switch {

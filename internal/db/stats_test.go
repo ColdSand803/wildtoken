@@ -11,9 +11,9 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/models"
 )
 
-// seedRandomLogs writes n log rows over three days from base, with every kind
-// of value stats_hourly has to file: no status, 499, retried attempts, no
-// duration, no tokens, a blank or padded model, no channel.
+// seedRandomLogs 在 base 起的三天里写 n 行日志，stats_hourly 要处理的各种取值
+// 都有：没有状态码、499、被重试取代的尝试、没有耗时、没有 token、模型名空白或带
+// 首尾空格、没有渠道。
 func seedRandomLogs(t *testing.T, database *sql.DB, base time.Time, n int, random *rand.Rand) {
 	t.Helper()
 	if _, err := database.Exec(`INSERT OR IGNORE INTO upstreams (id, name, base_url, model_names)
@@ -49,7 +49,7 @@ func seedRandomLogs(t *testing.T, database *sql.DB, base time.Time, n int, rando
 	}
 }
 
-// rawTotals sums the same facts straight from the logs in span.
+// rawTotals 直接用 span 内的日志汇总同样的指标。
 func rawTotals(t *testing.T, database *sql.DB, span statsSpan) statsTotals {
 	t.Helper()
 	where, args := "1 = 1", []any{}
@@ -79,8 +79,7 @@ func rawTotals(t *testing.T, database *sql.DB, span statsSpan) statsTotals {
 	return totals
 }
 
-// rebuildStats files the logs on disk into a fresh stats_hourly, as an
-// upgrade does.
+// rebuildStats 把库里的日志重新汇总进一张新的 stats_hourly，和升级时一样。
 func rebuildStats(t *testing.T, database *sql.DB) {
 	t.Helper()
 	if _, err := database.Exec("DROP TABLE IF EXISTS stats_hourly"); err != nil {
@@ -112,8 +111,8 @@ func statsRows(t *testing.T, database *sql.DB) []string {
 	return out
 }
 
-// Kept up batch by batch, the rollup matches one filed from scratch, and any
-// span read through it matches the logs read row by row.
+// 逐批累加的小时汇总，要和从头重建的一致；经它读任意一段时间，也要和逐行读
+// 日志的结果一致。
 func TestStatsHourlyAgreesWithTheLogs(t *testing.T) {
 	database := memoryDB(t)
 	ctx := context.Background()
@@ -121,7 +120,7 @@ func TestStatsHourlyAgreesWithTheLogs(t *testing.T) {
 	base := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	seedRandomLogs(t, database, base, 900, random)
 
-	// Five batches, as the log writer would add them, several sharing hours.
+	// 分五批，和日志写入器逐批加入一样，有几批落在同一个小时里。
 	var maxID int64
 	database.QueryRow("SELECT MAX(id) FROM request_logs").Scan(&maxID)
 	for first := int64(1); first <= maxID; first += 180 {
@@ -152,8 +151,7 @@ func TestStatsHourlyAgreesWithTheLogs(t *testing.T) {
 	}
 }
 
-// The rankings and the overview's series read through stats_hourly match the
-// same figures counted from the logs row by row.
+// 经 stats_hourly 读出的排行和概览序列，要和逐行数日志得到的数字一致。
 func TestRankingsAndSeriesAgreeWithTheLogs(t *testing.T) {
 	database := memoryDB(t)
 	ctx := context.Background()
@@ -162,7 +160,7 @@ func TestRankingsAndSeriesAgreeWithTheLogs(t *testing.T) {
 	seedRandomLogs(t, database, base, 1500, random)
 	rebuildStats(t, database)
 
-	// Requests per model, attempts per channel, tokens per each: from the logs.
+	// 直接从日志算出：每个模型的请求数、每个渠道的尝试数，以及两者各自的 token 数。
 	reference := func(key, metric, filter string) map[string]int64 {
 		rows, err := database.Query(`SELECT ` + key + `, SUM(` + metric + `) FROM (` + statsRawFacts() +
 			`) WHERE ` + filter + ` GROUP BY 1 HAVING SUM(` + metric + `) > 0`)
@@ -207,7 +205,7 @@ func TestRankingsAndSeriesAgreeWithTheLogs(t *testing.T) {
 		}
 	}
 
-	// Series: 3-day window, 2-hour buckets, in a whole-hour zone and in +05:30.
+	// 序列：3 天窗口，2 小时一桶，整小时时区和 +05:30 都要测。
 	for _, offset := range []int64{8 * 3600, -5 * 3600, 5*3600 + 1800} {
 		overview, err := LogOverview(ctx, database, LogTopWindowThreeDays, "", "", offset)
 		if err != nil {

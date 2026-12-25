@@ -20,7 +20,7 @@ const (
 	overloaded     = "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}\n\n"
 )
 
-// sseUpstream streams parts, flushing after each and pausing between them.
+// sseUpstream 依次流式发送 parts，每发一段就刷新，段间停顿一下。
 func sseUpstream(t *testing.T, pause time.Duration, parts ...string) *httptest.Server {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -36,7 +36,7 @@ func sseUpstream(t *testing.T, pause time.Duration, parts ...string) *httptest.S
 	return server
 }
 
-// streamFrom starts a stream request to the server, unread.
+// streamFrom 向 server 发起一个流式请求，响应留着不读。
 func (h *proxyHarness) streamFrom(t *testing.T, server *httptest.Server, id int64,
 	timeoutSeconds float64) (*Response, *models.UpstreamRow) {
 	t.Helper()
@@ -80,8 +80,7 @@ func (h *proxyHarness) onlyRow(t *testing.T) primedRow {
 	return row
 }
 
-// Held back until content, then delivered whole and in order: what was held
-// first, the rest as it arrives.
+// 出内容之前先扣住，之后完整地按顺序交付：先是扣住的部分，其余到一点发一点。
 func TestAStreamIsHeldUntilItsFirstContent(t *testing.T) {
 	harness := newProxyHarness(t)
 	server := sseUpstream(t, 20*time.Millisecond, anthropicStart, anthropicPing, anthropicText, anthropicStop)
@@ -104,8 +103,8 @@ func TestAStreamIsHeldUntilItsFirstContent(t *testing.T) {
 	}
 }
 
-// A stream that fails before content goes to the caller as a failed attempt.
-// Retried, it is logged as the attempt it was and charged to the channel.
+// 出内容之前就失败的流，当作失败的尝试交给调用方。调用方重试时，日志把它记成
+// 一次尝试，并扣渠道的健康分。
 func TestAStreamFailingBeforeContentIsAnAttempt(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -143,8 +142,8 @@ func TestAStreamFailingBeforeContentIsAnAttempt(t *testing.T) {
 	}
 }
 
-// When nothing replaces it, a failed stream is delivered as the channel sent
-// it, error event and all, and logged as the outcome.
+// 没有别的尝试顶替时，失败的流按渠道发来的原样交付，错误事件也在内，日志记为
+// 请求的最终结果。
 func TestAFailedStreamNothingReplacesIsDeliveredAsSent(t *testing.T) {
 	harness := newProxyHarness(t)
 	response, _ := harness.streamFrom(t, sseUpstream(t, 0, anthropicStart, overloaded), 1, 0)
@@ -162,8 +161,7 @@ func TestAFailedStreamNothingReplacesIsDeliveredAsSent(t *testing.T) {
 	}
 }
 
-// Content first and an error after it: the client already has the content, so
-// the stream is delivered, and the failure stays the stream's own.
+// 先有内容、后出错误：客户端已经拿到内容，流照常交付，失败只算这个流自己的。
 func TestAStreamWithContentIsDeliveredWhateverFollows(t *testing.T) {
 	for name, parts := range map[string][]string{
 		"error after content":      {anthropicStart, anthropicText, overloaded},

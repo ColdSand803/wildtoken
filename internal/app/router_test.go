@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// A preflight for a Bearer request names Authorization, which a bare "*" does
-// not cover: the browser refused every such call from a web client.
+// Bearer 请求的预检会列出 Authorization，单独一个 "*" 并不包括它：以前浏览器会
+// 拒绝网页客户端的所有这类调用。
 func TestAPreflightIsAnsweredWithTheHeadersItAskedFor(t *testing.T) {
 	handler := allowAnyOrigin(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Error("a preflight reached the handler")
@@ -27,8 +27,7 @@ func TestAPreflightIsAnsweredWithTheHeadersItAskedFor(t *testing.T) {
 	}
 }
 
-// The mount point arrives with an empty path once its prefix is stripped, which
-// the FileServer turned into "/" and listed.
+// 访问挂载点时，去掉前缀后路径为空，以前 FileServer 会把它变成 "/" 并列出目录。
 func TestTheStaticMountPointIsNotListed(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "app.css"), []byte("body{}"), 0o644); err != nil {
@@ -49,7 +48,7 @@ func TestTheStaticMountPointIsNotListed(t *testing.T) {
 	}
 }
 
-// An IPv6 host is bracketed; "http://::1:3100" names nothing a browser opens.
+// IPv6 主机要加方括号；"http://::1:3100" 这种地址浏览器打不开。
 func TestTheAdminURLBracketsAnIPv6Host(t *testing.T) {
 	if got := AdminURLFromSettings("::1", 3100); got != "http://[::1]:3100/console" {
 		t.Errorf("url = %q", got)

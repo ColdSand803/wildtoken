@@ -5,7 +5,7 @@ import (
 	"errors"
 )
 
-// The four snapshots a log row records, in record order.
+// 一行日志记录的四份快照，顺序与正文记录一致。
 const (
 	SlotDownstreamRequest = iota
 	SlotUpstreamRequest
@@ -16,33 +16,32 @@ const (
 
 const recordVersion = 1
 
-// Record flags, one byte per slot that has captured bytes.
+// 正文记录里的标志位，有采集内容的位置各占一个字节。
 const (
 	flagTruncated = 1 << iota
-	// flagSameChunks reuses the previous slot's chunk list: an upstream request
-	// nothing rewrote, or the one response both sides saw.
+	// flagSameChunks 表示沿用前一个位置的块列表：上游请求没有改写过，或者两侧
+	// 看到的是同一个响应。
 	flagSameChunks
 )
 
-// ErrBadRecord reports a body record that does not decode.
+// ErrBadRecord 表示正文记录解不开。
 var ErrBadRecord = errors.New("logbody: malformed body record")
 
-// SlotBody is one slot's body as stored: how it renders and which chunks hold
-// its captured bytes.
+// SlotBody 是一个位置的正文入库后的形式：怎样输出，采集到的字节在哪些块里。
 type SlotBody struct {
 	Kind      BodyKind
 	Length    int64
 	Truncated bool
-	// Captured is the number of bytes across Chunks.
+	// Captured 是 Chunks 里所有块的总字节数。
 	Captured int64
-	// Chunks are chunk ids in body order.
+	// Chunks 是块的 id，按在正文里的顺序排列。
 	Chunks []int64
 }
 
-// Record is the stored form of a log row's bodies.
+// Record 是一行日志的正文入库后的形式。
 type Record [SlotCount]SlotBody
 
-// Empty reports a record with no slot worth storing.
+// Empty 判断记录里是否没有任何值得存的位置。
 func (r *Record) Empty() bool {
 	for i := range r {
 		if r[i].Kind != KindNone {
@@ -52,16 +51,15 @@ func (r *Record) Empty() bool {
 	return true
 }
 
-// AppendRecord encodes r. Chunk ids go in as varint deltas: ids are assigned
-// in insertion order, so a body's new chunks sit next to each other and most
-// deltas take one byte. 200 chunks cost about 250 bytes, against 6.4 KB as
-// SHA-256 hashes.
+// AppendRecord 编码 r。块 id 存成 varint 差值：id 按插入顺序分配，一段正文的新
+// 块彼此相邻，大多数差值只占一个字节。200 个块约 250 字节，存 SHA-256 哈希则要
+// 6.4 KB。
 //
 //	uvarint version
-//	per slot: byte kind
+//	每个位置：byte kind
 //	  omitted:      uvarint length
 //	  text, binary: uvarint length, byte flags,
-//	                unless same chunks: uvarint captured, uvarint n, n varint deltas
+//	                不沿用块列表时再接：uvarint captured, uvarint n, n 个 varint 差值
 func AppendRecord(dst []byte, r *Record) []byte {
 	dst = binary.AppendUvarint(dst, recordVersion)
 	for i := range r {
@@ -96,7 +94,7 @@ func AppendRecord(dst []byte, r *Record) []byte {
 	return dst
 }
 
-// sameChunks reports a slot whose bytes the previous slot already lists.
+// sameChunks 判断一个位置的字节是否已由前一个位置列出。
 func sameChunks(previous, slot *SlotBody) bool {
 	if (previous.Kind != KindText && previous.Kind != KindBinary) ||
 		previous.Captured != slot.Captured || len(previous.Chunks) != len(slot.Chunks) ||
@@ -111,8 +109,8 @@ func sameChunks(previous, slot *SlotBody) bool {
 	return true
 }
 
-// DecodeRecord reverses AppendRecord. It accepts nothing it would not have
-// written: a record that half-decodes would point a body at the wrong chunks.
+// DecodeRecord 是 AppendRecord 的逆操作，凡是 AppendRecord 不会写出的内容一律
+// 拒绝：只解对一半的记录，会让正文指向错误的块。
 func DecodeRecord(b []byte) (Record, error) {
 	var r Record
 	d := decoder{b: b}
@@ -145,7 +143,7 @@ func DecodeRecord(b []byte) (Record, error) {
 			}
 			slot.Captured = d.length()
 			n := d.uvarint()
-			// Every chunk holds at least one byte and at most MaxChunk.
+			// 每个块至少 1 字节，最多 MaxChunk 字节。
 			if d.err != nil || n > uint64(slot.Captured) ||
 				uint64(slot.Captured) > n*MaxChunk || slot.Captured > slot.Length {
 				d.fail()
@@ -177,8 +175,7 @@ func DecodeRecord(b []byte) (Record, error) {
 	return r, nil
 }
 
-// decoder reads a record, remembering the first failure so the caller checks
-// once.
+// decoder 读取一条记录并记住第一个错误，调用方只需检查一次。
 type decoder struct {
 	b   []byte
 	err error
@@ -222,7 +219,7 @@ func (d *decoder) varint() int64 {
 	return v
 }
 
-// length reads a byte count, which must fit an int64.
+// length 读取一个字节数，它必须放得进 int64。
 func (d *decoder) length() int64 {
 	v := d.uvarint()
 	if v > 1<<62 {

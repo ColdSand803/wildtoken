@@ -9,8 +9,8 @@ import (
 	"testing"
 )
 
-// decoderMembers is the json.Decoder walk objectMembers replaced, kept as the
-// reference the scan must agree with.
+// decoderMembers 是 objectMembers 取代掉的 json.Decoder 遍历，留作对照，扫描
+// 结果必须和它一致。
 func decoderMembers(body []byte) ([]member, int, bool) {
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	if token, err := decoder.Token(); err != nil || token != json.Delim('{') {
@@ -48,7 +48,8 @@ func decoderMembers(body []byte) ([]member, int, bool) {
 	return members, closing, true
 }
 
-// isJSONObject is what json.Unmarshal accepts as a body objectMembers serves.
+// isJSONObject 判断 body 是不是 json.Unmarshal 认可的 JSON 对象，也就是
+// objectMembers 该处理的正文。
 func isJSONObject(body []byte) bool {
 	start := skipJSONSpace(body, 0)
 	return json.Valid(body) && start < len(body) && body[start] == '{'
@@ -95,7 +96,7 @@ func TestScanAgreesWithEncodingJSONOnEdgeCases(t *testing.T) {
 	}
 }
 
-// Depth counts the outer object, as encoding/json counts it.
+// 深度把最外层对象也算上，和 encoding/json 的数法一样。
 func TestScanStopsAtEncodingJSONsNestingLimit(t *testing.T) {
 	for _, depth := range []int{maxJSONDepth - 1, maxJSONDepth, maxJSONDepth + 1} {
 		inner := depth - 1
@@ -137,7 +138,7 @@ func randomObject(r *rand.Rand, depth int) string {
 	return "{" + strings.Join(members, ",") + "}"
 }
 
-// Valid bodies and bodies one byte away from valid, from a fixed seed.
+// 合法的正文，以及离合法只差一个字节的正文，由固定种子生成。
 func TestScanAgreesWithEncodingJSONOnRandomBodies(t *testing.T) {
 	r := rand.New(rand.NewSource(7))
 	alphabet := []byte(`"\{}[],: 01-.etnu` + "\x01\xff")
@@ -173,7 +174,7 @@ func FuzzObjectMembers(f *testing.F) {
 	f.Fuzz(func(t *testing.T, body []byte) { checkScanAgrees(t, body) })
 }
 
-// The scan allocates the member list and names, not the body.
+// 扫描只为成员列表和名字分配内存，不为正文分配。
 func TestScanDoesNotCopyTheBody(t *testing.T) {
 	body := []byte(`{"model":"m","messages":[{"content":"` + strings.Repeat("x", 1<<20) + `"}]}`)
 	allocated := testing.AllocsPerRun(20, func() {

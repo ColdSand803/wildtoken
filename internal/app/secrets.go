@@ -13,12 +13,10 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/secret"
 )
 
-// setUpSecrets picks the key credentials are sealed under and brings the
-// database in line with it.
+// setUpSecrets 选定用来加密凭证的密钥，并让数据库与它一致。
 //
-// The key comes from ENCRYPTION_KEY, else from the key file beside the
-// database, else from a key file made on the spot — the last only while
-// nothing is sealed, since a new key cannot open what an old one sealed.
+// 密钥先取 ENCRYPTION_KEY，其次取数据库旁边的密钥文件，都没有就当场新建密钥
+// 文件。最后一种只在库里还没有加密内容时才行，因为新密钥打不开旧密钥加密的内容。
 func setUpSecrets(ctx context.Context, database *sql.DB, settings config.DatabaseSettings) error {
 	keyPath, err := secretKeyPath(settings)
 	if err != nil {
@@ -32,7 +30,7 @@ func setUpSecrets(ctx context.Context, database *sql.DB, settings config.Databas
 		}
 	}
 
-	// Trimmed as faketoken trims it, so one configured value derives one key.
+	// 和 faketoken 一样去掉首尾空白，同一个配置值才会派生出同一把密钥。
 	passphrase := strings.TrimSpace(settings.EncryptionKey)
 
 	var key, previous *secret.Cipher
@@ -46,7 +44,7 @@ func setUpSecrets(ctx context.Context, database *sql.DB, settings config.Databas
 		if key, err = secret.New(passphrase); err != nil {
 			return err
 		}
-		// What the key file sealed before ENCRYPTION_KEY was set moves over.
+		// 设置 ENCRYPTION_KEY 之前由密钥文件加密的内容，要换到新密钥下。
 		if fileFound {
 			if previous, err = secret.New(filePassphrase); err != nil {
 				return err
@@ -77,7 +75,7 @@ func setUpSecrets(ctx context.Context, database *sql.DB, settings config.Databas
 	return nil
 }
 
-// newSecretKey makes the key for a database that has none yet.
+// newSecretKey 为还没有密钥的数据库生成一把。
 func newSecretKey(ctx context.Context, database *sql.DB, keyPath string) (string, *secret.Cipher, error) {
 	sealed, err := db.HasSealedSecrets(ctx, database)
 	if err != nil {
@@ -91,7 +89,7 @@ func newSecretKey(ctx context.Context, database *sql.DB, keyPath string) (string
 	source := keyPath + " (new)"
 	var passphrase string
 	if keyPath == "" {
-		// An in-memory database dies with the process, and its key with it.
+		// 内存数据库随进程消失，它的密钥也一样。
 		source = "an in-memory key"
 		passphrase, err = secret.GenerateKey()
 	} else {
@@ -105,7 +103,7 @@ func newSecretKey(ctx context.Context, database *sql.DB, keyPath string) (string
 	return source, key, err
 }
 
-// databaseFile is the database's path on disk, or "" for an in-memory one.
+// databaseFile 返回数据库在磁盘上的路径，内存数据库返回 ""。
 func databaseFile(settings config.DatabaseSettings) (string, error) {
 	dsn, err := sqliteDSN(settings)
 	if err != nil {
@@ -120,8 +118,8 @@ func databaseFile(settings config.DatabaseSettings) (string, error) {
 	return path, nil
 }
 
-// secretKeyPath names the key file beside the database: "/data/wildtoken.db"
-// keeps it in "/data/wildtoken.key". An in-memory database has none.
+// secretKeyPath 给出数据库旁边的密钥文件："/data/wildtoken.db" 的密钥放在
+// "/data/wildtoken.key"。内存数据库没有密钥文件。
 func secretKeyPath(settings config.DatabaseSettings) (string, error) {
 	path, err := databaseFile(settings)
 	if err != nil || path == "" {
@@ -130,7 +128,7 @@ func secretKeyPath(settings config.DatabaseSettings) (string, error) {
 
 	keyPath := strings.TrimSuffix(path, filepath.Ext(path)) + ".key"
 	if keyPath == path {
-		// A database named x.key keeps its key in x.key.key, not in itself.
+		// 数据库名就是 x.key 时，密钥存到 x.key.key，不能存进数据库自己。
 		keyPath += ".key"
 	}
 	return keyPath, nil

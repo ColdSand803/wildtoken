@@ -17,7 +17,7 @@ func TestModelAllowed(t *testing.T) {
 		}
 	}
 
-	// Empty list means unrestricted.
+	// 空列表表示不限制。
 	if !ModelAllowed(nil, "anything") {
 		t.Error("empty allowlist should admit any model")
 	}

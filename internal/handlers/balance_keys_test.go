@@ -15,7 +15,7 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/models"
 )
 
-// balanceOut is the balance endpoints' answer, one entry per key.
+// balanceOut 是余额接口的响应，每把 Key 一条。
 type balanceOut struct {
 	Keys []struct {
 		KeyID        int64    `json:"key_id"`
@@ -39,7 +39,7 @@ func postBalance(t *testing.T, state *appstate.State, path string) (int, balance
 	return recorder.Code, out
 }
 
-// loggedKeys flushes the log writer and reads each row's key as "id:name".
+// loggedKeys 让日志写入器落盘，再把每行用的 Key 读成 "id:name"。
 func loggedKeys(t *testing.T, state *appstate.State) []string {
 	t.Helper()
 	state.LogWriter.Close()
@@ -59,11 +59,11 @@ func loggedKeys(t *testing.T, state *appstate.State) []string {
 	return keys
 }
 
-// Each enabled key may be its own account: every one is read, a refused one
-// fails alone, and the disabled one is never sent.
+// 每把启用的 Key 都可能是独立的账户：要逐把查询，遭拒的只算它自己失败，停用的
+// 绝不发出去。
 func TestBalanceReadsEveryEnabledKey(t *testing.T) {
 	state, _ := keyState(t)
-	// Keys are read side by side.
+	// 各把 Key 是同时查询的。
 	var mu sync.Mutex
 	var seen []string
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -75,7 +75,7 @@ func TestBalanceReadsEveryEnabledKey(t *testing.T) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		// sk-a: a $10 limit with 250 cents spent.
+		// sk-a：上限 10 美元，已用 250 美分。
 		if strings.HasSuffix(r.URL.Path, "/subscription") {
 			w.Write([]byte(`{"hard_limit_usd": 10}`))
 			return
@@ -111,14 +111,14 @@ func TestBalanceReadsEveryEnabledKey(t *testing.T) {
 	}
 	mu.Unlock()
 
-	// Both of a's reads and b's one, each logged under its key.
+	// a 的两次查询和 b 的一次，各自记在所用的 Key 名下。
 	a, b := itoa(first.KeyID)+":a", itoa(second.KeyID)+":"
 	if got := loggedKeys(t, state); !slices.Equal(got, []string{a, a, b}) {
 		t.Errorf("logged keys = %v, want %v", got, []string{a, a, b})
 	}
 }
 
-// A channel without keys signs in through its headers and is read once.
+// 没有 Key 的渠道靠请求头认证，只查一次。
 func TestBalanceReadsAChannelWithoutKeysOnce(t *testing.T) {
 	state, _ := keyState(t)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -139,7 +139,7 @@ func TestBalanceReadsAChannelWithoutKeysOnce(t *testing.T) {
 	}
 }
 
-// Keys all disabled leave nothing to sign in with: refused, nothing sent.
+// Key 全部停用，就没有可用来认证的东西：直接拒绝，什么都不发。
 func TestBalanceRefusesAChannelWithNoEnabledKey(t *testing.T) {
 	state, _ := keyState(t)
 	upstream, recorder := keyedUpstream(t, nil)

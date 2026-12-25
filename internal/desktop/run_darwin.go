@@ -17,8 +17,8 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/desktop/driver"
 )
 
-// Run launches the bundled application. --console and backup retain its data
-// directory but do not start AppKit.
+// Run 启动应用程序包里的网关。--console 和 backup 仍用它的数据目录，但不启动
+// AppKit。
 func Run(args []string, icon []byte) int {
 	console := consoleRequested(args, os.Getenv)
 	fail := func(err error, logPath string) int {

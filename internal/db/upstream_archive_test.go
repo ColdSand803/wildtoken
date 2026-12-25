@@ -9,9 +9,8 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/models"
 )
 
-// ArchiveSemantics pins the three things an operator relies on: a parked channel
-// stops routing, archiving it switches it off, and unarchiving puts back the
-// state it had rather than assuming it was on.
+// TestArchiveSemantics 守住管理员依赖的三件事：归档的渠道不再参与路由；归档会把
+// 它关掉；取消归档恢复的是它原来的状态，而不是一律当它开着。
 func TestArchiveSemantics(t *testing.T) {
 	ctx := context.Background()
 	db := memoryDB(t)
@@ -40,9 +39,8 @@ func TestArchiveSemantics(t *testing.T) {
 	}
 
 	t.Run("parked channels stop routing", func(t *testing.T) {
-		// Both list functions feed the proxy: one for every group a token may
-		// reach, one for the group the token actually belongs to. Missing either
-		// leaves a way back in.
+		// 两个列表函数都给代理用：一个涵盖令牌可能到达的所有分组，一个只看令牌
+		// 实际所属的分组。漏掉哪个，归档的渠道都还有路可回。
 		for _, path := range []struct {
 			name string
 			list func() ([]models.UpstreamRow, error)
@@ -162,9 +160,8 @@ func TestArchiveSemantics(t *testing.T) {
 	})
 }
 
-// A repeated request is a no-op. Archiving twice used to record the parked
-// channel's enabled=0 as its previous state, and unarchiving a channel that was
-// never archived switched it off — both left an enabled channel disabled.
+// 重复的请求什么都不做。以前归档两次，会把归档后的 enabled=0 当成原来的状态
+// 记下；对从没归档过的渠道取消归档，会把它关掉。两种情况都让启用着的渠道停用了。
 func TestArchivingIsIdempotent(t *testing.T) {
 	ctx := context.Background()
 	db := memoryDB(t)
@@ -200,8 +197,7 @@ func TestArchivingIsIdempotent(t *testing.T) {
 	}
 }
 
-// A document that spelled a collection as null stored it that way; reading it
-// back must give an empty collection, which the console can render.
+// JSON 里把集合写成 null，存进库的也是 null；读回来必须是空集合，控制台才渲染得了。
 func TestStoredNullCollectionsReadAsEmpty(t *testing.T) {
 	ctx := context.Background()
 	db := memoryDB(t)
@@ -243,11 +239,9 @@ func byName(t *testing.T, ctx context.Context, db *sql.DB, name string) models.U
 	return row
 }
 
-// AnUpgradedDatabaseGainsTheArchiveColumns covers the path production actually
-// takes: the database already exists, so the columns arrive through
-// ensureColumn rather than through CREATE TABLE. Both new columns have to be
-// added, and rows written before the upgrade have to read as "not archived"
-// rather than as a NULL that breaks a scan.
+// TestAnUpgradedDatabaseGainsTheArchiveColumns 覆盖生产环境真正走的路径：库早已
+// 存在，新列是 ensureColumn 加上的，不是 CREATE TABLE 建的。两个新列都必须加上，
+// 升级前写的行要读成「未归档」，不能读成 NULL 而让 Scan 失败。
 func TestAnUpgradedDatabaseGainsTheArchiveColumns(t *testing.T) {
 	db := memoryDB(t)
 	ctx := context.Background()
@@ -266,8 +260,7 @@ func TestAnUpgradedDatabaseGainsTheArchiveColumns(t *testing.T) {
 		}
 	}
 
-	// Init is what the service runs on every start, so that is what has to add
-	// the columns back.
+	// 服务每次启动都会跑 Init，所以补回这些列得靠它。
 	if err := Init(ctx, db); err != nil {
 		t.Fatalf("init after upgrade: %v", err)
 	}
@@ -284,8 +277,8 @@ func TestAnUpgradedDatabaseGainsTheArchiveColumns(t *testing.T) {
 		}
 	}
 
-	// A row written before the columns existed must read as a plain active
-	// channel, not as a NULL that fails the scan or as an archived one.
+	// 加列之前写的行，要读成普通的在用渠道，不能因为 NULL 让 Scan 失败，也不能
+	// 读成已归档。
 	row, found, err := GetUpstream(ctx, db, created.ID)
 	if err != nil {
 		t.Fatalf("get after upgrade: %v", err)
@@ -301,7 +294,7 @@ func TestAnUpgradedDatabaseGainsTheArchiveColumns(t *testing.T) {
 		t.Error("the pre-upgrade row stopped reading as enabled")
 	}
 
-	// And it must still route: an upgrade is not supposed to change behaviour.
+	// 它还得照常参与路由：升级不该改变行为。
 	rows, err := ListEnabledUpstreams(ctx, db)
 	if err != nil {
 		t.Fatal(err)

@@ -16,14 +16,12 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/app"
 )
 
-// runTray starts the tray UI with a background HTTP server, unless the operator
-// asked for a plain console server.
+// runTray 启动托盘界面，HTTP 服务在后台运行；管理员要求按普通命令行服务运行时除外。
 //
-// It reports whether it handled the process; false means main should fall
-// through to the ordinary server path.
+// 返回值表示进程是否已由它接管；为 false 时，main 应继续走普通的服务启动路径。
 func runTray() bool {
 	if forceServerMode() {
-		// There is no console under the windowsgui subsystem, so logs go to a file.
+		// windowsgui 子系统下没有终端，日志写到文件。
 		os.Exit(runServer(true))
 	}
 
@@ -78,8 +76,8 @@ func runTray() bool {
 	return true
 }
 
-// forceServerMode reports whether Windows should skip the tray and run a plain
-// HTTP server, as CI, Docker, and debugging need.
+// forceServerMode 判断 Windows 上是否跳过托盘、只跑普通的 HTTP 服务，CI、Docker
+// 和调试需要这样。
 func forceServerMode() bool {
 	for _, argument := range os.Args[1:] {
 		if argument == "--no-tray" || argument == "--console" {
@@ -95,7 +93,7 @@ func envFlagTrue(name string) bool {
 }
 
 func openAdmin(adminURL string) {
-	// rundll32 avoids the shell quoting rules that cmd /c start applies to a URL.
+	// 用 rundll32 打开，避开 cmd /c start 对 URL 套用的 shell 引号规则。
 	command := exec.Command("rundll32", "url.dll,FileProtocolHandler", adminURL)
 	if err := command.Start(); err != nil {
 		slog.Error("failed to open admin URL in browser", "admin_url", adminURL, "error", err)

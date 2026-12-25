@@ -9,42 +9,39 @@ import (
 	"unicode/utf8"
 )
 
-// UpstreamRow mirrors a row of the `upstreams` table.
+// UpstreamRow 对应 `upstreams` 表的一行。
 type UpstreamRow struct {
 	ID      int64
 	Name    string
 	BaseURL string
-	// APIKey is the channel's first enabled key, mirrored from upstream_keys,
-	// nil when it has none. Probes, tests and balance checks use it; routing
-	// picks from every enabled key.
+	// APIKey 是渠道第一个启用的 Key，从 upstream_keys 镜像而来，没有时为 nil。
+	// 探测、测试和余额查询用它；路由从所有启用的 Key 里选。
 	APIKey            *string
-	ModelNames        string // JSON array string "[]"
-	ModelPrefixes     string // JSON array string "[]"
-	ModelMappings     string // JSON object string "{}"
-	EffortMappings    string // JSON object string "{}"
+	ModelNames        string // JSON 数组字符串 "[]"
+	ModelPrefixes     string // JSON 数组字符串 "[]"
+	ModelMappings     string // JSON 对象字符串 "{}"
+	EffortMappings    string // JSON 对象字符串 "{}"
 	Priority          int32
 	Weight            int64
-	AutoWeightEnabled int64 // 0 or 1
-	Enabled           int64 // 0 or 1
-	// Archived parks a channel out of routing without deleting it, and is why
-	// enabled is forced to 0 while it is set.
-	Archived int64 // 0 or 1
-	// What enabled was when the channel was archived, or NULL when it is not.
-	// Unarchiving restores this, so a channel that was already off does not
-	// come back routing.
+	AutoWeightEnabled int64 // 0 或 1
+	Enabled           int64 // 0 或 1
+	// Archived 让渠道退出路由但不删除它；归档期间 enabled 强制为 0，就是因为它。
+	Archived int64 // 0 或 1
+	// 归档前 enabled 的值，没归档时为 NULL。取消归档会恢复它，原本就停用的渠道
+	// 不会因此重新参与路由。
 	ArchivedPrevEnabled *int64
 	ExtraHeaders        string
 	TimeoutSeconds      float64
-	// RateLimit is the stored rate expression ("100/m"), nil when unlimited.
+	// RateLimit 是存储的限速表达式（"100/m"），不限速时为 nil。
 	RateLimit *string
 	CreatedAt string
 	UpdatedAt string
-	// KeyCount and EnabledKeyCount count the channel's keys.
+	// KeyCount 和 EnabledKeyCount 是渠道的 Key 总数和其中启用的数量。
 	KeyCount        int
 	EnabledKeyCount int
 }
 
-// UpstreamKey is one of a channel's API keys, opened.
+// UpstreamKey 是渠道的一个 Key，已解密。
 type UpstreamKey struct {
 	ID         int64
 	UpstreamID int64
@@ -53,8 +50,8 @@ type UpstreamKey struct {
 	Enabled    bool
 }
 
-// UpstreamKeyIn is one key of a create or update. ID 0 adds a key; an existing
-// ID with an empty APIKey keeps the stored value. Enabled absent means on.
+// UpstreamKeyIn 是创建或更新渠道时的一个 Key。ID 为 0 表示新增；ID 已存在而
+// APIKey 为空，则保留存储的值。Enabled 缺失表示启用。
 type UpstreamKeyIn struct {
 	ID      int64  `json:"id"`
 	Name    string `json:"name"`
@@ -62,8 +59,8 @@ type UpstreamKeyIn struct {
 	Enabled *bool  `json:"enabled"`
 }
 
-// UpstreamKeyOut describes a key without its value. CoolingSeconds is how
-// long it still sits out after the upstream refused it.
+// UpstreamKeyOut 描述一个 Key，不含它的值。CoolingSeconds 是上游拒绝它之后
+// 剩余的冷却时间。
 type UpstreamKeyOut struct {
 	ID             int64  `json:"id"`
 	Name           string `json:"name"`
@@ -71,8 +68,8 @@ type UpstreamKeyOut struct {
 	CoolingSeconds int64  `json:"cooling_seconds,omitempty"`
 }
 
-// UpstreamCredentialOut is one key handed out on request: reads never carry
-// a key, so the console asks for one when the operator does.
+// UpstreamCredentialOut 是应要求给出的一个 Key：读取接口从不返回 Key，管理员要
+// 看时，控制台再单独请求。
 type UpstreamCredentialOut struct {
 	BaseURL string `json:"base_url"`
 	APIKey  string `json:"api_key"`
@@ -80,20 +77,19 @@ type UpstreamCredentialOut struct {
 	KeyName string `json:"key_name"`
 }
 
-// UpstreamIn is the create payload for an upstream.
+// UpstreamIn 是创建渠道的载荷。
 type UpstreamIn struct {
 	Name    string `json:"name"`
 	BaseURL string `json:"base_url"`
-	// Keys replaces the channel's keys; keys not listed are deleted. Absent
-	// leaves them as they are. APIKey is the older single-key field, read only
-	// when Keys is absent: it becomes the first key.
+	// Keys 整体替换渠道的 Key，没列出的会删除；缺失则保持原样。APIKey 是早先的
+	// 单 Key 字段，只在 Keys 缺失时读取，作为第一个 Key。
 	Keys          *[]UpstreamKeyIn  `json:"keys"`
 	APIKey        *string           `json:"api_key"`
 	ModelNames    []string          `json:"model_names"`
 	ModelPrefixes []string          `json:"model_prefixes"`
 	ModelMappings map[string]string `json:"model_mappings"`
-	// EffortMappings uses lower-case keys to rewrite explicit reasoning efforts.
-	// For omitted efforts, "default" supplies the value, with "*" as its alias.
+	// EffortMappings 用小写的键改写请求明确指定的思考强度。请求没有指定时，取
+	// "default" 的值，"*" 是它的别名。
 	EffortMappings    map[string]string `json:"effort_mappings"`
 	Priority          int32             `json:"priority"`
 	Weight            int64             `json:"weight"`
@@ -102,16 +98,15 @@ type UpstreamIn struct {
 	ExtraHeaders      map[string]string `json:"extra_headers"`
 	TimeoutSeconds    *float64          `json:"timeout_seconds"`
 	RateLimit         *string           `json:"rate_limit"`
-	// GroupIDs are the groups this channel serves. An empty selection falls
-	// back to the default group, because a channel in no group is unreachable.
+	// GroupIDs 是渠道服务的分组。一个都没选时退回默认分组，因为不属于任何分组的
+	// 渠道谁都访问不到。
 	GroupIDs []int64 `json:"group_ids"`
-	// Archived is the state a write carries, applied in the same transaction:
-	// nil leaves it as it is. An undo re-creates an archived channel with it,
-	// never visible unarchived in between.
+	// Archived 是写入时附带的归档状态，在同一个事务里生效；nil 表示保持原样。
+	// 撤销删除时用它重建已归档的渠道，中间不会出现未归档的状态。
 	Archived *bool `json:"archived"`
 }
 
-// DefaultUpstreamIn supplies the field defaults serde applied when a key is absent.
+// DefaultUpstreamIn 提供 JSON 缺少某个键时的默认值，与当初 serde 填的相同。
 func DefaultUpstreamIn() UpstreamIn {
 	return UpstreamIn{
 		ModelNames:        []string{},
@@ -127,21 +122,18 @@ func DefaultUpstreamIn() UpstreamIn {
 }
 
 const (
-	// UpstreamNameMaxChars bounds a channel name, matching the limit tokens use.
+	// UpstreamNameMaxChars 限制渠道名称的长度，与令牌名称的上限相同。
 	UpstreamNameMaxChars = 80
-	// UpstreamMaxTimeoutSeconds bounds a channel's per-request timeout.
+	// UpstreamMaxTimeoutSeconds 限制渠道的单次请求超时。
 	//
-	// The value is multiplied by a second's worth of nanoseconds to make a
-	// Duration, so an unchecked one overflows int64 and lands on a negative
-	// duration — which fires its timer immediately and fails every request the
-	// channel is given, reported as an upstream timeout rather than as the
-	// configuration error it is.
+	// 这个值要乘上一秒的纳秒数才得到 Duration，不检查的话会让 int64 溢出，得到
+	// 负的时长：定时器立即触发，交给这个渠道的每个请求都会失败，而且报成上游
+	// 超时，看不出其实是配置错误。
 	UpstreamMaxTimeoutSeconds = 3600
 )
 
-// Validate rejects weights outside the range the schema also enforces, a base
-// URL the gateway could not forward to, and a name or timeout the rest of the
-// service cannot work with.
+// Validate 拒绝超出范围的权重（表结构也有同样的约束）、网关无法转发到的 Base
+// URL，以及服务其他部分处理不了的名称或超时。
 func (u *UpstreamIn) Validate() error {
 	name := strings.TrimSpace(u.Name)
 	if name == "" || utf8.RuneCountInString(name) > UpstreamNameMaxChars {
@@ -155,8 +147,7 @@ func (u *UpstreamIn) Validate() error {
 	if u.Weight < 0 || u.Weight > 10000 {
 		return ErrString("weight must be between 0 and 10000")
 	}
-	// A nil timeout means "use the service default"; a stored zero means the
-	// same thing to the proxy, so only a positive value is bounded here.
+	// 超时为 nil 表示用服务默认值；代理对存储的零也是这样理解，所以这里只限制正数。
 	if u.TimeoutSeconds != nil {
 		seconds := *u.TimeoutSeconds
 		if seconds < 0 || seconds > UpstreamMaxTimeoutSeconds {
@@ -178,19 +169,17 @@ func (u *UpstreamIn) Validate() error {
 }
 
 const (
-	// EffortMappingMaxEntries bounds how many effort rewrites a channel stores.
-	// The set of efforts any provider accepts is small, so a larger table is a
-	// mistake rather than a configuration.
+	// EffortMappingMaxEntries 限制一个渠道能存多少条思考强度改写。任何提供商
+	// 接受的强度都只有几种，表再大就是填错了，不是正常配置。
 	EffortMappingMaxEntries = 32
-	// EffortValueMaxChars bounds one side of an effort rewrite.
+	// EffortValueMaxChars 限制思考强度改写每一侧的长度。
 	EffortValueMaxChars = 32
 )
 
-// normalizeEffortMappings trims the stored rewrites and lower-cases their keys,
-// so a request asking for "MAX" is matched by an entry written as "max".
+// normalizeEffortMappings 去掉思考强度改写表里的首尾空白，并把键转成小写，请求
+// 里写 "MAX" 也能匹配写成 "max" 的条目。
 //
-// The value keeps the case it was written in: it goes upstream verbatim, and
-// providers do accept mixed-case effort names.
+// 值保留原来的大小写：它会原样发给上游，而提供商确实接受大小写混写的强度名。
 func (u *UpstreamIn) normalizeEffortMappings() error {
 	if len(u.EffortMappings) == 0 {
 		return nil
@@ -203,9 +192,8 @@ func (u *UpstreamIn) normalizeEffortMappings() error {
 	for from, to := range u.EffortMappings {
 		key := strings.ToLower(strings.TrimSpace(from))
 		value := strings.TrimSpace(to)
-		// An empty side is dropped rather than refused: the console sends the
-		// whole table on every save, and a half-typed row should not block the
-		// rest of the form from being stored.
+		// 有一侧为空就丢掉，不拒绝：控制台每次保存都会发送整张表，只填了一半的
+		// 行不该妨碍表单其余部分保存。
 		if key == "" || value == "" {
 			continue
 		}
@@ -226,18 +214,14 @@ func (u *UpstreamIn) normalizeEffortMappings() error {
 	return nil
 }
 
-// ValidateBaseURL checks that a channel's base URL is one the proxy can build a
-// request from, and returns it trimmed.
+// ValidateBaseURL 检查代理能否用渠道的 Base URL 构造请求，并返回去掉首尾空白的值。
 //
-// Nothing checked this before, so any string at all could be stored and was then
-// concatenated into a request URL. That turned an operator's typo into a channel
-// that fails at request time with an error about the URL rather than about the
-// form, and left the scheme open to values the proxy has no business dialling.
+// 以前没有这项检查，任何字符串都能存下来，再拼进请求 URL。管理员打错字，渠道
+// 要到请求时才失败，报的是 URL 错误，而不是表单错误；协议也没有限制，代理不该
+// 连接的也能填进来。
 //
-// Addresses on the local machine and on private networks are deliberately
-// allowed: a self-hosted model server is a first-class use of this gateway, and
-// refusing them would break it for the sake of a restriction an operator with
-// admin rights could lift anyway.
+// 本机和内网地址是特意允许的：自建模型服务是这个网关本来就要支持的用法，拒绝
+// 它们就没法这么用了，而换来的限制，有管理权限的人反正也能解除。
 func ValidateBaseURL(raw string) (string, error) {
 	value := strings.TrimSpace(raw)
 	if value == "" {
@@ -257,8 +241,8 @@ func ValidateBaseURL(raw string) (string, error) {
 	if parsed.Host == "" {
 		return "", ErrString("base_url must include a host, for example https://api.example.com/v1")
 	}
-	// The path is concatenated onto, so a query or fragment here would end up in
-	// the middle of the request URL rather than where it was written.
+	// 路径会接在它后面，这里若有查询串或片段，会落在请求 URL 的中间，而不是原来
+	// 写的位置。
 	if parsed.RawQuery != "" || parsed.ForceQuery {
 		return "", ErrString("base_url must not carry a query string")
 	}
@@ -268,12 +252,12 @@ func ValidateBaseURL(raw string) (string, error) {
 	return value, nil
 }
 
-// NormalizedRateLimit validates the rate limit expression for storage.
+// NormalizedRateLimit 校验要存储的限速表达式。
 func (u *UpstreamIn) NormalizedRateLimit() (*string, error) {
 	return NormalizeRateLimit(u.RateLimit)
 }
 
-// Normalize replaces nil collections so callers can index them freely.
+// Normalize 把 nil 集合换成空集合，调用方可以放心索引。
 func (u *UpstreamIn) Normalize() {
 	if u.ModelNames == nil {
 		u.ModelNames = []string{}
@@ -295,28 +279,26 @@ func (u *UpstreamIn) Normalize() {
 	}
 }
 
-// UpstreamUpdate is the replace payload; ClearAPIKey removes a stored key.
+// UpstreamUpdate 是整体替换的载荷；ClearAPIKey 会删除已存储的 Key。
 type UpstreamUpdate struct {
 	UpstreamIn
 	ClearAPIKey bool `json:"clear_api_key"`
 }
 
-// upstreamUpdateRequired are the fields a replacing update must carry as values.
-// Decoded from their absence, a missing enabled switched a disabled channel back
-// on and a missing group_ids moved it to the default group. rate_limit may be
-// null: that is how unlimited is said.
+// upstreamUpdateRequired 是整体替换的更新必须给出值的字段。以前缺失时按默认值
+// 解码，漏掉 enabled 会重新启用已停用的渠道，漏掉 group_ids 会把它移到默认分组。
+// rate_limit 可以为 null，表示不限速。
 var upstreamUpdateRequired = []string{
 	"name", "base_url", "model_names", "model_prefixes", "model_mappings",
 	"effort_mappings", "priority", "weight", "auto_weight_enabled", "enabled",
 	"extra_headers", "rate_limit", "group_ids",
 }
 
-// upstreamUpdateOptional may be left out: a missing key, timeout or archive
-// keeps the stored one, and clear_api_key defaults to false.
+// upstreamUpdateOptional 可以不给：Key、超时或归档状态缺失时保留存储的值，
+// clear_api_key 默认为 false。
 var upstreamUpdateOptional = []string{"keys", "api_key", "timeout_seconds", "clear_api_key", "archived"}
 
-// MissingUpstreamFields names the required fields a replacing update left out
-// or sent as null.
+// MissingUpstreamFields 列出整体替换的更新里缺失或发成 null 的必填字段。
 func MissingUpstreamFields(body map[string]json.RawMessage) []string {
 	var missing []string
 	for _, name := range upstreamUpdateRequired {
@@ -328,26 +310,24 @@ func MissingUpstreamFields(body map[string]json.RawMessage) []string {
 	return missing
 }
 
-// UpstreamEnabledIn toggles a channel.
+// UpstreamEnabledIn 启用或停用渠道。
 //
-// The field is a pointer so that "not mentioned" is distinguishable from
-// "false". As a plain bool, a body of {} decoded to false and disabled the
-// channel — as did a misspelled key — with nothing reported to the caller who
-// meant the opposite. Rejecting unknown fields alone does not cover {}, which
-// carries no unknown field at all.
+// 字段用指针，是为了区分「没提到」和 false。以前是普通的 bool，请求体 {} 会解码
+// 成 false 并停用渠道，键名拼错也一样；调用方的本意正好相反，却得不到任何提示。
+// 只拒绝未知字段管不到 {}，因为它根本没有未知字段。
 type UpstreamEnabledIn struct {
 	Enabled *bool `json:"enabled"`
 }
 
-// UpstreamArchivedIn parks a channel out of routing, or puts it back.
+// UpstreamArchivedIn 让渠道退出路由，或把它放回来。
 //
-// The field is a pointer for the same reason UpstreamEnabledIn's is: a body
-// that names nothing would otherwise archive the channel by accident.
+// 字段用指针的原因与 UpstreamEnabledIn 相同：否则什么都没写明的请求体会误把
+// 渠道归档。
 type UpstreamArchivedIn struct {
 	Archived *bool `json:"archived"`
 }
 
-// Value returns the requested state, or an error when the body named none.
+// Value 返回请求要设的状态；请求体没有写明时返回错误。
 func (u *UpstreamArchivedIn) Value() (bool, error) {
 	if u.Archived == nil {
 		return false, ErrString("archived is required")
@@ -355,7 +335,7 @@ func (u *UpstreamArchivedIn) Value() (bool, error) {
 	return *u.Archived, nil
 }
 
-// Value returns the requested state, or an error when the body named none.
+// Value 返回请求要设的状态；请求体没有写明时返回错误。
 func (u *UpstreamEnabledIn) Value() (bool, error) {
 	if u.Enabled == nil {
 		return false, ErrString("enabled is required")
@@ -363,13 +343,13 @@ func (u *UpstreamEnabledIn) Value() (bool, error) {
 	return *u.Enabled, nil
 }
 
-// UpstreamPriorityIn sets a channel's routing priority. The field is a pointer
-// for the same reason UpstreamEnabledIn's is.
+// UpstreamPriorityIn 设置渠道的路由优先级。字段用指针的原因与
+// UpstreamEnabledIn 相同。
 type UpstreamPriorityIn struct {
 	Priority *int32 `json:"priority"`
 }
 
-// Value returns the requested priority, or an error when the body named none.
+// Value 返回请求要设的优先级；请求体没有写明时返回错误。
 func (u *UpstreamPriorityIn) Value() (int32, error) {
 	if u.Priority == nil {
 		return 0, ErrString("priority is required")
@@ -377,7 +357,7 @@ func (u *UpstreamPriorityIn) Value() (int32, error) {
 	return *u.Priority, nil
 }
 
-// UpstreamOut is the list representation; the API key is never included.
+// UpstreamOut 是渠道在列表里的形式，从不包含 Key。
 type UpstreamOut struct {
 	ID                int64             `json:"id"`
 	Name              string            `json:"name"`
@@ -393,8 +373,7 @@ type UpstreamOut struct {
 	Weight            int64             `json:"weight"`
 	AutoWeightEnabled bool              `json:"auto_weight_enabled"`
 	Enabled           bool              `json:"enabled"`
-	// Archived is why an archived channel also reads as disabled: parking one
-	// out of routing turns it off.
+	// Archived 说明已归档的渠道为什么同时显示为停用：让渠道退出路由时会把它关掉。
 	Archived                       bool              `json:"archived"`
 	ExtraHeaders                   map[string]string `json:"extra_headers"`
 	TimeoutSeconds                 float64           `json:"timeout_seconds"`
@@ -405,31 +384,30 @@ type UpstreamOut struct {
 	EffectiveWeight                float64           `json:"effective_weight"`
 	HealthRecoveryRemainingSeconds *int64            `json:"health_recovery_remaining_seconds,omitempty"`
 	GroupIDs                       []int64           `json:"group_ids"`
-	// EnabledBeforeArchive is what unarchiving restores, set only while
-	// archived. An undo or an export carries it, so the channel comes back as
-	// it was rather than disabled.
+	// EnabledBeforeArchive 是取消归档后恢复的值，只在归档期间才有。撤销删除和
+	// 导出都会带上它，渠道还原后仍是原来的状态，而不是停用。
 	EnabledBeforeArchive *bool `json:"enabled_before_archive,omitempty"`
 }
 
-// ExportUpstreamsRequest is the request payload for /api/admin/upstreams/export.
+// ExportUpstreamsRequest 是 /api/admin/upstreams/export 的请求载荷。
 type ExportUpstreamsRequest struct {
 	IDs            []int64 `json:"ids"`
 	IncludeAPIKeys bool    `json:"include_api_keys"`
 }
 
-// ChannelExportKey is one key in an export document.
+// ChannelExportKey 是导出文档里的一个 Key。
 type ChannelExportKey struct {
 	Name    string `json:"name"`
 	APIKey  string `json:"api_key"`
 	Enabled bool   `json:"enabled"`
 }
 
-// ChannelExportItem is one channel in an export document.
+// ChannelExportItem 是导出文档里的一个渠道。
 type ChannelExportItem struct {
 	Name    string `json:"name"`
 	BaseURL string `json:"base_url"`
-	// Keys are carried only when the export asked for them. APIKey is how a
-	// document from before keys carried its one key; an import still reads it.
+	// Keys 只在导出时要求带上才有。APIKey 是支持多 Key 之前的文档存放单个 Key
+	// 的字段，导入时仍会读取。
 	Keys              []ChannelExportKey `json:"keys,omitempty"`
 	APIKey            *string            `json:"api_key,omitempty"`
 	ModelNames        []string           `json:"model_names"`
@@ -444,22 +422,19 @@ type ChannelExportItem struct {
 	TimeoutSeconds    *float64           `json:"timeout_seconds"`
 	RateLimit         *string            `json:"rate_limit,omitempty"`
 	GroupIDs          []int64            `json:"group_ids"`
-	// GroupNames name the same groups. Ids differ between instances, so an
-	// import binds by name when it has one; GroupIDs serve older documents.
+	// GroupNames 是同一批分组的名称。不同实例的 id 不一样，所以导入时有名称就按
+	// 名称绑定；GroupIDs 供旧文档使用。
 	GroupNames []string `json:"group_names,omitempty"`
-	// Archived is nil in older documents, and an import then leaves an
-	// existing channel's state alone.
+	// Archived 在旧文档里为 nil，导入时就不动已有渠道的归档状态。
 	Archived *bool `json:"archived,omitempty"`
-	// EnabledBeforeArchive is what unarchiving restores. enabled is always
-	// false for an archived channel, so without it one came back disabled.
+	// EnabledBeforeArchive 是取消归档后恢复的值。已归档渠道的 enabled 总是
+	// false，以前没有这个字段，取消归档后渠道就成了停用状态。
 	EnabledBeforeArchive *bool `json:"enabled_before_archive,omitempty"`
 }
 
-// UnmarshalJSON starts an imported channel from the defaults a created one
-// gets. Decoded onto the zero value, a document that left fields out stored a
-// disabled channel with weight 0 and priority 0, and null model lists the
-// console could not render. A missing timeout stays nil, so the channel takes
-// the service default as a created one does.
+// UnmarshalJSON 以新建渠道的默认值为起点解析导入的渠道。以前从零值开始解码，缺
+// 字段的文档会存成停用、权重 0、优先级 0 的渠道，模型列表为 null，控制台显示
+// 不出来。超时缺失时保持 nil，渠道和新建时一样使用服务默认值。
 func (c *ChannelExportItem) UnmarshalJSON(data []byte) error {
 	type plain ChannelExportItem
 	defaults := DefaultUpstreamIn()
@@ -481,7 +456,7 @@ func (c *ChannelExportItem) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// ExportUpstreamsResponse is the response envelope for /api/admin/upstreams/export.
+// ExportUpstreamsResponse 是 /api/admin/upstreams/export 响应的外层结构。
 type ExportUpstreamsResponse struct {
 	Kind       string              `json:"kind"`
 	Version    int                 `json:"version"`
@@ -489,22 +464,22 @@ type ExportUpstreamsResponse struct {
 	Channels   []ChannelExportItem `json:"channels"`
 }
 
-// ImportUpstreamsRequest is the request payload for /api/admin/upstreams/import.
+// ImportUpstreamsRequest 是 /api/admin/upstreams/import 的请求载荷。
 type ImportUpstreamsRequest struct {
 	Kind     string              `json:"kind"`
 	Version  int                 `json:"version"`
 	Channels []ChannelExportItem `json:"channels"`
-	Mode     string              `json:"mode"` // "skip" or "overwrite"
+	Mode     string              `json:"mode"` // "skip" 或 "overwrite"
 }
 
-// ImportResultItem represents one channel's import outcome.
+// ImportResultItem 表示一个渠道的导入结果。
 type ImportResultItem struct {
 	Name    string  `json:"name"`
 	Action  string  `json:"action"` // "created", "updated", "skipped", "failed"
 	Message *string `json:"message,omitempty"`
 }
 
-// ImportUpstreamsResponse is the response body for /api/admin/upstreams/import.
+// ImportUpstreamsResponse 是 /api/admin/upstreams/import 的响应体。
 type ImportUpstreamsResponse struct {
 	Created int                `json:"created"`
 	Updated int                `json:"updated"`
@@ -513,9 +488,8 @@ type ImportUpstreamsResponse struct {
 	Items   []ImportResultItem `json:"items"`
 }
 
-// UpstreamDetailOut is the single-item view the console's edit form reads. It
-// lists the channel's keys by name and state but never their values: one is
-// handed out only when asked for, through the credential endpoint.
+// UpstreamDetailOut 是控制台编辑表单读取的单个渠道视图。它列出渠道各个 Key 的
+// 名称和状态，从不包含值：只有明确索取时，才通过凭证接口给出一个。
 type UpstreamDetailOut struct {
 	ID                             int64             `json:"id"`
 	Name                           string            `json:"name"`
@@ -539,8 +513,8 @@ type UpstreamDetailOut struct {
 	EffectiveWeight                float64           `json:"effective_weight"`
 	HealthRecoveryRemainingSeconds *int64            `json:"health_recovery_remaining_seconds,omitempty"`
 	GroupIDs                       []int64           `json:"group_ids"`
-	// Archived lets the edit form say that enabled cannot change while the
-	// channel is parked; the undo of a delete re-creates it with both.
+	// Archived 让编辑表单能提示归档期间无法更改 enabled；撤销删除时用它和
+	// EnabledBeforeArchive 重建渠道。
 	Archived             bool  `json:"archived"`
 	EnabledBeforeArchive *bool `json:"enabled_before_archive,omitempty"`
 }

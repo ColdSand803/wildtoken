@@ -1,32 +1,28 @@
-// Package logbody stores captured request and response bodies by content.
+// Package logbody 按内容存储采集到的请求和响应正文。
 //
-// A coding agent resends its whole conversation on every turn, so consecutive
-// request bodies share nearly all their bytes. A body is cut where its content
-// says rather than at fixed offsets: a turn appended at the end leaves every
-// earlier cut in place, so only the chunks it touches are new, and each chunk is
-// stored once however many bodies contain it.
+// 编码工具每轮都重发整段对话，相邻请求的正文几乎完全相同。正文在哪里切由内容
+// 决定，不按固定偏移：末尾追加一轮，前面的切点都不动，只有它碰到的块是新的；
+// 一个块不管出现在多少段正文里，都只存一份。
 package logbody
 
 import "crypto/sha256"
 
-// Chunk sizes, in bytes. No cut falls inside the first minChunk bytes of a
-// chunk, one always falls at MaxChunk, and in between one lands on average
-// every avgChunk bytes of input.
+// 块的大小，单位为字节。一个块开头的 minChunk 字节内不切，到 MaxChunk 必切，
+// 两者之间平均每 avgChunk 字节切一刀。
 const (
 	minChunk = 2 << 10
 	avgChunk = 8 << 10
 	MaxChunk = 64 << 10
 )
 
-// cutShift turns the 64-bit gear hash into a 1-in-avgChunk event: a cut is made
-// when the hash's top 13 bits are all zero.
+// cutShift 把 64 位的 gear 哈希变成平均每 avgChunk 字节发生一次的事件：哈希的高
+// 13 位全为 0 时切一刀。
 const cutShift = 64 - 13
 
-// gear holds one pseudo-random value per byte value, from splitmix64 with a
-// fixed seed. It is generated here rather than taken from a library so a body
-// cuts the same way on every build. A changed table would stop new bodies
-// sharing chunks with stored ones; it would cost space, never correctness,
-// because a body is rebuilt from its own list of chunks however it was cut.
+// gear 为每个字节值存一个伪随机数，由固定种子的 splitmix64 生成。在这里生成而不
+// 取自现成的库，同一段正文在每次构建里的切法才都一样。换了表，新正文就不再与已
+// 存的共用块；损失的是空间，不是正确性，因为正文总是按自己的块列表拼回，与当初
+// 怎么切无关。
 var gear = func() (table [256]uint64) {
 	x := uint64(0x77696c64746f6b6e) // "wildtokn"
 	for i := range table {
@@ -39,14 +35,13 @@ var gear = func() (table [256]uint64) {
 	return table
 }()
 
-// Hash names a chunk or a metadata blob by its content.
+// Hash 按内容标识一个块或一份元数据。
 type Hash = [sha256.Size]byte
 
-// Sum hashes stored bytes.
+// Sum 计算所存字节的哈希。
 func Sum(b []byte) Hash { return sha256.Sum256(b) }
 
-// Split cuts b into content-defined chunks. The chunks alias b and, joined in
-// order, are b again; an empty b yields none.
+// Split 按内容把 b 切成若干块。各块与 b 共用内存，依次相连就是 b；b 为空时没有块。
 func Split(b []byte) [][]byte {
 	var chunks [][]byte
 	for len(b) > 0 {
@@ -57,8 +52,7 @@ func Split(b []byte) [][]byte {
 	return chunks
 }
 
-// splitParts makes the same cuts as Split and copies only chunks that straddle
-// two or more parts.
+// splitParts 的切点与 Split 相同，只复制跨段的块。
 func splitParts(parts [][]byte) [][]byte {
 	var chunks [][]byte
 	startPart, startOffset, size := 0, 0, 0
@@ -104,9 +98,8 @@ func joinChunk(parts [][]byte, first, start, last, end, size int) []byte {
 	return append(chunk, parts[last][:end]...)
 }
 
-// cut returns the length of the next chunk. The gear hash at a position depends
-// only on the 64 bytes before it, so a cut moves with the content around it,
-// not with its offset in the body.
+// cut 返回下一个块的长度。某个位置的 gear 哈希只取决于它前面的 64 个字节，所以
+// 切点跟着周围的内容走，与它在正文里的偏移无关。
 func cut(b []byte) int {
 	n := len(b)
 	if n <= minChunk {

@@ -29,25 +29,22 @@ import (
 )
 
 const (
-	// requestDrainTimeout is how long shutdown waits for in-flight requests. A
-	// streaming answer can outlive it, which is why the log writer has to be
-	// safe to schedule onto afterwards.
+	// requestDrainTimeout 是退出时等待在途请求的时长。流式响应可能比它更久，
+	// 所以在这之后往日志写入器排条目也必须安全。
 	requestDrainTimeout = 15 * time.Second
-	// logDrainTimeout bounds the wait for the log queue, so a database that has
-	// stopped answering cannot hold the process open indefinitely.
+	// logDrainTimeout 限制等待日志队列的时间，免得数据库不再响应时进程一直退不掉。
 	logDrainTimeout = 30 * time.Second
-	// readHeaderTimeout bounds how long a caller may take to send its request
-	// headers.
+	// readHeaderTimeout 限制调用方发送请求头可用的时间。
 	readHeaderTimeout = 20 * time.Second
 )
 
-// ReadyInfo reports the bound port and console URL once the server is listening.
+// ReadyInfo 给出服务开始监听后的实际端口和控制台地址。
 type ReadyInfo struct {
 	Port     uint16
 	AdminURL string
 }
 
-// Server owns a listening WildToken instance.
+// Server 持有一个正在监听的 WildToken 实例。
 type Server struct {
 	state      *appstate.State
 	httpServer *http.Server
@@ -57,10 +54,9 @@ type Server struct {
 	Ready      ReadyInfo
 }
 
-// New loads configuration, opens the database, and binds the listener.
+// New 加载配置、打开数据库、绑定监听端口。
 //
-// It does not serve; the caller decides when to start accepting, so a tray can
-// learn the bound port first.
+// 它不接受请求，何时开始由调用方决定，托盘程序因此能先拿到实际端口。
 func New(ctx context.Context) (*Server, error) {
 	settings, err := config.Load()
 	if err != nil {
@@ -70,7 +66,7 @@ func New(ctx context.Context) (*Server, error) {
 	return NewWithSettings(ctx, settings)
 }
 
-// NewWithSettings binds an instance with already-resolved startup paths.
+// NewWithSettings 按已解析好的启动路径绑定一个实例。
 func NewWithSettings(ctx context.Context, settings config.Settings) (*Server, error) {
 	database, err := openDatabase(ctx, settings.Database)
 	if err != nil {
@@ -87,7 +83,7 @@ func NewWithSettings(ctx context.Context, settings config.Settings) (*Server, er
 		database.Close()
 		return nil, err
 	}
-	// Like the admin token, the passphrase is not kept past startup.
+	// 和管理员令牌一样，口令在启动之后不保留。
 	settings.Database.EncryptionKey = ""
 
 	credential, err := loadOrBootstrapAdminCredential(ctx, database, settings.Admin.Token,
@@ -96,8 +92,7 @@ func NewWithSettings(ctx context.Context, settings config.Settings) (*Server, er
 		database.Close()
 		return nil, err
 	}
-	// The startup token is bootstrap material only; it is never retained as a
-	// fallback credential.
+	// 启动令牌只用于初始化，绝不保留下来当兜底凭证。
 	settings.Admin.Token = ""
 
 	throttle := authstate.NewThrottle()
@@ -134,8 +129,8 @@ func NewWithSettings(ctx context.Context, settings config.Settings) (*Server, er
 		StartedAt:           time.Now(),
 		Stopping:            stopping,
 	}
-	// The client reads the proxy setting through the runtime store on every
-	// request, so a console edit applies to new connections without a restart.
+	// 客户端每次请求都经运行时设置读取代理配置，控制台改动后新连接立即用上，
+	// 不用重启。
 	state.HTTPClient = newHTTPClient(state.Runtime.Get)
 	state.Images = imagestore.New(settings.Images.Dir, func() bool {
 		return state.Runtime.Get().ImageStorageMaxMB > 0
@@ -162,11 +157,10 @@ func NewWithSettings(ctx context.Context, settings config.Settings) (*Server, er
 		state: state,
 		httpServer: &http.Server{
 			Handler: NewRouter(state),
-			// Only the header deadline is set. A connection that opens and then
-			// dribbles its request line held a goroutine and a descriptor for
-			// as long as it liked; bounding the headers alone costs a streaming
-			// response nothing, whereas ReadTimeout would cap a long request
-			// body and WriteTimeout would cut every SSE answer short.
+			// 只设请求头的期限。以前有的连接打开后一点一点地吐请求行，想占多久
+			// 就占多久，一直耗着一个 goroutine 和一个文件描述符。只限请求头，
+			// 流式响应不受影响；换成 ReadTimeout 会限制长请求体，WriteTimeout
+			// 则会把每个 SSE 响应截断。
 			ReadHeaderTimeout: readHeaderTimeout,
 		},
 		listener:   listener,
@@ -182,7 +176,7 @@ func NewWithSettings(ctx context.Context, settings config.Settings) (*Server, er
 	return server, nil
 }
 
-// Serve accepts connections until ctx is cancelled, then shuts down gracefully.
+// Serve 接受连接直到 ctx 取消，然后优雅退出。
 func (s *Server) Serve(ctx context.Context) error {
 	slog.Info("WildToken starting", "address", s.listener.Addr().String())
 
@@ -207,8 +201,8 @@ func (s *Server) Serve(ctx context.Context) error {
 	defer cancel()
 	err := s.httpServer.Shutdown(shutdownCtx)
 	if errors.Is(err, context.DeadlineExceeded) {
-		// Answers still streaming are cut off by the exit. That is the drain's
-		// bound working, not the process failing, so it does not exit non-zero.
+		// 还在流式输出的响应会随进程退出而中断。这是等待上限在起作用，不是进程
+		// 出错，所以不以非零状态退出。
 		slog.Warn("in-flight requests outlived the shutdown drain", "waited", requestDrainTimeout)
 		err = nil
 	}
@@ -217,13 +211,11 @@ func (s *Server) Serve(ctx context.Context) error {
 	return err
 }
 
-// shutdownResources drains the log queue and then stops the background jobs, so
-// requests served just before shutdown still reach the database.
+// shutdownResources 先排空日志队列，再停后台任务，退出前刚处理完的请求仍能写进
+// 数据库。
 //
-// The queue is drained first on purpose. Cancelling the jobs context ahead of it
-// left every queued row to be written under a context that was already done, so
-// the drain this function exists for failed in full — taking the quota
-// increments those rows carry with it.
+// 先排队列是有意的。以前先取消后台任务的 context，队列里的日志行都在已经结束的
+// context 下写入，这个函数本该做的排空全部失败，日志行带的额度增量也一起丢了。
 func (s *Server) shutdownResources() {
 	drained := s.logWriter.CloseWithin(logDrainTimeout)
 	s.cancelJobs()
@@ -231,16 +223,14 @@ func (s *Server) shutdownResources() {
 	s.state.UpstreamRateLimiter.Close()
 
 	if !drained {
-		// The writer is still working. Closing the database under it would turn
-		// every batch it has left into an error about a closed database, which
-		// says nothing about the actual cause: that shutdown stopped waiting.
-		// The process is exiting either way, so the handle goes with it.
+		// 写入器还在工作。此时关掉数据库，剩下的每一批都会报「数据库已关闭」，
+		// 看不出真正的原因是退出流程不再等了。进程反正要退出，句柄随它释放。
 		return
 	}
 	s.state.DB.Close()
 }
 
-// openDatabase applies the SQLite pragmas the service depends on.
+// openDatabase 打开数据库，并应用服务依赖的 SQLite pragma。
 func openDatabase(ctx context.Context, settings config.DatabaseSettings) (*sql.DB, error) {
 	dsn, err := sqliteDSN(settings)
 	if err != nil {
@@ -263,11 +253,10 @@ func openDatabase(ctx context.Context, settings config.DatabaseSettings) (*sql.D
 	return database, nil
 }
 
-// restrictDatabaseFiles keeps the database readable by its owner alone. It
-// holds request logs and, sealed, every credential; left to the umask it was
-// 0644, open to any local user. A new file is created 0600, and
-// SQLite gives the journal files it adds the main file's mode; ones already
-// there lose their group and world access.
+// restrictDatabaseFiles 让数据库只有属主可读。里面有请求日志，还有加密保存的
+// 全部凭证；以前权限交给 umask 决定，是 0644，本机任何用户都能读。新文件按
+// 0600 创建，SQLite 新增的 journal 文件沿用主文件的权限；已经存在的则去掉组和
+// 其他用户的权限。
 func restrictDatabaseFiles(path string) {
 	if path == "" || strings.HasPrefix(path, ":memory:") || strings.HasPrefix(path, "file:") {
 		return
@@ -286,8 +275,8 @@ func restrictDatabaseFiles(path string) {
 	}
 }
 
-// sqliteDSN converts the configured sqlx-style URL into the form the pure-Go
-// driver expects, carrying the pragmas over as connection parameters.
+// sqliteDSN 把配置里 sqlx 风格的 URL 转成纯 Go 驱动需要的形式，pragma 一并作为
+// 连接参数带过去。
 func sqliteDSN(settings config.DatabaseSettings) (string, error) {
 	raw := settings.URL
 	raw = strings.TrimPrefix(raw, "sqlite://")
@@ -301,14 +290,13 @@ func sqliteDSN(settings config.DatabaseSettings) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("parse database url: %w", err)
 	}
-	// mode=rwc is sqlx's spelling of "create if missing", which is the driver's
-	// default, and it rejects the parameter outside a file: URI.
+	// mode=rwc 是 sqlx 里「不存在则创建」的写法；驱动默认就是这样，而且在 file:
+	// URI 之外会拒绝这个参数。
 	values.Del("mode")
 
-	// Settings of the connection only. auto_vacuum belongs to the file and
-	// db.Init sets it once: here it opened a write transaction on every new
-	// pooled connection, so a plain read queued for the write lock and failed
-	// with SQLITE_BUSY while a long writer held it.
+	// 只放连接级的设置。auto_vacuum 属于文件，由 db.Init 设一次。以前放在这里，
+	// 连接池每新建一个连接都要开一次写事务，普通读取也得排队等写锁，长时间的
+	// 写入占着锁时就报 SQLITE_BUSY 失败。
 	pragmas := []string{
 		"foreign_keys(1)",
 		fmt.Sprintf("cache_size(-%d)", max(settings.SQLiteCacheSizeKiB, 256)),
@@ -318,25 +306,23 @@ func sqliteDSN(settings config.DatabaseSettings) (string, error) {
 	for _, pragma := range pragmas {
 		values.Add("_pragma", pragma)
 	}
-	// Stores that read and then write inside one transaction depend on this; see
-	// db.SQLiteTxLock for what deferred locking does to them.
+	// 在同一事务里先读后写的存储操作依赖它；延迟加锁会带来什么问题，见
+	// db.SQLiteTxLock。
 	values.Set("_txlock", db.SQLiteTxLock)
 
 	return path + "?" + values.Encode(), nil
 }
 
-// maxUpstreamRedirects bounds how far a channel may forward the gateway.
+// maxUpstreamRedirects 限制渠道能让网关跳转多少次。
 //
-// A provider that moved an endpoint is worth following; a chain longer than this
-// is a channel leading the gateway somewhere it was not configured to go.
+// 提供商迁移了接口，值得跟过去；链条比这更长，就是渠道在把网关引向配置之外的地方。
 const maxUpstreamRedirects = 3
 
-// guardRedirect keeps a channel's credentials on the host they were sent to.
+// guardRedirect 让渠道的凭证只发往原来的主机。
 //
-// Go drops Authorization and Cookie on a redirect to another host, but not
-// x-api-key or a credential an override put in a header of its own: those
-// followed the redirect wherever it pointed. A downgrade to plain HTTP is
-// refused, since it would carry the rest of the request in the clear.
+// 重定向到别的主机时，Go 会去掉 Authorization 和 Cookie，但不会去掉 x-api-key，
+// 也不会去掉覆盖规则写进自定义请求头的凭证：以前重定向指到哪里，它们就跟到哪里。
+// 降级到明文 HTTP 一律拒绝，否则请求的其余内容会以明文传输。
 func guardRedirect(req, original *http.Request) error {
 	if original.URL.Scheme == "https" && req.URL.Scheme != "https" {
 		return fmt.Errorf("upstream redirected from https to %s", req.URL.Scheme)
@@ -357,14 +343,11 @@ func guardRedirect(req, original *http.Request) error {
 func newHTTPClient(runtime func() models.RuntimeSettings) *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.MaxIdleConnsPerHost = 20
-	// A streamed response must reach the client as it arrives, so the transport
-	// is told not to buffer by requesting compression itself.
+	// 流式响应必须随到随转给客户端，所以不让 transport 自己请求压缩，免得它缓冲。
 	transport.DisableCompression = true
-	// The proxy decision is read per request rather than fixed at startup, so a
-	// console edit takes effect without restarting. The transport keys pooled
-	// connections by proxy, so toggling never reuses a connection dialed the
-	// other way. When disabled, the environment variables keep their say, which
-	// is what this transport inherited before the setting existed.
+	// 是否走代理按请求读取，不在启动时固定，控制台改动后不用重启就生效。
+	// transport 按代理区分池中的连接，来回切换不会复用另一种方式建立的连接。
+	// 关闭时仍以环境变量为准，这是有这项设置之前 transport 就有的行为。
 	transport.Proxy = func(req *http.Request) (*url.URL, error) {
 		settings := runtime()
 		if !settings.ProxyEnabled || strings.TrimSpace(settings.ProxyURL) == "" {
@@ -372,11 +355,10 @@ func newHTTPClient(runtime func() models.RuntimeSettings) *http.Client {
 		}
 		return url.Parse(strings.TrimSpace(settings.ProxyURL))
 	}
-	// No ResponseHeaderTimeout: this transport is shared by every channel, so a
-	// value here is a ceiling on all of them. Setting it to the default cut off
-	// channels configured with a longer one, and did it in a way the caller
-	// could not tell from a channel failing outright. Waiting for the response
-	// headers is already bounded per attempt, against the channel's own timeout.
+	// 不设 ResponseHeaderTimeout：所有渠道共用这个 transport，在这里设值等于给
+	// 它们统一加上限。以前设成默认值，超时配得更长的渠道会提前中断，在调用方
+	// 看来和渠道直接失败没有区别。等待响应头的时间已经按每次尝试限制，用的是
+	// 渠道自己的超时。
 	return &http.Client{
 		Transport: transport,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -385,15 +367,13 @@ func newHTTPClient(runtime func() models.RuntimeSettings) *http.Client {
 			}
 			return guardRedirect(req, via[0])
 		},
-		// Per-request deadlines carry the real timeout, because a streaming
-		// response legitimately outlives any client-wide limit.
+		// 真正的超时由每个请求的期限控制，因为流式响应超过客户端级上限是正常的。
 		Timeout: 0,
 	}
 }
 
-// loadOrBootstrapAdminCredential resolves the credential this process will
-// authenticate against, refusing configurations that would expose a known
-// default beyond the local machine.
+// loadOrBootstrapAdminCredential 确定本进程校验管理员用的凭证，并拒绝会把已知
+// 默认值暴露到本机之外的配置。
 func loadOrBootstrapAdminCredential(ctx context.Context, database *sql.DB,
 	startupToken, bindHost string) (models.AdminCredential, error) {
 	loopbackOnly := IsLoopbackBindHost(bindHost)

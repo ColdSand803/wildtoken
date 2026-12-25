@@ -104,7 +104,7 @@ jobs:
   build:
     name: Build ${{ matrix.label }}
     needs: [prepare, test]
-    # CLI targets are pure Go; desktop applications have a separate macOS job.
+    # CLI 目标都是纯 Go；桌面应用有单独的 macOS 任务。
     runs-on: ubuntu-22.04
     strategy:
       fail-fast: false
@@ -124,8 +124,7 @@ jobs:
             goos: windows
             goarch: amd64
             binary: wildtoken.exe
-            # The tray is the default on Windows, so the binary must not open a
-            # console window.
+            # Windows 上默认进托盘，二进制不能再弹出命令行窗口。
             ldflags: -H=windowsgui
             archive: zip
           - label: macos-x86_64
@@ -144,17 +143,17 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.commit }}
 
-      # Caching is off in this job on purpose: its output ships to users, and a
-      # restored cache is writable by any earlier job in the same repository.
+      # 这个任务有意不用缓存：产物直接发给用户，而恢复出来的缓存，同一仓库里任何
+      # 先跑的任务都能写。
       - name: Install Go toolchain
         uses: actions/setup-go@v6
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: false
 
-      # The console is served from web/dist, so the package needs it built.
-      # No `cache:` input, so this step restores nothing; the audit flags the
-      # action itself as cache-capable.
+      # 控制台从 web/dist 提供，打包前要先构建。
+      # 没有 `cache:` 参数，这一步不恢复任何缓存；审计工具报的是这个 action 本身
+      # 支持缓存。
       - name: Install Node toolchain
         uses: actions/setup-node@v7 # zizmor: ignore[cache-poisoning]
         with:
@@ -201,7 +200,7 @@ jobs:
           cp -R static config themes "$package/"
           mkdir -p "$package/skills"
           cp -R skills/wildtoken "$package/skills/"
-          # The console is looked up at web/dist under the working directory.
+          # 程序到工作目录下的 web/dist 找控制台。
           mkdir -p "$package/web"
           cp -R web/dist "$package/web/"
           test -f "$package/web/dist/index.html"

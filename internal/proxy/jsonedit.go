@@ -4,26 +4,25 @@ import (
 	"sort"
 )
 
-// Request bodies are rewritten by splicing bytes, not by decoding and encoding
-// them again. Re-encoding sorted the top-level keys, compacted every nested
-// value and escaped < > & as < and the like, so a single changed field
-// changed the whole body the upstream saw.
+// 改写请求体靠拼接字节，不先解码再编码。以前重新编码会给顶层键排序、去掉所有
+// 嵌套值里的空白，还把 <、>、& 转义成 \u003c 之类；只改一个字段，上游看到的整个
+// 请求体都变了。
 
-// member is one key of a JSON object and the byte range of its value.
+// member 是 JSON 对象的一个键，以及它的值所在的字节范围。
 type member struct {
 	name       string
 	start, end int
 }
 
-// jsonEdit replaces body[start:end] with text; start == end inserts.
+// jsonEdit 把 body[start:end] 替换为 text；start == end 时是插入。
 type jsonEdit struct {
 	start, end int
 	text       []byte
 }
 
-// insertMember adds text, a `"name":value` pair, to the object whose members
-// and closing brace are given, all offset by base. It goes after the last
-// member, or before the closing brace of an empty object.
+// insertMember 把 text（一个 `"name":value` 键值对）插入对象。对象由给定的成员
+// 和右花括号位置确定，各位置都以 base 为基准。插在最后一个成员之后；空对象则
+// 插在右花括号之前。
 func insertMember(base int, members []member, closing int, text string) jsonEdit {
 	if len(members) == 0 {
 		return jsonEdit{start: base + closing, end: base + closing, text: []byte(text)}
@@ -32,8 +31,7 @@ func insertMember(base int, members []member, closing int, text string) jsonEdit
 	return jsonEdit{start: at, end: at, text: []byte("," + text)}
 }
 
-// applyEdits returns body with the edits made; with none, body itself. The
-// edits must not overlap.
+// applyEdits 返回改动后的 body；没有改动时就是 body 本身。各处改动不能重叠。
 func applyEdits(body []byte, edits []jsonEdit) []byte {
 	if len(edits) == 0 {
 		return body

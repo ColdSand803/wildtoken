@@ -6,21 +6,19 @@ import (
 	"encoding/json"
 )
 
-// Snapshot is one captured request or response.
+// Snapshot 是一份采集到的请求或响应。
 //
-// Meta is the snapshot's JSON object without its body — method, url and
-// headers, or status and headers — and Body the body as bytes, so storage can
-// cut it into chunks instead of escaping it into JSON. A nil Body means the
-// snapshot has no body key at all.
+// Meta 是快照去掉正文后的 JSON 对象，含 method、url 和 headers，或者 status 和
+// headers。Body 是正文的原始字节，存储时可以直接切块，不用转义进 JSON。Body 为
+// nil 表示快照里根本没有 body 键。
 //
-// A snapshot is never modified once built: a request retried on several
-// channels logs the same snapshot on every row.
+// 快照建好后不再修改：在几个渠道上重试过的请求，每一行记的都是同一份快照。
 type Snapshot struct {
 	Meta []byte
 	Body *Body
 }
 
-// BodyBytes is how many captured body bytes the snapshot keeps in memory.
+// BodyBytes 是快照里采集到的正文在内存中占多少字节。
 func (s *Snapshot) BodyBytes() int {
 	if s == nil || s.Body == nil {
 		return 0
@@ -28,9 +26,8 @@ func (s *Snapshot) BodyBytes() int {
 	return s.Body.capturedBytes()
 }
 
-// WithoutBody returns a copy whose body keeps only its length, as a capture
-// budget of 0 would have. The original is left alone, since other rows may
-// share it.
+// WithoutBody 返回一份副本，正文只留长度，和采集上限为 0 时一样。原快照不动，
+// 因为别的行可能也在用它。
 func (s *Snapshot) WithoutBody() *Snapshot {
 	if s == nil || s.Body == nil || s.Body.Kind == KindOmitted {
 		return s
@@ -38,7 +35,7 @@ func (s *Snapshot) WithoutBody() *Snapshot {
 	return &Snapshot{Meta: s.Meta, Body: &Body{Kind: KindOmitted, Length: s.Body.Length}}
 }
 
-// JSON renders the snapshot as the console reads it.
+// JSON 按控制台读取的格式输出快照。
 func (s *Snapshot) JSON() json.RawMessage {
 	if s == nil {
 		return nil
@@ -46,12 +43,12 @@ func (s *Snapshot) JSON() json.RawMessage {
 	return Render(s.Meta, s.Body)
 }
 
-// Render joins metadata and a body into one snapshot object:
+// Render 把元数据和正文拼成一个快照对象：
 //
 //	{"body":{"byte_length":5,"text":"hello"},"headers":{...},"method":"POST",...}
 //
-// A nil body renders the metadata as stored. Every metadata key sorts after
-// "body", so the body goes first, as encoding/json would have put it.
+// 正文为 nil 时原样输出元数据。元数据的键都排在 "body" 之后，所以正文放在
+// 最前面，和 encoding/json 的排法一致。
 func Render(meta []byte, body *Body) json.RawMessage {
 	if body == nil {
 		return meta
@@ -71,13 +68,13 @@ func Render(meta []byte, body *Body) json.RawMessage {
 	return out.Bytes()
 }
 
-// renderBody encodes a body in the shape the console reads:
+// renderBody 把正文编码成控制台读取的格式：
 //
 //	{"byte_length":N,"text":"..."}
 //	{"base64":"...","byte_length":N,"encoding":"base64"}
 //	{"byte_length":N,"cleared":true}
 //
-// with "truncated":true added when only a prefix was kept.
+// 只留了前缀时，再加上 "truncated":true。
 func renderBody(body *Body) []byte {
 	fields := map[string]any{"byte_length": body.Length}
 	switch body.Kind {
@@ -92,19 +89,18 @@ func renderBody(body *Body) []byte {
 	if body.Truncated && body.Kind != KindOmitted {
 		fields["truncated"] = true
 	}
-	// Strings, numbers and booleans always marshal.
+	// 字符串、数字和布尔值序列化不会失败。
 	encoded, _ := json.Marshal(fields)
 	return encoded
 }
 
-// clearedSnapshot stands in for metadata that no longer parses.
+// clearedSnapshot 顶替已经解析不了的元数据。
 const clearedSnapshot = `{"body":{"cleared":true}}`
 
-// RenderCleared renders a snapshot whose body the keep-count policy dropped:
-// the metadata stays and the body reads {"cleared":true}, whatever it was.
+// RenderCleared 输出正文已按保留条数策略清掉的快照：元数据保留，正文不管原来是
+// 什么，都输出为 {"cleared":true}。
 func RenderCleared(meta []byte) json.RawMessage {
-	// A JSON null decodes without error into a nil map, and assigning to that
-	// would panic.
+	// JSON 的 null 能顺利解成 nil map，不报错；往里赋值却会 panic。
 	var decoded map[string]json.RawMessage
 	if err := json.Unmarshal(meta, &decoded); err != nil || decoded == nil {
 		return json.RawMessage(clearedSnapshot)

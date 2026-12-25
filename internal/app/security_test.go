@@ -15,8 +15,8 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/imagestore"
 )
 
-// consoleFixture has two inline scripts, as web/index.html does, and the
-// bundle's module script, which 'self' covers.
+// consoleFixture 有两段内联脚本，和 web/index.html 一样；还有构建产物的 module
+// 脚本，由 'self' 覆盖。
 const consoleFixture = `<!doctype html>
 <html>
   <head>
@@ -34,7 +34,7 @@ func scriptHash(body string) string {
 	return "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
 }
 
-// Each inline script is allowed by its hash; the bundle loads under 'self'.
+// 每段内联脚本按哈希放行；构建产物按 'self' 加载。
 func TestTheConsolePolicyAllowsItsInlineScriptsByHash(t *testing.T) {
 	want := "script-src 'self' " +
 		scriptHash("\n      document.documentElement.setAttribute(\"data-theme\", \"dark\");\n    ") + " " +
@@ -46,8 +46,7 @@ func TestTheConsolePolicyAllowsItsInlineScriptsByHash(t *testing.T) {
 	}
 }
 
-// The browser's parser turns CRLF into LF before hashing, so a CRLF checkout
-// gets the same hashes.
+// 浏览器的解析器先把 CRLF 转成 LF 再求哈希，所以 CRLF 的检出得到同样的哈希。
 func TestACRLFCheckoutGetsTheSameHashes(t *testing.T) {
 	crlf := strings.ReplaceAll(consoleFixture, "\n", "\r\n")
 	if got, want := consolePolicy([]byte(crlf)), consolePolicy([]byte(consoleFixture)); got != want {
@@ -55,8 +54,7 @@ func TestACRLFCheckoutGetsTheSameHashes(t *testing.T) {
 	}
 }
 
-// The console side is hardened; the relay passes the upstream's answer through
-// untouched; a saved image keeps its own sandbox policy.
+// 控制台侧加了防护头；中转原样透传上游的响应；保存的图片保留自己的 sandbox 策略。
 func TestOnlyTheRelayIsLeftWithoutBrowserHeaders(t *testing.T) {
 	t.Chdir(t.TempDir())
 	writeFixture(t, filepath.Join("web", "dist", "index.html"), consoleFixture)

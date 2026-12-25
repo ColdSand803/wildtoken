@@ -9,39 +9,33 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/models"
 )
 
-// bareErrorMaxBytes caps what is held back of a bare JSON body that is still
-// incomplete. An error needs far less.
+// bareErrorMaxBytes 是裸 JSON 还不完整时最多扣住的字节数。错误远用不到这么多。
 const bareErrorMaxBytes = 64 << 10
 
-// errorFramer passes a stream through, turning an error the upstream wrote as
-// a bare JSON body into the event the path's protocol reports errors with.
+// errorFramer 透传流，把上游以裸 JSON 写出的错误换成该路径所属协议的错误事件。
 //
-// A relay that keeps a stream alive with comments has sent its 200 by the time
-// it fails. Some then write the body they would have sent with a 502 into the
-// stream, as new-api did before it framed them:
+// 靠注释行保活的中转，失败时早已发出 200。有些中转就把原本随 502 返回的响应体
+// 写进流里，new-api 改用事件格式之前就是这样：
 //
 //	: PING
 //
 //	{"error":{"message":"do request failed","type":"new_api_error","code":"do_request_failed"}}
 //
-// No SSE parser reads that line. The client saw a stream cut short and sent
-// the same request again, even one refused for being too long, and the log
-// recorded the last such attempt as a 200.
+// SSE 解析器都读不到这一行。客户端看到的是流中途断开，就重发同一个请求，连因为
+// 太长而遭拒的也重发；日志则把最后一次这样的尝试记成 200。
 type errorFramer struct {
 	io.ReadCloser
 	path        string
 	observation *sseObservation
 
-	// midLine is set while the last byte read did not end its line.
+	// midLine 表示最后读到的字节还没到行尾。
 	midLine bool
-	// bare is what has arrived of a line starting with a brace, which no line
-	// of SSE does. settled is set once it has been judged; what follows it
-	// passes through.
+	// bare 是从以花括号开头的那一行起收到的内容，SSE 里没有这样的行。对它作出
+	// 判定后 settled 置位，之后的内容直接透传。
 	bare    []byte
 	settled bool
 
-	// ready is handed over before reading on, and err, how that read ended,
-	// after it.
+	// ready 在继续读之前先交出；err 是那次读取的结束状态，在 ready 之后交出。
 	ready []byte
 	err   error
 }
@@ -66,15 +60,14 @@ func (f *errorFramer) Read(buffer []byte) (int, error) {
 			return read, err
 		}
 	}
-	// Reading nothing for now is allowed, and lets the caller's clock follow
-	// the upstream rather than this loop.
+	// 暂时返回零字节是允许的，调用方的计时因此跟着上游走，而不是跟着这里的循环走。
 	f.bare = append(f.bare, buffer[passed:read]...)
 	f.err = err
 	f.settle(err != nil)
 	return passed, nil
 }
 
-// bareStart finds the first line that starts with a brace, or -1.
+// bareStart 查找第一个以花括号开头的行，没有时返回 -1。
 func (f *errorFramer) bareStart(chunk []byte) int {
 	for start := 0; start < len(chunk); {
 		if !f.midLine && chunk[start] == '{' {
@@ -90,8 +83,8 @@ func (f *errorFramer) bareStart(chunk []byte) int {
 	return -1
 }
 
-// settle judges the bare body once it is complete, too long to be an error, or
-// all there will be. Anything but an error is handed over as it came.
+// settle 在裸 JSON 已经完整、长到不可能是错误，或不会再有后续数据时，对它作出
+// 判定。不是错误的原样交出。
 func (f *errorFramer) settle(ended bool) {
 	decoder := json.NewDecoder(bytes.NewReader(f.bare))
 	var body jsonValue
@@ -110,8 +103,8 @@ func (f *errorFramer) settle(ended bool) {
 	}
 }
 
-// requestErrorTypes are the types Anthropic and OpenAI document for a request,
-// or the account behind it, being turned down. Sent again it fares no better.
+// requestErrorTypes 是 Anthropic 和 OpenAI 文档中表示请求本身或其所属账号遭拒的
+// 错误类型，重发结果也一样。
 var requestErrorTypes = map[string]bool{
 	"invalid_request_error": true,
 	"request_too_large":     true,
@@ -122,7 +115,7 @@ var requestErrorTypes = map[string]bool{
 	"insufficient_quota":    true,
 }
 
-// serverErrorTypes are the types they document for a failure of their own.
+// serverErrorTypes 是这两家文档中表示它们自身故障的错误类型。
 var serverErrorTypes = map[string]bool{
 	"server_error":        true,
 	"api_error":           true,
@@ -132,14 +125,13 @@ var serverErrorTypes = map[string]bool{
 	"rate_limit_exceeded": true,
 }
 
-// frame renders an error body as an event of the path's protocol, or nil when
-// the body reports no error or the protocol has no event known here.
+// frame 把错误响应体转成该路径所属协议的事件；响应体里没有错误，或这里不知道该
+// 协议的错误事件时，返回 nil。
 //
-// The status went missing with the framing, and a client told only "no answer"
-// gave up on a failure it had retried as a dropped connection. So unless the
-// request is at fault, the error says whose failure it is: in the words this
-// gateway uses, which Pi retries on, and, when its type is one only the relay
-// defines, in the protocol's own type. The code then still names what it was.
+// 包成事件后状态码就丢了。同一个故障，表现为断线时客户端会重试；换成事件后
+// 只听到一句 "no answer"，客户端就放弃了。所以只要不是请求本身的错，就在错误里
+// 写明是谁的故障：说明用本网关的措辞，Pi 会据此重试；类型是中转自己定义的，就
+// 换成协议里的类型，从 code 仍能看出原来是什么错误。
 func (f *errorFramer) frame(body jsonValue) []byte {
 	details := objectAt(body, "error")
 	if message, ok := body["error"].(string); ok {
@@ -178,8 +170,8 @@ func (f *errorFramer) frame(body jsonValue) []byte {
 		payload["type"] = name
 	}
 	if f.path == "responses" {
-		// OpenAI documents these at the top level and sends them nested; a
-		// client reads one or the other.
+		// OpenAI 的文档把这几个字段放在顶层，实际发送时却是嵌套的；客户端可能读
+		// 其中任何一处。
 		for _, field := range []string{"code", "message", "param"} {
 			payload[field] = details[field]
 		}

@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// One request that failed over: its retried attempt, then the row that ended
-// it, plus a request that took a single attempt. Two requests, three rows.
+// 一个故障切换过的请求：先是被重试取代的那次尝试，再是结束它的那一行；另有一个
+// 只尝试一次就完成的请求。两个请求，三行。
 func seedRetriedRequest(t *testing.T) *sql.DB {
 	t.Helper()
 	database := memoryDB(t)
@@ -40,7 +40,7 @@ func TestRetriedAttemptsAreNotRequests(t *testing.T) {
 		t.Errorf("overview counted %d requests, %d errors, %d 4xx; want 2, 0, 0",
 			overview.TotalRequests, overview.ErrorRequests, overview.Status4xx)
 	}
-	// The retried attempt's 10 ms is not a request's latency.
+	// 被重试取代的尝试用时 10 ms，那不是请求的延迟。
 	if overview.MinDurationMs != 100 {
 		t.Errorf("fastest request %d ms, want 100", overview.MinDurationMs)
 	}
@@ -60,7 +60,7 @@ func TestRetriedAttemptsAreNotRequests(t *testing.T) {
 	if len(top.Models) != 1 || top.Models[0].Count != 2 {
 		t.Errorf("model ranking = %+v, want m with 2 requests", top.Models)
 	}
-	// Every attempt reached a channel, so the channel ranking counts it.
+	// 每次尝试都到过渠道，所以渠道排行都要计入。
 	channels := map[string]int64{}
 	for _, item := range top.Channels {
 		channels[item.Name] = item.Count
@@ -90,7 +90,7 @@ func TestRowCountsKeepRetriedAttemptsAndRequestCountsDoNot(t *testing.T) {
 	}
 }
 
-// A retried attempt adds the tokens it spent, never a request or a failure.
+// 被重试取代的尝试只加上它花掉的 token，不加请求数，也不加失败数。
 func TestARetriedAttemptAddsOnlyItsTokensToTheCalendar(t *testing.T) {
 	database := memoryDB(t)
 	at := utc("2026-11-04 10:05")

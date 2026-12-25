@@ -1,4 +1,4 @@
-// Package apperr maps domain failures onto HTTP responses.
+// Package apperr 把业务错误映射成 HTTP 响应。
 package apperr
 
 import (
@@ -9,7 +9,7 @@ import (
 	"net/http"
 )
 
-// Kind classifies an AppError so handlers can map it onto a status code.
+// Kind 是 AppError 的分类，处理函数据此对应到状态码。
 type Kind int
 
 const (
@@ -23,7 +23,7 @@ const (
 	KindGatewayTimeout
 )
 
-// AppError is the error type every handler returns.
+// AppError 是所有处理函数返回的错误类型。
 type AppError struct {
 	Kind Kind
 	Msg  string
@@ -56,17 +56,17 @@ func Conflict(msg string) *AppError   { return &AppError{Kind: KindConflict, Msg
 func Upstream(msg string) *AppError   { return &AppError{Kind: KindUpstream, Msg: msg} }
 func Internal(msg string) *AppError   { return &AppError{Kind: KindInternal, Msg: msg} }
 
-// GatewayTimeout reports an upstream that did not answer in time.
+// GatewayTimeout 表示上游没有及时应答。
 func GatewayTimeout(msg string) *AppError { return &AppError{Kind: KindGatewayTimeout, Msg: msg} }
 
-// Database wraps a driver failure; the detail stays in the log, not the response.
+// Database 包装数据库驱动的错误；细节只进日志，不进响应。
 func Database(err error) *AppError { return &AppError{Kind: KindDatabase, Err: err} }
 
-// JSON wraps a serialization failure.
+// JSON 包装序列化错误。
 func JSON(err error) *AppError { return &AppError{Kind: KindJSON, Err: err} }
 
-// StatusAndMessage returns the client-visible status and message, logging the
-// details of failures that must not leak to the caller.
+// StatusAndMessage 返回客户端能看到的状态码和消息；不能透露给调用方的错误细节记
+// 入日志。
 func (e *AppError) StatusAndMessage() (int, string) {
 	switch e.Kind {
 	case KindNotFound:
@@ -86,21 +86,20 @@ func (e *AppError) StatusAndMessage() (int, string) {
 		slog.Error("JSON error", "error", e.Err)
 		return http.StatusInternalServerError, "internal JSON error"
 	default:
-		// KindInternal used to fall through here without logging, so every
-		// diagnostic an Internal() carried was discarded on the way out: the
-		// operator saw a bare 500 and the reason existed nowhere.
+		// 以前 KindInternal 走到这里不记日志，Internal() 带的诊断信息全部丢掉：
+		// 管理员只看到一个 500，原因无处可查。
 		slog.Error("internal error", "detail", e.Msg, "error", e.Err)
 		return http.StatusInternalServerError, "internal server error"
 	}
 }
 
-// Write renders the error as the `{"error": ...}` body every client expects.
+// Write 把错误写成响应体 `{"error": ...}`，所有客户端都按这个格式读取。
 func (e *AppError) Write(w http.ResponseWriter) {
 	status, message := e.StatusAndMessage()
 	WriteJSON(w, status, map[string]string{"error": message})
 }
 
-// WriteJSON serializes value as a JSON response body.
+// WriteJSON 把 value 序列化为 JSON 响应体。
 func WriteJSON(w http.ResponseWriter, status int, value any) {
 	body, err := json.Marshal(value)
 	if err != nil {
@@ -115,11 +114,10 @@ func WriteJSON(w http.ResponseWriter, status int, value any) {
 	w.Write(body)
 }
 
-// WriteError renders any error, treating non-AppError values as internal.
+// WriteError 输出任意错误，不是 AppError 的按内部错误处理。
 //
-// The match is errors.As rather than a type assertion, so an AppError that some
-// layer wrapped with %w still answers with its own status. A bare assertion
-// turned every wrapped not-found into a 500.
+// 这里用 errors.As 匹配，不用类型断言，所以 AppError 在某一层用 %w 包装后，仍按
+// 自己的状态码响应。以前直接断言，包装过的「未找到」全变成 500。
 func WriteError(w http.ResponseWriter, err error) {
 	var appErr *AppError
 	if !errors.As(err, &appErr) {

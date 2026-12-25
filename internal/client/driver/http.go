@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// HTTP owns transport policy; callers supply only endpoint paths and headers.
+// HTTP 负责传输策略，调用方只提供端点路径和请求头。
 type HTTP struct {
 	base   *url.URL
 	client http.Client

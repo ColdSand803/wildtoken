@@ -1,4 +1,4 @@
-/* ── Responsive ──────────────────────────────────────────── */
+/* ── 响应式 ──────────────────────────────────────────────── */
 
 @media (min-width: 761px) and (max-width: 1100px) {
   /* 这个宽度下工具栏还是 flex+wrap（改成 grid 的规则在 760px 那个断点里）。
@@ -121,8 +121,7 @@
     width: 100%;
   }
 
-  /* The panel head stacks here, so the range control gets its own full-width
-     row instead of being squeezed against the title. */
+  /* 面板头部在这里改为上下堆叠，时间范围控件独占整行，不和标题挤在一起。 */
   .dashboard-time-filter {
     justify-content: flex-start;
     width: 100%;
@@ -187,8 +186,8 @@
     width: 100%;
   }
 
-  /* One control per row here, so there is no right edge to push against — drop
-     the auto margin and let the buttons share the row like the batch group. */
+  /* 这里每个控件独占一行，没有往右推的余地，所以去掉自动外边距，让几个按钮像
+     批量操作组那样分摊一行。 */
   .view-toolbar > .toolbar-actions {
     margin-inline-start: 0;
   }
@@ -243,7 +242,7 @@
     max-width: 100%;
   }
 
-  /* Keep channel identity visible with less horizontal scrolling. */
+  /* 减少横向滚动，始终看得到是哪条渠道。 */
   .upstream-table {
     min-width: 740px;
   }

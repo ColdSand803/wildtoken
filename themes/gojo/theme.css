@@ -1,8 +1,6 @@
-/* Satoru Gojo character theme.
-   The blindfold becomes the navigation rail, the Six Eyes own focus and live
-   state, and Limitless is drawn as an offset field of rings. Blue is the
-   working accent, red is reserved for destructive pressure, and violet only
-   appears where the two techniques meet. No external art assets are used. */
+/* 五条悟角色主题。眼罩化作导航侧栏，「六眼」管焦点和实时状态，「无下限」画成
+   一片错位的圆环。蓝色是日常强调色，红色只留给破坏性操作，紫色只出现在两种术式
+   交汇处。不用任何外部美术素材。 */
 
 @keyframes gojo-field-drift {
   from {
@@ -104,11 +102,10 @@ html[data-theme="gojo"] {
   --radius-full: 999px;
 
   --font-sans: "Space Grotesk", "Noto Sans SC", "Segoe UI", system-ui, sans-serif;
-  /* The Latin mono faces carry no CJK, so a Chinese channel or model name fell
-     through to whatever generic `monospace` resolves to — Songti on Windows,
-     WenQuanYi on Linux — and landed next to the Latin glyphs at a different
-     weight and width. Noto Sans SC is already loaded for --font-sans and takes
-     the CJK run; the Latin faces still win for the identifiers that matter. */
+  /* 拉丁等宽字体不含中日韩文字，中文的渠道名或模型名以前会落到通用族
+     `monospace` 对应的字体上：Windows 是宋体，Linux 是文泉驿，和旁边的拉丁字符
+     字重、宽度都不一致。Noto Sans SC 已经为 --font-sans 加载，中日韩文字由它
+     承接；真正要紧的标识符仍由前面的拉丁字体显示。 */
   --font-mono: "JetBrains Mono", "Fira Code", "SFMono-Regular", ui-monospace, Consolas, "Noto Sans SC", monospace;
   --font-secret: "JetBrains Mono", "Cascadia Mono", "SFMono-Regular", ui-monospace, Consolas, monospace;
   --transition: 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -156,7 +153,7 @@ html[data-theme="gojo"] body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* Limitless field: displaced elliptical rings that never close around content. */
+/* 「无下限」的力场：错位的椭圆环，从不在内容外围闭合。 */
 html[data-theme="gojo"] body::before {
   animation: gojo-field-drift 18s ease-in-out infinite alternate;
   background-image:
@@ -184,7 +181,7 @@ html[data-theme="gojo"] body::before {
   -webkit-mask-image: linear-gradient(132deg, transparent 0 18%, rgb(0 0 0 / 42%) 44%, #000 100%);
 }
 
-/* Blue and red vectors converge into violet without becoming decorative blobs. */
+/* 蓝、红两道斜线汇成紫色，但不做成装饰性的色团。 */
 html[data-theme="gojo"] body::after {
   background:
     linear-gradient(132deg, transparent 0 56%, rgb(99 220 255 / 13%) 56.1% 56.25%, transparent 56.35%),
@@ -219,7 +216,7 @@ html[data-theme="gojo"] .app-shell {
   }
 }
 
-/* Blindfold rail. */
+/* 眼罩侧栏。 */
 html[data-theme="gojo"] .topbar {
   align-items: stretch;
   backdrop-filter: none;
@@ -289,7 +286,7 @@ html[data-theme="gojo"] .topbar-brand::after {
   line-height: 1;
 }
 
-/* No product mark: the rail opens with the name. */
+/* 不放产品图标，侧栏直接以名称开头。 */
 html[data-theme="gojo"] .brand-mark {
   display: none;
 }
@@ -323,10 +320,9 @@ html[data-theme="gojo"] .brand-label {
   letter-spacing: 0.12em;
 }
 
-/* ── Navigation ────────────────────────────────────────────
-   Rows are bare type on the blindfold; only the selected one is drawn. The
-   marker is the pack's own vector — blue at rest, blue-to-violet when live —
-   because a filled plate per row would turn the rail into a stack of fields. */
+/* ── 导航 ──────────────────────────────────────────────────
+   各行都是直接排在眼罩上的文字，只有选中行画出底板。竖标是本主题包自己的线条：
+   平时蓝色，选中时由蓝渐变到紫。要是每行都铺底板，侧栏就成了一摞输入框。 */
 
 html[data-theme="gojo"] .topbar-nav {
   background: none;
@@ -433,11 +429,10 @@ html[data-theme="gojo"] .nav-link:focus-visible {
   outline-offset: 2px;
 }
 
-/* ── Rail footer ───────────────────────────────────────────
-   Utilities, not actions: no fill until pointed at. console-rail.css scopes its
-   glyphs to the two built-in consoles, so the pack carries its own copies. The
-   paths are deliberately identical to the built-ins: the motifs may differ
-   between themes, but "change density" and "log out" should not. */
+/* ── 侧栏底部 ──────────────────────────────────────────────
+   这些是工具项，不是主操作：指上去才有底色。console-rail.css 里的图形只限两套内
+   置主题用，所以主题包自带一份。SVG 路径有意和内置的完全相同：各主题的装饰可以
+   不同，但「切换密度」和「退出」的图标不该变。 */
 
 html[data-theme="gojo"] .topbar-actions {
   align-items: stretch;
@@ -478,9 +473,8 @@ html[data-theme="gojo"] .topbar-actions .nav-logout {
   text-transform: none;
 }
 
-/* base.css sizes this as a square holding only the swatch, which leaves a lone
-   disc in a column of labelled rows. The button already carries
-   aria-label="选择主题", so this text is decoration and is not announced twice. */
+/* base.css 把它定为只放色块的方形，在一列带文字的行里，就剩一个孤零零的圆片。
+   按钮已经有 aria-label="选择主题"，这段文字只是装饰，不会重复朗读。 */
 html[data-theme="gojo"] .topbar-actions .theme-toggle::after {
   content: "主题";
 }
@@ -558,8 +552,8 @@ html[data-theme="gojo"] .stream-state-dot {
   box-shadow: 0 0 0 3px rgb(99 220 255 / 20%);
 }
 
-/* The rail is narrower than the menu, so it opens alongside rather than below,
-   and anchors to the bottom because its trigger sits at the foot. */
+/* 侧栏比菜单窄，所以菜单在旁边展开，不在下方展开；触发按钮在最底下，所以菜单以
+   底边对齐。 */
 html[data-theme="gojo"] .theme-menu {
   bottom: 0;
   left: calc(100% + 12px);
@@ -575,7 +569,7 @@ html[data-theme="gojo"] .theme-toggle-icon::before {
   border-color: rgb(99 220 255 / 58%);
 }
 
-/* ── Stage ───────────────────────────────────────────────── */
+/* ── 工作区 ──────────────────────────────────────────────── */
 
 html[data-theme="gojo"] .content {
   grid-column: 2;
@@ -591,9 +585,8 @@ html[data-theme="gojo"] .content {
   width: 100%;
 }
 
-/* base.css caps .content at --content-max, which centres a column and leaves
-   the rest of a wide window as margin. The rail is the page's left edge here,
-   so the stage runs to the window instead. */
+/* base.css 用 --content-max 限制 .content 的宽度，内容成一列居中，宽窗口剩下的
+   都是外边距。这里页面的左边就是侧栏，所以工作区一直铺到窗口边缘。 */
 html[data-theme="gojo"] .content > .view {
   margin-inline: 0;
   max-width: none;
@@ -616,8 +609,8 @@ html[data-theme="gojo"] .view > .panel {
   position: relative;
 }
 
-/* The Infinity boundary: a hairline that stops short of the far corner, so the
-   edge reads as something held off rather than a border drawn around a card. */
+/* 「无限」的边界：一条没到远端拐角就停住的细线，让这条边看着像挡住了什么，
+   而不是给卡片描了一圈框。 */
 html[data-theme="gojo"] .view > .panel::before {
   background: linear-gradient(90deg, var(--gojo-blue) 0 22%, var(--gojo-purple) 46%, var(--gojo-red) 72%, transparent);
   border-radius: var(--radius-md) var(--radius-md) 0 0;
@@ -631,9 +624,8 @@ html[data-theme="gojo"] .view > .panel::before {
   top: -1px;
 }
 
-/* 領域 — the view's name distilled to one glyph, ghosted onto the surface.
-   z-index -1 with the panel's own isolation pins it between the panel's
-   background and its contents, so nothing inside needs a stacking fix. */
+/* 領域：把视图名称提炼成一个字，淡淡地印在底面上。z-index -1 加上面板自己的
+   isolation，把它固定在面板背景和内容之间，里面的元素都不用再处理层叠。 */
 html[data-theme="gojo"] .view > .panel::after {
   color: rgb(99 220 255 / 6%);
   content: var(--gojo-view-mark, "");
@@ -758,8 +750,8 @@ html[data-theme="gojo"] .dashboard-card:hover {
   transform: translateY(-1px);
 }
 
-/* .eyebrow is deliberately absent: base.css makes it display:block, so a fill
-   and a border would stretch it into a bar across the whole header. */
+/* 有意不包括 .eyebrow：base.css 把它设成 display:block，加上底色和边框就会拉成
+   横贯整个头部的一条。 */
 html[data-theme="gojo"] .dashboard-card-meta,
 html[data-theme="gojo"] .settings-local-tag,
 html[data-theme="gojo"] .settings-readonly-tag,
@@ -1012,8 +1004,8 @@ html[data-theme="gojo"] .log-detail-head .icon-maximize:focus-visible {
   transform: none;
 }
 
-/* Six Eyes: every control answers keyboard focus with the same ring, including
-   the ones whose selected state replaces their box-shadow. */
+/* 「六眼」：所有控件获得键盘焦点时都显示同一种焦点环，包括选中态会替换
+   box-shadow 的那些。 */
 html[data-theme="gojo"] button:focus-visible,
 html[data-theme="gojo"] a:focus-visible,
 html[data-theme="gojo"] summary:focus-visible,
@@ -1022,7 +1014,7 @@ html[data-theme="gojo"] [tabindex]:focus-visible {
   outline-offset: 2px;
 }
 
-/* ── Forms and menus ─────────────────────────────────────── */
+/* ── 表单与菜单 ──────────────────────────────────────────── */
 
 html[data-theme="gojo"] input,
 html[data-theme="gojo"] select,
@@ -1165,7 +1157,7 @@ html[data-theme="gojo"] .upstream-action-menu button:hover {
   color: var(--gojo-white);
 }
 
-/* ── Tables and data surfaces ───────────────────────────── */
+/* ── 表格与数据底面 ─────────────────────────────────────── */
 
 html[data-theme="gojo"] .table-wrap {
   background: rgb(10 13 21 / 88%);
@@ -1200,8 +1192,7 @@ html[data-theme="gojo"] .ops-bar-track {
   overflow: hidden;
 }
 
-/* The filled head is where blue and red meet, which is the one place violet is
-   allowed to appear on data. */
+/* 填充条的前端是蓝与红相遇的地方，也是数据上唯一允许出现紫色的地方。 */
 html[data-theme="gojo"] .dashboard-rank-fill,
 html[data-theme="gojo"] .ops-bar-fill {
   background: linear-gradient(90deg, #1a86ad 0%, #63dcff 62%, var(--gojo-purple) 100%);
@@ -1258,8 +1249,8 @@ html[data-theme="gojo"] .badge.status-other {
   color: #b3bfd4;
 }
 
-/* The flat chip rule above collapses name/prefix/mapping into one look, so the
-   mapping variants are restated to stay distinct from plain model names. */
+/* 上面统一的 chip 规则把名称、前缀、映射做成了同一个样子，所以重新声明映射的
+   样式，和普通模型名区分开。 */
 html[data-theme="gojo"] .model-selection-chip.is-mapping,
 html[data-theme="gojo"] .model-chip.mapping {
   background: rgb(169 131 255 / 16%);
@@ -1284,7 +1275,7 @@ html[data-theme="gojo"] .token-value-box {
   color: var(--code-text);
 }
 
-/* ── Dialogs and overlays ───────────────────────────────── */
+/* ── 对话框与浮层 ───────────────────────────────────────── */
 
 html[data-theme="gojo"] dialog::backdrop,
 html[data-theme="gojo"] .upstream-dialog::backdrop,
@@ -1329,7 +1320,7 @@ html[data-theme="gojo"] .toast {
   color: var(--text);
 }
 
-/* ── Switches and scrollbars ────────────────────────────── */
+/* ── 开关与滚动条 ───────────────────────────────────────── */
 
 /* 焦点画在轨道外，不改变滑块的位置和尺寸。 */
 html[data-theme="gojo"] .status-switch,
@@ -1424,10 +1415,9 @@ html[data-theme="gojo"] ::-webkit-scrollbar-corner {
   background: #05070d;
 }
 
-/* ── Mobile ─────────────────────────────────────────────────
-   The rail becomes a six-slot dock. The shell has to be un-gridded first: the
-   desktop block above locks html/body to 100dvh with overflow hidden, which on
-   a phone would trap the page inside one viewport. */
+/* ── 移动端 ─────────────────────────────────────────────────
+   侧栏变成六格的 dock。先要取消外壳的 grid：上面的桌面端块把 html/body 锁在
+   100dvh 并设了 overflow: hidden，放到手机上，页面会困在一屏之内。 */
 
 @media (max-width: 760px) {
   html[data-theme="gojo"],
@@ -1441,8 +1431,7 @@ html[data-theme="gojo"] ::-webkit-scrollbar-corner {
     height: auto;
     min-height: 100dvh;
     overflow: visible;
-    /* Room for the fixed dock plus the home indicator, so the last table row is
-       not parked underneath it. */
+    /* 给固定的 dock 和系统的 Home 指示条留出位置，免得表格最后一行压在下面。 */
     padding-bottom: calc(72px + env(safe-area-inset-bottom));
   }
 
@@ -1484,8 +1473,7 @@ html[data-theme="gojo"] ::-webkit-scrollbar-corner {
     width: auto;
   }
 
-  /* The clearance line is rail furniture; in a 56px horizontal bar there is
-     no column for it to sit in. */
+  /* 「LIMITLESS / 06」那行字是侧栏上的装饰；56px 高的横条里没有一列能放它。 */
   html[data-theme="gojo"] .topbar-brand::after,
   html[data-theme="gojo"] .brand-label,
   html[data-theme="gojo"] .topbar-actions .live-indicator,
@@ -1538,8 +1526,8 @@ html[data-theme="gojo"] ::-webkit-scrollbar-corner {
     z-index: 40;
   }
 
-  /* A sixth of a phone screen is ~58px, so the row keeps a 48px tap target and
-     the marker moves to the top edge where it does not eat label width. */
+  /* 手机屏宽的六分之一约 58px，所以每格保留 48px 高的点按区域，标记挪到上边缘，
+     不占标签的宽度。 */
   html[data-theme="gojo"] .nav-link {
     font-size: var(--text-sm);
     justify-content: center;
@@ -1587,7 +1575,7 @@ html[data-theme="gojo"] ::-webkit-scrollbar-corner {
     padding: 14px;
   }
 
-  /* At 300px the glyph would sit under the whole first screen of content. */
+  /* 按 300px 显示的话，这个字会垫在首屏全部内容底下。 */
   html[data-theme="gojo"] .view > .panel::after {
     font-size: 150px;
     top: 56px;
@@ -1603,8 +1591,7 @@ html[data-theme="gojo"] ::-webkit-scrollbar-corner {
   }
 }
 
-/* The console is something people stare at for hours; nothing in it may move in
-   the reader's peripheral vision without consent. */
+/* 控制台是要连续看上几个小时的；未经用户同意，余光里不能有东西在动。 */
 @media (prefers-reduced-motion: reduce) {
   html[data-theme="gojo"] *,
   html[data-theme="gojo"] *::before,

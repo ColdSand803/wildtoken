@@ -14,32 +14,29 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/models"
 )
 
-// debugProtocolPaths maps a protocol to the endpoint it is sent to.
+// debugProtocolPaths 把协议映射到请求要发往的接口。
 var debugProtocolPaths = map[string]string{
 	"responses":        "responses",
 	"chat_completions": "chat/completions",
 	"messages":         "messages",
-	// Image generation has no reference client; it goes out with plain JSON
-	// headers, which is what protocolHeaders gives an unknown protocol.
+	// 图像生成没有参考客户端，只带普通的 JSON 请求头，也就是 protocolHeaders 给
+	// 未知协议的那一份。
 	"images": "images/generations",
 }
 
-// AdminDebugUpstream sends a hand-edited request through one channel and
-// streams the answer back as it arrives.
+// AdminDebugUpstream 把手工编辑的请求经一个渠道发出，答复边到边传回来。
 //
-// The reply is always an event stream, whether or not the upstream streams:
-// the page then has one code path, and a non-streaming answer is simply one
-// that arrives in a single chunk. Events, in order:
+// 不管上游是不是流式，这里的答复始终是事件流：页面只需要一条处理路径，非流式
+// 答复不过是一个数据块就到齐了。事件依次为：
 //
-//	request   {url, headers, body}        what was sent, credentials redacted
+//	request   {url, headers, body}        发出的内容，凭证已脱敏
 //	response  {status_code, headers, ttfb_ms}
-//	chunk     {text, elapsed_ms}          zero or more
+//	chunk     {text, elapsed_ms}          零个或多个
 //	done      {elapsed_ms}
-//	error     {message, elapsed_ms}       instead of done, on transport failure
+//	error     {message, elapsed_ms}       传输失败时代替 done
 //
-// Every timing is measured here, from the moment the upstream request starts,
-// so the page's three numbers share one clock. Like the model test it is
-// billed and logged.
+// 所有时间都在这里测，从向上游发起请求的那一刻算起，页面上的三个数字因此用的是
+// 同一个时钟。和模型测试一样，它会产生费用，也会记日志。
 func AdminDebugUpstream(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := pathID(r)
@@ -88,8 +85,8 @@ func AdminDebugUpstream(state *appstate.State) http.HandlerFunc {
 			model = bodyModel(input.Body)
 		}
 
-		// Same query as the model test: the Claude Code CLI appends it on
-		// every /v1/messages call.
+		// 查询参数和模型测试相同：Claude Code CLI 每次调用 /v1/messages 都会
+		// 带上它。
 		targetQuery := ""
 		if input.Protocol == "messages" {
 			targetQuery = "beta=true"
@@ -160,7 +157,7 @@ func AdminDebugUpstream(state *appstate.State) http.HandlerFunc {
 	}
 }
 
-// bodyModel reads the model field of a request body, or "" when it has none.
+// bodyModel 读取请求体的 model 字段，没有则返回 ""。
 func bodyModel(body json.RawMessage) string {
 	var fields struct {
 		Model string `json:"model"`
@@ -171,11 +168,10 @@ func bodyModel(body json.RawMessage) string {
 	return strings.TrimSpace(fields.Model)
 }
 
-// runeSplitter cuts a byte stream into strings without splitting a character.
+// runeSplitter 把字节流切成字符串，不会把一个字符切成两半。
 //
-// Reads end wherever the network does, often mid-way through a multi-byte
-// character; encoding that half as JSON turns it into U+FFFD on both sides of
-// the cut. The incomplete tail is held back for the next chunk.
+// 每次读到哪里由网络决定，常常停在多字节字符的中间。把半个字符编码成 JSON，切口
+// 两边都会变成 U+FFFD，所以不完整的尾部留给下一个数据块。
 type runeSplitter struct {
 	pending []byte
 }
@@ -183,8 +179,8 @@ type runeSplitter struct {
 func (s *runeSplitter) push(chunk []byte) string {
 	data := append(s.pending, chunk...)
 
-	// A UTF-8 character is at most 4 bytes, so only the last 3 can be an
-	// unfinished one. Find the start of the last character and check it.
+	// 一个 UTF-8 字符最多 4 字节，所以没收全的字符只可能落在最后 3 个字节里。
+	// 找到最后一个字符的开头，看它是否完整。
 	cut := len(data)
 	for back := 1; back <= 3 && back <= len(data); back++ {
 		index := len(data) - back
@@ -200,8 +196,8 @@ func (s *runeSplitter) push(chunk []byte) string {
 	return string(data[:cut])
 }
 
-// flush returns whatever is held back. Bytes that never completed a character
-// go out as they are; there is nothing further to wait for.
+// flush 返回还留着的部分。始终没凑成一个字符的字节原样发出，后面已经没有可
+// 等的了。
 func (s *runeSplitter) flush() string {
 	rest := string(s.pending)
 	s.pending = nil

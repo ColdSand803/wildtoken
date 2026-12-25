@@ -77,8 +77,8 @@ func TestStoredResponsesKeepTheirChannelKeyAndOwner(t *testing.T) {
 			if created.Code != http.StatusOK {
 				t.Fatalf("create=%d %s", created.Code, created.Body.String())
 			}
-			// Rebuild transient state and add a higher-priority channel: persisted
-			// response ownership must outlive the original picker and routing cache.
+			// 重建内存里的临时状态，再加一个优先级更高的渠道：存进库里的响应
+			// 归属，在原来的 Key 选择器和路由缓存都不在之后仍要有效。
 			state.Keys, state.Routing = proxy.NewKeyPicker(), proxy.NewRoutingCache()
 			fallback, fallbackHits := countingUpstream(t)
 			responseChannel(t, state, "other", fallback.URL, 999)

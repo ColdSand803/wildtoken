@@ -16,7 +16,7 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/models"
 )
 
-// adminCall runs one admin handler behind a router that resolves {id}.
+// adminCall 在能解析 {id} 的路由后面运行一个管理端处理函数。
 func adminCall(t *testing.T, method, pattern, path string, handler http.HandlerFunc,
 	body string) *httptest.ResponseRecorder {
 	t.Helper()
@@ -27,9 +27,8 @@ func adminCall(t *testing.T, method, pattern, path string, handler http.HandlerF
 	return recorder
 }
 
-// A document that leaves fields out gets the defaults a created channel gets,
-// not zero values: weight 0, priority 0, disabled, and null model lists the
-// console could not render.
+// 导入文档没写的字段，取新建渠道时的默认值，不取零值。取零值的话，权重 0、
+// 优先级 0、停用，模型列表还是 null，控制台渲染不出来。
 func TestImportFillsWhatTheDocumentLeavesOut(t *testing.T) {
 	state := upstreamTestState(t)
 	response := adminCall(t, http.MethodPost, "/import", "/import", AdminImportUpstreams(state),
@@ -50,14 +49,14 @@ func TestImportFillsWhatTheDocumentLeavesOut(t *testing.T) {
 		t.Errorf("collections stored as %s / %s / %s, want empty ones",
 			row.ModelNames, row.ModelPrefixes, row.EffortMappings)
 	}
-	// 0 follows the service default, including later changes to it.
+	// 0 表示跟随服务默认值，以后默认值改了也跟着变。
 	if row.TimeoutSeconds != 0 {
 		t.Errorf("timeout = %v, want 0 for the service default", row.TimeoutSeconds)
 	}
 }
 
-// The name is stored trimmed, so it is looked up trimmed: " foo " missed an
-// existing "foo" and then collided with it on insert.
+// 存储的名字去掉了首尾空白，查找时也要先去掉：原先用 " foo " 查不到已有的
+// "foo"，插入时又和它冲突。
 func TestImportFindsAnExistingChannelByItsTrimmedName(t *testing.T) {
 	state := upstreamTestState(t)
 	createChannel(t, state, "foo", "https://api.example.com", 100, nil)
@@ -73,9 +72,8 @@ func TestImportFindsAnExistingChannelByItsTrimmedName(t *testing.T) {
 	}
 }
 
-// A key moved into a header is still a key. An export without keys leaves such
-// headers out, and importing it over a channel keeps the channel's own, as it
-// keeps its API key.
+// 挪到请求头里的 Key 仍然是 Key。不含 Key 的导出要去掉这类头；拿它覆盖已有渠道
+// 时，渠道原有的头要保留，就像保留它的 Key 一样。
 func TestAnExportWithoutKeysLeavesCredentialHeadersOut(t *testing.T) {
 	state := upstreamTestState(t)
 	input := models.DefaultUpstreamIn()
@@ -120,7 +118,7 @@ func TestAnExportWithoutKeysLeavesCredentialHeadersOut(t *testing.T) {
 	}
 }
 
-// A rename onto a taken name conflicts with another channel.
+// 改成已有渠道的名字，会和那个渠道冲突。
 func TestRenamingOntoATakenNameIsABadRequest(t *testing.T) {
 	state := upstreamTestState(t)
 	createChannel(t, state, "first", "https://api.example.com", 100, nil)
@@ -139,7 +137,7 @@ func TestRenamingOntoATakenNameIsABadRequest(t *testing.T) {
 	}
 }
 
-// fullUpdate is a complete replacing update, as the console sends one.
+// fullUpdate 是一次完整的替换更新，和控制台发出的一样。
 func fullUpdate(name string) map[string]any {
 	return map[string]any{
 		"name": name, "base_url": "https://api.example.com",
@@ -150,7 +148,7 @@ func fullUpdate(name string) map[string]any {
 	}
 }
 
-// updateBody encodes an update without the named field.
+// updateBody 编码一次更新，去掉 without 指定的字段。
 func updateBody(t *testing.T, fields map[string]any, without string) string {
 	t.Helper()
 	delete(fields, without)
@@ -161,8 +159,8 @@ func updateBody(t *testing.T, fields map[string]any, without string) string {
 	return string(encoded)
 }
 
-// A PUT replaces the channel. A field it leaves out is refused, not defaulted:
-// a missing enabled switched a disabled channel back on.
+// PUT 会替换整个渠道。缺了字段就拒绝，不用默认值补：原先缺了 enabled，会把
+// 停用的渠道重新启用。
 func TestAnUpdateMissingAFieldIsRefused(t *testing.T) {
 	state := upstreamTestState(t)
 	ctx := context.Background()
@@ -189,8 +187,8 @@ func TestAnUpdateMissingAFieldIsRefused(t *testing.T) {
 		t.Error("the refused update switched the channel on")
 	}
 
-	// Those with a meaning when absent may still be left out: fullUpdate has no
-	// api_key, timeout_seconds or clear_api_key.
+	// 缺失时自有含义的字段仍可不带：fullUpdate 里就没有 api_key、
+	// timeout_seconds 和 clear_api_key。
 	fields := fullUpdate("off")
 	fields["enabled"] = false
 	response = adminCall(t, http.MethodPut, "/api/admin/upstreams/{id}", path,
@@ -201,8 +199,8 @@ func TestAnUpdateMissingAFieldIsRefused(t *testing.T) {
 	}
 }
 
-// The probe sends the key the way the proxy would for the same protocol. As a
-// Bearer token it failed a native Anthropic channel that served traffic fine.
+// 探测发送 Key 的方式，要和代理处理同一协议时一样。原先以 Bearer 令牌发送，原生
+// Anthropic 渠道明明能正常转发流量，测试却失败。
 func TestAMessagesModelTestSendsTheKeyAsXAPIKey(t *testing.T) {
 	state := proxyRateLimitState(t)
 	received := make(chan http.Header, 1)
@@ -238,8 +236,7 @@ func TestAMessagesModelTestSendsTheKeyAsXAPIKey(t *testing.T) {
 	}
 }
 
-// A stored zero means "the service default" to the proxy; the probes read it the
-// same way instead of as a one-second budget.
+// 代理把存储的 0 读作「服务默认值」，探测也要这样读，不能当成只有一秒可用。
 func TestAChannelWithoutItsOwnTimeoutIsProbedWithTheDefault(t *testing.T) {
 	state := upstreamTestState(t)
 	want := time.Duration(state.EffectiveUpstreamTimeoutSeconds() * float64(time.Second))
@@ -251,8 +248,8 @@ func TestAChannelWithoutItsOwnTimeoutIsProbedWithTheDefault(t *testing.T) {
 	}
 }
 
-// The preview dials with the timeout the form holds, bounded like a saved one:
-// a huge value overflowed the Duration and timed out at once.
+// 预览用表单里填的超时去连接，范围和保存时的限制一样：原先填个极大的值会让
+// Duration 溢出，一发出就超时。
 func TestThePreviewRefusesAnOutOfRangeTimeout(t *testing.T) {
 	state := upstreamTestState(t)
 	response := adminCall(t, http.MethodPost, "/fetch-models", "/fetch-models",
@@ -263,9 +260,8 @@ func TestThePreviewRefusesAnOutOfRangeTimeout(t *testing.T) {
 	}
 }
 
-// Groups travel by name. The ids number the groups of the instance the export
-// came from; bound by id, a channel landed in whichever group held that number
-// here, or failed when none did.
+// 分组按名字迁移。id 只是导出它的那个实例里的分组编号；原先按 id 绑定，渠道会落
+// 进这边恰好占着该编号的分组，没有这个编号就直接失败。
 func TestAnImportBindsGroupsByName(t *testing.T) {
 	state := upstreamTestState(t)
 	ctx := context.Background()
@@ -307,8 +303,7 @@ func TestAnImportBindsGroupsByName(t *testing.T) {
 	}
 }
 
-// An export records group names and the archive; without the archive, an
-// archived channel came back as a disabled one.
+// 导出要记录分组名和归档状态。原先不记归档状态，归档的渠道再导入就成了停用的渠道。
 func TestAnExportCarriesGroupNamesAndTheArchive(t *testing.T) {
 	state := upstreamTestState(t)
 	ctx := context.Background()
@@ -342,8 +337,8 @@ func TestAnExportCarriesGroupNamesAndTheArchive(t *testing.T) {
 	}
 }
 
-// The archive is applied with the write. A document that says nothing about
-// it leaves an archived channel archived, and off even if it says enabled.
+// 归档状态随写入一起生效。文档没提归档时，已归档的渠道仍然归档，而且保持停用，
+// 哪怕文档写着启用。
 func TestAnImportRestoresTheArchive(t *testing.T) {
 	state := upstreamTestState(t)
 	ctx := context.Background()
@@ -381,8 +376,7 @@ func TestAnImportRestoresTheArchive(t *testing.T) {
 	}
 }
 
-// Saving an Accept-Encoding override is refused; the gateway must read
-// responses uncompressed.
+// 覆盖 Accept-Encoding 的配置，保存时就要拒绝：网关必须读到未压缩的响应。
 func TestAnAcceptEncodingOverrideIsRefusedWhenSaved(t *testing.T) {
 	if err := validateOverrides(map[string]string{"Accept-Encoding": "gzip"}); err == nil {
 		t.Error("an Accept-Encoding override was accepted")
@@ -392,8 +386,7 @@ func TestAnAcceptEncodingOverrideIsRefusedWhenSaved(t *testing.T) {
 	}
 }
 
-// A document that names no group keeps an overwritten channel's groups rather
-// than moving it to the default group alone.
+// 覆盖导入时，文档没写分组就保留渠道原有的分组，不能让它只剩默认分组。
 func TestAnImportWithoutGroupsKeepsTheChannelsGroups(t *testing.T) {
 	state := upstreamTestState(t)
 	ctx := context.Background()
@@ -421,9 +414,8 @@ func TestAnImportWithoutGroupsKeepsTheChannelsGroups(t *testing.T) {
 	}
 }
 
-// An archived channel keeps, through export and import, the state unarchiving
-// restores: enabled is always false while archived, so without it the
-// channel came back disabled.
+// 归档的渠道经过导出再导入，取消归档时要恢复的状态不能丢：归档期间 enabled 总是
+// false，原先没带这个状态，渠道取消归档后就成了停用。
 func TestAnArchivedChannelComesBackAsItWasBeforeTheArchive(t *testing.T) {
 	source := upstreamTestState(t)
 	ctx := context.Background()
@@ -462,8 +454,7 @@ func TestAnArchivedChannelComesBackAsItWasBeforeTheArchive(t *testing.T) {
 	}
 }
 
-// The enable switch is refused on an archived channel. Written through, it
-// left the channel archived and enabled at once.
+// 归档的渠道不能拨启用开关。原先照写不误，渠道就同时处于归档和启用。
 func TestAnArchivedChannelCannotBeSwitched(t *testing.T) {
 	state := upstreamTestState(t)
 	ctx := context.Background()

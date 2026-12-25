@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// Hours follow the operator's offset. Aligned to UTC, a zone half an hour off
-// read every hour as starting at half past.
+// 小时按管理员的时区偏移划分。以前按 UTC 对齐，在差半小时的时区里，每个小时都
+// 像是从半点开始。
 func TestHealthHoursFollowTheOperatorsOffset(t *testing.T) {
 	database := memoryDB(t)
 	if _, err := database.Exec(`INSERT INTO upstreams (id, name, base_url) VALUES (7, 'c', 'https://x')`); err != nil {

@@ -10,21 +10,19 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/models"
 )
 
-// A refused key sits out 10 s, twice as long with each refusal in a row, never
-// past 5 min: 10, 20, 40, 80, 160, 300.
+// 遭拒的 Key 冷却 10 秒，连续遭拒每次翻倍，最长 5 分钟：10、20、40、80、160、300。
 const (
 	keyCooldownBase = 10 * time.Second
 	keyCooldownMax  = 5 * time.Minute
 )
 
-// KeyPicker spreads each channel's requests over its keys and sits out a key
-// the upstream refused. Both live in memory: a restart forgets them, at the
-// cost of one refused request per bad key. A nil picker takes the first key
-// and remembers nothing.
+// KeyPicker 把每个渠道的请求分摊到它的各把 Key 上，并让上游拒绝过的 Key 冷却。
+// 两者都只存在内存里：重启就忘，代价是每把坏 Key 多遭拒一次。nil 的 KeyPicker
+// 取第一把 Key，什么也不记。
 type KeyPicker struct {
 	mu      sync.Mutex
-	next    map[int64]uint64   // channel id → rotation position
-	benched map[int64]keyBench // key id → its run of refusals
+	next    map[int64]uint64   // 渠道 id → 轮换位置
+	benched map[int64]keyBench // Key id → 连续遭拒记录
 	now     func() time.Time
 }
 
@@ -37,11 +35,9 @@ func NewKeyPicker() *KeyPicker {
 	return &KeyPicker{next: map[int64]uint64{}, benched: map[int64]keyBench{}, now: time.Now}
 }
 
-// Pick returns the next of a channel's keys in rotation that refused does not
-// rule out, preferring one not sitting out. One sitting out still beats none,
-// and benched says that is all there was; ok is false when refused rules out
-// every key. Each call moves the rotation on, so requests arriving together
-// start on different keys.
+// Pick 按轮换顺序返回渠道的下一把 Key，跳过 refused 排除的，优先选不在冷却的。
+// 冷却中的也好过没有，这时 benched 为 true，表示只剩这种；refused 排除了所有
+// Key 时 ok 为 false。每次调用都推进轮换，同时到达的请求从不同的 Key 开始。
 func (p *KeyPicker) Pick(upstreamID int64, keys []models.UpstreamKey,
 	refused map[int64]bool) (key models.UpstreamKey, benched, ok bool) {
 	if len(keys) == 0 {
@@ -77,8 +73,8 @@ func (p *KeyPicker) Pick(upstreamID int64, keys []models.UpstreamKey,
 	return key, ok, ok
 }
 
-// HasFresh reports whether a key besides those refused is not sitting out:
-// whether staying on the channel for another key is worth it.
+// HasFresh 判断除 refused 外是否还有不在冷却的 Key，即值不值得留在这个渠道换
+// 一把 Key。
 func (p *KeyPicker) HasFresh(keys []models.UpstreamKey, refused map[int64]bool) bool {
 	if p != nil {
 		p.mu.Lock()
@@ -92,8 +88,7 @@ func (p *KeyPicker) HasFresh(keys []models.UpstreamKey, refused map[int64]bool) 
 	return false
 }
 
-// Bench sits a refused key out. retryAfter, when the upstream sent one,
-// replaces the doubling, within the same cap.
+// Bench 让遭拒的 Key 冷却。上游给了 retryAfter 时按它计，不再翻倍，上限不变。
 func (p *KeyPicker) Bench(keyID int64, retryAfter time.Duration) {
 	if p == nil {
 		return
@@ -110,7 +105,7 @@ func (p *KeyPicker) Bench(keyID int64, retryAfter time.Duration) {
 	p.benched[keyID] = bench
 }
 
-// Clear forgets a key's refusals once it has served a request.
+// Clear 在 Key 成功处理一个请求后，清除它的遭拒记录。
 func (p *KeyPicker) Clear(keyID int64) {
 	if p == nil {
 		return
@@ -120,7 +115,7 @@ func (p *KeyPicker) Clear(keyID int64) {
 	delete(p.benched, keyID)
 }
 
-// Remaining is how long a key still sits out, 0 when it does not.
+// Remaining 返回 Key 还要冷却多久，不在冷却时为 0。
 func (p *KeyPicker) Remaining(keyID int64) time.Duration {
 	if p == nil {
 		return 0
@@ -134,14 +129,13 @@ func (p *KeyPicker) sittingOutLocked(keyID int64, now time.Time) bool {
 	return now.Before(p.benched[keyID].until)
 }
 
-// KeyRefused reports a status that blames the key rather than the channel:
-// rejected credentials, or the account behind them out of quota.
+// KeyRefused 判断状态码是否该归咎于 Key 而不是渠道：凭证遭拒，或背后的账号额度用完。
 func KeyRefused(status int) bool {
 	return status == http.StatusUnauthorized || status == http.StatusForbidden ||
 		status == http.StatusTooManyRequests
 }
 
-// RetryAfter reads a Retry-After header, in seconds or as a date; 0 when absent.
+// RetryAfter 读取 Retry-After 头，值可以是秒数或日期；没有时返回 0。
 func RetryAfter(headers map[string]string) time.Duration {
 	value := strings.TrimSpace(headers["retry-after"])
 	if value == "" {

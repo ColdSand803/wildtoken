@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// The log page's client filter reads this list, so its shape is pinned here.
+// 日志页的客户端筛选读这个列表，所以在这里把它的结构固定下来。
 func TestLogClientTypesListsTheClientsInTheLogs(t *testing.T) {
 	state := upstreamTestState(t)
 	for _, clientType := range []string{"pi", "axonhub", "pi"} {

@@ -104,7 +104,7 @@ func TestMultipartImagesUseModelAllowlistRoutingAndMappings(t *testing.T) {
 	if _, err := db.CreateUpstream(context.Background(), state.DB, &input); err != nil {
 		t.Fatal(err)
 	}
-	// A higher-priority text channel must not receive the multipart request.
+	// 优先级更高的文本渠道不能收到这个 multipart 请求。
 	wrong, wrongHits := countingUpstream(t)
 	createChannel(t, state, "text-only", wrong.URL, 999, nil)
 	router := proxyRateLimitRouter(state)

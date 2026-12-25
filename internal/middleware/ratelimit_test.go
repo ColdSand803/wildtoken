@@ -38,16 +38,15 @@ func TestARateLimitedTokenIsRefusedOnceItsWindowFills(t *testing.T) {
 		return recorder.Code, recorder.Body.Bytes()
 	}
 
-	// The first two requests fit the 2/m window.
+	// 前两个请求在 2/m 的窗口之内。
 	for i := range 2 {
 		if status, _ := send("/v1/chat/completions"); status != http.StatusOK {
 			t.Fatalf("request %d got %d, want 200", i, status)
 		}
 	}
 
-	// The third crosses the rate and is refused with the rate shape, which a
-	// caller must be able to tell apart from a quota refusal: this one heals by
-	// waiting, not by raising a limit.
+	// 第三个请求超出限速，以限速的错误格式拒绝。调用方必须能把它和额度拒绝区分
+	// 开：这一种等一等就好，不用调高上限。
 	status, body := send("/v1/chat/completions")
 	if status != http.StatusTooManyRequests {
 		t.Fatalf("rate-limited request got %d, want 429", status)
@@ -68,7 +67,7 @@ func TestARateLimitedTokenIsRefusedOnceItsWindowFills(t *testing.T) {
 		t.Errorf("refusal body should carry a message: %s", body)
 	}
 
-	// The Anthropic dialect keeps its own nested shape.
+	// Anthropic 协议用它自己的内层格式。
 	status, body = send("/v1/messages")
 	if status != http.StatusTooManyRequests {
 		t.Fatalf("anthropic rate-limited request got %d, want 429", status)
@@ -121,12 +120,12 @@ func TestARateLimitExpressionSurvivesTheTokenRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	// Stored trimmed, echoed back verbatim.
+	// 存储时去掉首尾空白，返回时原样给出。
 	if created.RateLimit == nil || *created.RateLimit != "100/m" {
 		t.Fatalf("created rate limit = %v, want 100/m", created.RateLimit)
 	}
 
-	// The authenticated credential carries it to the middleware.
+	// 认证后的凭证把它带给中间件。
 	credential, found, err := LookupEnabledDownstreamToken(ctx, database, created.Token)
 	if err != nil || !found {
 		t.Fatalf("lookup: found=%v err=%v", found, err)
@@ -135,7 +134,7 @@ func TestARateLimitExpressionSurvivesTheTokenRoundTrip(t *testing.T) {
 		t.Fatalf("credential rate limit = %v, want 100/m", credential.RateLimit)
 	}
 
-	// Clearing the field on an update removes the limit.
+	// 更新时清空这个字段，就取消限速。
 	updated, err := db.UpdateToken(ctx, database, created.ID, &models.APITokenUpdateIn{
 		Name: "with-rate", GroupID: &created.GroupID,
 	})

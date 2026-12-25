@@ -1,4 +1,4 @@
-// Package ratelimit implements token-based rate limiting with sliding window counters.
+// Package ratelimit 用滑动窗口计数器实现按令牌限速。
 package ratelimit
 
 import (
@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// Limiter manages rate limits for API tokens using sliding window counters.
+// Limiter 用滑动窗口计数器管理 API 令牌的限速。
 type Limiter struct {
 	mu      sync.RWMutex
 	windows map[int64]*tokenWindow
@@ -16,42 +16,36 @@ type Limiter struct {
 	closeOnce       sync.Once
 }
 
-// secondBucket counts the requests recorded during one whole second.
+// secondBucket 统计一整秒内记下的请求数。
 type secondBucket struct {
 	second int64
 	count  int64
 }
 
-// tokenWindow tracks request counts in sliding time windows for one token.
+// tokenWindow 记录一个令牌在滑动时间窗口里的请求数。
 //
-// Buckets are kept in ascending order because time only moves forward: a new
-// request lands on the tail and expiry drains the head, so counting costs
-// amortized constant time instead of a scan over every bucket per request.
+// 时间只往前走，所以桶按升序存放：新请求落在尾部，过期从头部清起，计数的均摊
+// 开销是常数，不用每个请求都扫一遍所有桶。
 type tokenWindow struct {
 	mu      sync.Mutex
 	buckets []secondBucket
-	// head indexes the oldest live bucket. The drained prefix is reclaimed in
-	// bulk rather than on every expiry.
+	// head 是最早一个有效桶的下标。它前面已经清空的部分攒多了一起回收，不是每次
+	// 过期都回收。
 	head int
-	// total is the sum of the live buckets, maintained by expire and record so
-	// admission never has to add them up.
+	// total 是有效桶的总和，由 expire 和 record 维护，准入时不用再加一遍。
 	total int64
-	// retain is the window the most recent check used, and it is what cleanup
-	// prunes against. A fixed retention is what this replaces: it truncated an
-	// hour- or day-long limit to its own span, so a daily budget was handed out
-	// again every couple of hours.
+	// retain 是最近一次检查所用的窗口，清理以它为准。以前保留的时长是固定的，按
+	// 小时、按天的限速都被截成那么长，一天的次数每两小时左右就重新发放一遍。
 	//
-	// The most recent window is the right retention rather than the widest ever
-	// seen. Once a limit is narrowed the older buckets can no longer be counted
-	// by anything, so holding them would only waste memory.
+	// 该按最近的窗口保留，而不是见过的最宽窗口。限速改窄以后，更早的桶再也不会
+	// 计入，留着只是浪费内存。
 	retain time.Duration
-	// lastUsed is when a check last touched this window. Cleanup waits for a
-	// window to be idle before reclaiming it, so one a concurrent check has
-	// only just created is never dropped out from under it.
+	// lastUsed 是上次检查用到这个窗口的时间。窗口要闲置一段时间才会清理回收，
+	// 所以并发的检查刚建好的窗口不会中途被收走。
 	lastUsed time.Time
 }
 
-// NewLimiter creates a rate limiter with automatic cleanup of expired windows.
+// NewLimiter 创建限速器，自动清理过期的窗口。
 func NewLimiter() *Limiter {
 	limiter := &Limiter{
 		windows:         make(map[int64]*tokenWindow),
@@ -62,19 +56,15 @@ func NewLimiter() *Limiter {
 	return limiter
 }
 
-// Close stops the background cleanup goroutine. It is safe to call more than
-// once, because shutdown paths can overlap.
+// Close 停掉后台清理 goroutine。关停的几条路径可能重叠，所以允许多次调用。
 func (l *Limiter) Close() {
 	l.closeOnce.Do(func() { close(l.done) })
 }
 
-// Check verifies if a request should be allowed under the configured rate limit.
-// Returns true if allowed, false if rate limit exceeded.
+// Check 判断请求在配置的限速下能否放行：放行返回 true，超出限速返回 false。
 //
-// Counting is per whole second and the window start is truncated to one, so the
-// effective window can run up to a second longer than configured. The error is
-// on the strict side — a request is never admitted that a precise window would
-// have refused — which is the right direction for a limit.
+// 计数以整秒为单位，窗口起点也截到整秒，所以实际窗口可能比配置的长，最多一秒。
+// 误差偏严，限速本该如此：精确窗口会拒绝的请求，这里绝不放行。
 func (l *Limiter) Check(tokenID int64, rateLimit *RateLimit) bool {
 	if rateLimit == nil {
 		return true
@@ -85,8 +75,7 @@ func (l *Limiter) Check(tokenID int64, rateLimit *RateLimit) bool {
 	window.mu.Lock()
 	defer window.mu.Unlock()
 
-	// Recording the window on every check is what lets cleanup keep exactly the
-	// history this limit still counts.
+	// 每次检查都记下窗口，清理时才能恰好留住这条限速还会计入的历史。
 	window.retain = rateLimit.Window
 	window.lastUsed = now
 
@@ -98,7 +87,7 @@ func (l *Limiter) Check(tokenID int64, rateLimit *RateLimit) bool {
 	return true
 }
 
-// getOrCreateWindow returns the window for a token, creating it if needed.
+// getOrCreateWindow 返回令牌的窗口，没有就新建。
 func (l *Limiter) getOrCreateWindow(tokenID int64, retain time.Duration, now time.Time) *tokenWindow {
 	l.mu.RLock()
 	window, exists := l.windows[tokenID]
@@ -111,7 +100,7 @@ func (l *Limiter) getOrCreateWindow(tokenID int64, retain time.Duration, now tim
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	// Double-check after acquiring write lock
+	// 拿到写锁后再查一次
 	if window, exists = l.windows[tokenID]; exists {
 		return window
 	}
@@ -121,37 +110,34 @@ func (l *Limiter) getOrCreateWindow(tokenID int64, retain time.Duration, now tim
 	return window
 }
 
-// empty reports whether no live bucket is left to count.
+// empty 判断是否已经没有可计数的有效桶。
 func (w *tokenWindow) empty() bool { return w.head >= len(w.buckets) }
 
-// expire drops the buckets that have left the window and keeps the running
-// total in step. The scan stops at the first live bucket, because the slice is
-// ascending.
+// expire 丢掉已经离开窗口的桶，并同步更新累计值。切片是升序的，扫到第一个有效
+// 桶就停。
 func (w *tokenWindow) expire(since int64) {
 	for w.head < len(w.buckets) && w.buckets[w.head].second < since {
 		w.total -= w.buckets[w.head].count
 		w.head++
 	}
-	// Reclaim the drained prefix once it dominates the slice, so a long window
-	// does not keep its whole history alive.
+	// 前面清空的部分占到切片一半就回收，免得长窗口把全部历史都留在内存里。
 	if w.head > 0 && w.head*2 >= len(w.buckets) {
 		w.compact()
 	}
 }
 
-// compact moves the live buckets to the front, releasing the drained prefix.
+// compact 把有效桶移到最前面，释放前面清空的部分。
 func (w *tokenWindow) compact() {
 	w.buckets = append(w.buckets[:0], w.buckets[w.head:]...)
 	w.head = 0
 }
 
-// record counts one request in the bucket for the given second.
+// record 在指定那一秒的桶里计一次请求。
 func (w *tokenWindow) record(second int64) {
 	w.total++
 	if !w.empty() {
 		newest := &w.buckets[len(w.buckets)-1]
-		// A clock stepping backwards must not break the ascending order expiry
-		// relies on, so an out-of-order tick joins the newest bucket.
+		// 过期清理依赖升序，时钟回拨不能破坏它，所以乱序的那一秒并入最新的桶。
 		if newest.second >= second {
 			newest.count++
 			return
@@ -160,8 +146,8 @@ func (w *tokenWindow) record(second int64) {
 	w.buckets = append(w.buckets, secondBucket{second: second, count: 1})
 }
 
-// prune drops what this token's own window no longer counts, and reports
-// whether the window is empty and idle enough to be reclaimed.
+// prune 清掉按这个令牌自己的窗口已不再计入的桶，并返回窗口是否已空、而且闲置够
+// 久可以回收。
 func (w *tokenWindow) prune(now time.Time, idleFor time.Duration) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -173,7 +159,7 @@ func (w *tokenWindow) prune(now time.Time, idleFor time.Duration) bool {
 	return w.empty() && now.Sub(w.lastUsed) >= idleFor
 }
 
-// cleanupLoop periodically removes expired windows and buckets.
+// cleanupLoop 定期清理过期的窗口和桶。
 func (l *Limiter) cleanupLoop() {
 	ticker := time.NewTicker(l.cleanupInterval)
 	defer ticker.Stop()
@@ -188,9 +174,8 @@ func (l *Limiter) cleanupLoop() {
 	}
 }
 
-// cleanup expires every window against its own configured span and reclaims the
-// ones left empty, so a limiter does not hold one window per token it has ever
-// seen for the life of the process.
+// cleanup 让每个窗口按自己配置的时长过期，并回收清空的窗口，免得限速器在进程存
+// 续期间，为见过的每个令牌一直留着一个窗口。
 func (l *Limiter) cleanup() {
 	now := time.Now()
 
@@ -223,8 +208,8 @@ func (l *Limiter) cleanup() {
 		if !ok {
 			continue
 		}
-		// Re-check while the map is held: a request may have landed since the
-		// prune, and dropping the window would lose the count it just made.
+		// 拿着 map 的锁再查一遍：清理之后可能又来了请求，这时丢掉窗口，刚计的数
+		// 就没了。
 		window.mu.Lock()
 		if window.empty() {
 			delete(l.windows, id)

@@ -10,13 +10,12 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-// debugRouter mounts the debug endpoint the way the admin router does.
+// debugRouter 按管理端路由的方式挂载调试接口。
 func debugRouter(t *testing.T) (http.Handler, *httptest.Server, *string) {
 	t.Helper()
 	state := proxyRateLimitState(t)
 
-	// The upstream splits "你好" across two writes, mid-character, the way a
-	// network read can.
+	// 上游分两次写出「你好」，断在一个字的中间，网络读取也可能这样断开。
 	var received string
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
@@ -50,7 +49,7 @@ func TestDebugSendsTheEditedBodyAndStreamsTheAnswer(t *testing.T) {
 		t.Fatalf("status %d: %s", response.Code, response.Body.String())
 	}
 
-	// The body goes upstream untouched, to the protocol's endpoint.
+	// 请求正文原样发往上游，路径是该协议对应的接口。
 	if want := `/v1/chat/completions {"model":"m","stream":true,"temperature":0}`; *received != want {
 		t.Errorf("upstream got %q, want %q", *received, want)
 	}
@@ -102,7 +101,7 @@ func TestRuneSplitterHoldsBackAnUnfinishedCharacter(t *testing.T) {
 	var splitter runeSplitter
 	text := []byte("a你b")
 
-	// "你" is 3 bytes at index 1..3; cut after its first byte.
+	// 「你」占 3 个字节，下标 1..3；在它的第一个字节之后切开。
 	if got := splitter.push(text[:2]); got != "a" {
 		t.Errorf("first push = %q, want %q", got, "a")
 	}

@@ -9,16 +9,14 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/logbody"
 )
 
-// sseStream forwards an upstream SSE body downstream while observing it, and
-// writes the request log once the stream ends for any reason.
+// sseStream 把上游的 SSE 正文转发给下游，边转边观察；流不论因为什么结束，都会写
+// 请求日志。
 //
-// The Rust implementation relied on Drop to log a client disconnect. Go has no
-// destructor, so the same guarantee comes from the HTTP server always closing a
-// response body: Close is what finalizes an abandoned stream.
+// Rust 实现靠 Drop 记录客户端断开。Go 没有析构函数，同样的保证来自 HTTP 服务器
+// 总会关闭响应体：中途放弃的流由 Close 收尾。
 type sseStream struct {
 	upstream io.ReadCloser
-	// requestCtx is the downstream request's context, which is what tells a
-	// client walking away apart from an upstream failing.
+	// requestCtx 是下游请求的 context，靠它区分是客户端走了，还是上游出错。
 	requestCtx  context.Context
 	attempt     *attemptTimeout
 	capture     *responseCapture
@@ -33,31 +31,28 @@ type sseStream struct {
 	autoWeightEnabled bool
 	upstreamID        int64
 
-	// mu guards entry so that whichever path reaches the end of the stream first
-	// is the one that logs it: the terminal event, the EOF after it, a failed
-	// read, or Close.
+	// mu 保护 entry，谁先走到流的终点就由谁写日志：终止事件、其后的 EOF、读取
+	// 失败，或者 Close。
 	//
-	// It guards entry only. Everything else here is written from the read loop
-	// and read again in Close, which is safe because both run in the handler's
-	// own goroutine — a caller that closed the body from another one would be
-	// racing the fields this lock does not cover.
+	// 它只保护 entry。其他字段都由读循环写入，再在 Close 里读取；两者都在
+	// 处理函数自己的 goroutine 里运行，所以安全。要是从别的 goroutine 关闭正文，
+	// 这把锁管不到的字段就会出现竞态。
 	mu    sync.Mutex
 	entry *LogEntry
 
-	// requestBody is what was sent upstream, for estimating the prompt of a
-	// stream abandoned before its usage arrived.
+	// requestBody 是发给上游的正文。流在用量到来之前就被放弃时，用它估算输入用量。
 	requestBody replayBody
 
-	// held is what prime read ahead, handed to the caller before anything
-	// else; heldErr is how that read ended, returned once held is drained.
+	// held 是 prime 预读的内容，先于其他数据交给调用方；heldErr 记下预读是怎么
+	// 结束的，held 取完后返回它。
 	held             []byte
 	heldErr          error
 	rememberResponse func(string) error
 	rememberedID     string
 }
 
-// primeHoldBytes caps what a stream holds back while it waits for content.
-// Past it the stream is delivered: something that large is no preamble.
+// primeHoldBytes 限制流在等内容时最多扣住多少字节。超过就放行：这么大的数据不会
+// 只是开头的铺垫。
 const primeHoldBytes = 1 << 20
 
 func newSSEStream(requestCtx context.Context, upstream io.ReadCloser, attempt *attemptTimeout,
@@ -87,7 +82,7 @@ func newSSEStream(requestCtx context.Context, upstream io.ReadCloser, attempt *a
 }
 
 func (s *sseStream) Read(buffer []byte) (int, error) {
-	// What prime read ahead was observed then; it is only handed over now.
+	// prime 预读的数据当时已经观察过，这里只是交出去。
 	if len(s.held) > 0 {
 		read := copy(buffer, s.held)
 		s.held = s.held[read:]
@@ -104,8 +99,7 @@ func (s *sseStream) Read(buffer []byte) (int, error) {
 		return 0, s.heldErr
 	}
 
-	// The clock runs only while waiting on the upstream, so a long answer is
-	// never cut off for being long, nor a slow reader for being slow.
+	// 只在等上游时计时，所以回答再长也不会因此切断，读取方再慢也不会。
 	s.attempt.extend()
 	read, err := s.upstream.Read(buffer)
 	s.attempt.pause()
@@ -125,7 +119,7 @@ func (s *sseStream) Read(buffer []byte) (int, error) {
 	return read, err
 }
 
-// finishRead logs the stream when a read ended it.
+// finishRead 在流因这次读取而结束时写日志。
 func (s *sseStream) finishRead(err error) {
 	switch {
 	case err == io.EOF:
@@ -135,14 +129,12 @@ func (s *sseStream) finishRead(err error) {
 	}
 }
 
-// prime reads ahead until the stream shows its first visible token, keeping
-// what it read for Read. Until then nothing has reached the client, so a
-// failure can still go to another channel. onHold runs after each chunk held
-// back, for the caller to keep the client's connection alive.
+// prime 一直预读，直到流里出现第一个可见 token，读到的内容留给 Read。在那之前
+// 流的内容都还没到客户端，失败了还能换别的渠道。每扣住一个数据块就调一次
+// onHold，让调用方保住客户端的连接。
 //
-// It reports false for a stream that failed before any content: an error
-// event, the channel's timeout, the upstream gone. A stream that ends cleanly
-// without content, or outgrows primeHoldBytes, is delivered as it is.
+// 流在出内容之前就失败时返回 false：收到错误事件、渠道超时、上游断开。没有内容
+// 但正常结束的流，或超过 primeHoldBytes 的流，照原样交付。
 func (s *sseStream) prime(onHold func()) bool {
 	buffer := make([]byte, 32<<10)
 	for {
@@ -156,8 +148,7 @@ func (s *sseStream) prime(onHold func()) bool {
 		}
 		if err != nil {
 			s.heldErr = err
-			// A terminal event without its closing blank line still ended
-			// the stream.
+			// 终止事件缺了结尾的空行，流也算结束了。
 			s.observation.finish(s.measure)
 		}
 		if routeErr := s.remember(); routeErr != nil {
@@ -183,7 +174,7 @@ func (s *sseStream) prime(onHold func()) bool {
 	}
 }
 
-// remember runs before any chunk containing the response ID reaches the client.
+// remember 赶在任何含响应 ID 的数据块到达客户端之前运行。
 func (s *sseStream) remember() error {
 	id := s.observation.responseID
 	if s.rememberResponse == nil || id == "" || id == s.rememberedID {
@@ -198,8 +189,7 @@ func (s *sseStream) remember() error {
 	return nil
 }
 
-// abandon logs a stream that failed before any content as an attempt another
-// one replaces, and releases it.
+// abandon 把出内容之前就失败的流记成由另一次尝试取代的尝试，并释放它。
 func (s *sseStream) abandon() {
 	s.mu.Lock()
 	if s.entry != nil {
@@ -209,10 +199,10 @@ func (s *sseStream) abandon() {
 
 	switch {
 	case s.observation.streamError != nil:
-		// Logged as the error it reported, charged if it blames the channel.
+		// 按它报告的错误记日志；怪渠道的，扣渠道的健康分。
 		s.finishComplete()
 	case s.heldErr != nil && s.heldErr != io.EOF:
-		// 504 for the channel's timeout, 502 for a dropped connection.
+		// 渠道超时记 504，连接断开记 502。
 		s.finishInterrupted(s.heldErr)
 	default:
 		if s.finishLog(502, ptrTo("upstream ended the stream before any content")) {
@@ -223,16 +213,15 @@ func (s *sseStream) abandon() {
 	s.Close()
 }
 
-// Close finalizes a stream the client abandoned before it completed.
+// Close 给客户端中途放弃的流收尾。
 func (s *sseStream) Close() error {
 	s.mu.Lock()
 	pending := s.entry != nil
 	s.mu.Unlock()
 
 	if pending {
-		// Delivered in full except the events after the last read: the usage
-		// among them is read before the log is written. A terminal event that
-		// only lacks its closing blank line has arrived; finish settles it.
+		// 除了最后一次读取之后的事件，其余都已交付：写日志之前，先读出这些事件
+		// 里的用量。只差结尾空行的终止事件算已经到达，由 finish 确认。
 		drained := false
 		if !s.observation.terminalEventSeen && !s.observation.terminalEventPending {
 			s.drain()
@@ -253,10 +242,9 @@ func (s *sseStream) Close() error {
 	return err
 }
 
-// drain keeps reading an abandoned stream, for at most drainGrace, until its
-// terminal event. The usage comes last: a client that stopped reading at the
-// final content, whether it meant to or not, left before it, and the request
-// was logged without usage and never billed.
+// drain 继续读中途放弃的流，直到终止事件，最多读 drainGrace。用量排在最后：
+// 客户端读完最后一段内容就停下的话，不管是不是有意，都赶不上用量，日志里就没有
+// 它，请求也从没计费。
 func (s *sseStream) drain() {
 	deadline := time.AfterFunc(drainGrace, s.attempt.cancel)
 	defer deadline.Stop()
@@ -287,26 +275,23 @@ func (s *sseStream) observeChunk(chunk []byte) {
 	}
 }
 
-// recordResponseHealth credits a stream that ran to its end.
+// recordResponseHealth 给走到终点的流加健康分。
 //
-// A stream is only built for a 2xx response, so reaching the end of one is
-// always a success. The status is not re-examined here: doing so implied this
-// type could carry a failing status, which it cannot, and left a branch that
-// looked covered while being unreachable.
+// 只有 2xx 响应才会建流，所以走到终点一定是成功。这里不再检查状态码：检查会让人
+// 以为这个类型可能带着失败的状态码，其实不会，还留下一个看着有覆盖、实际走
+// 不到的分支。
 func (s *sseStream) recordResponseHealth() {
 	s.deps.AutoWeight.RecordSuccess(s.upstreamID, s.autoWeightEnabled, s.policy)
 }
 
-// finishComplete logs a stream that reached its end.
+// finishComplete 给走到终点的流写日志。
 //
-// The health score is recorded behind the same guard as the log, because a
-// stream reaches here more than once: the terminal event finishes it, and so
-// does the EOF that follows. Recording outside the guard scored one stream
-// twice and let a penalised channel recover at double the configured rate.
+// 健康分和日志共用同一道防重判断，因为一个流会不止一次走到这里：终止事件让它
+// 结束，随后的 EOF 又来一次。在判断之外记分，同一个流会记两次，受罚的渠道就以
+// 设定的两倍速度恢复。
 //
-// A stream that ended on an error event failed, though it began as a 200.
-// Logged as the 200, the failure was invisible to the log filters and the
-// dashboard, and the channel was credited for it.
+// 以错误事件结束的流是失败的，虽然开头是 200。按 200 记日志，日志筛选和看板都
+// 看不到这次失败，渠道反而加了分。
 func (s *sseStream) finishComplete() {
 	s.observation.finish(s.measure)
 	if failure := s.observation.streamError; failure != nil {
@@ -325,24 +310,19 @@ func (s *sseStream) finishComplete() {
 	}
 }
 
-// finishInterrupted logs a stream that stopped before its terminal event,
-// attributing it to whichever side actually ended it.
+// finishInterrupted 给在终止事件之前停下的流写日志，并归到真正中断它的那一方。
 //
-// A client that walks away cancels the request context, and the read fails with
-// a cancellation indistinguishable from an upstream one. Charging every such
-// read to the channel is what let ordinary use — a user pressing escape on a
-// long answer — drive a healthy channel's weight to zero and take it out of
-// rotation, while leaving the disconnect metric reading zero.
+// 客户端走掉会取消请求的 context，读取随之失败，这种取消和上游引起的分不出来。
+// 把这种失败全算到渠道头上，用户看长回答时按一下 Esc 这样的正常使用，就能把健康
+// 渠道的权重压到零、退出轮换，而断开连接的指标却一直是零。
 func (s *sseStream) finishInterrupted(err error) {
-	// Client aborts are the one outcome the channel is not answerable for. The
-	// health score, like the log, is recorded behind finishLog's guard: a stream
-	// that already finished on its terminal event can still fail the read that
-	// follows, and scoring outside the guard charged that channel for a stream
-	// the log had already recorded as a success.
+	// 只有客户端中止不该由渠道负责。健康分和日志一样，由 finishLog 的防重判断
+	// 把关：已经在终止事件上结束的流，随后的读取仍可能失败；在判断之外记分，就
+	// 会为一个日志已记成功的流扣渠道的分。
 	message := err.Error()
 	switch {
 	case s.attempt.Expired():
-		// The upstream went quiet for longer than the channel allows.
+		// 上游没有动静的时间超过了渠道允许的上限。
 		if s.finishLog(504, &message) {
 			s.deps.AutoWeight.RecordFailure(s.upstreamID, s.autoWeightEnabled, s.policy)
 			s.deps.Metrics.RecordSSEUpstreamError()
@@ -360,12 +340,10 @@ func (s *sseStream) finishInterrupted(err error) {
 	}
 }
 
-// finishLog writes the request log once. It reports false when another path
-// already logged this stream.
-// snapshotResponse builds the logged response. An image stream is captured
-// whole so its images can be saved as files; the log body cap then applies to
-// what is left. A capture that ran past its bound is logged as before, since a
-// cut-off event cannot be decoded.
+// finishLog 只写一次请求日志，别的路径已经记过这个流时返回 false。
+//
+// snapshotResponse 生成写进日志的响应。图片流会整个捕获，好把图片存成文件；日志
+// 正文的上限只作用于剩下的部分。捕获超出上限的照旧记录，因为截断的事件解不了码。
 func (s *sseStream) snapshotResponse() *logbody.Snapshot {
 	body, byteLength := s.capture.bytes, s.capture.byteLength
 	if byteLength == len(body) {
@@ -388,10 +366,9 @@ func (s *sseStream) finishLog(statusCode int32, streamError *string) bool {
 
 	s.observation.finish(s.measure)
 	usage := s.observation.tokenUsage()
-	// A stream the client abandoned before the upstream's final usage is
-	// billed on an estimate. The upstream still charges the operator for the
-	// prompt and what it generated; logged as nothing, stopping just short of
-	// the usage was a way to spend a quota without it counting.
+	// 客户端在上游给出最终用量之前放弃的流，按估算计费。上游照样会为输入和已经
+	// 生成的内容向管理员收费；日志要是不记用量，赶在用量到来之前停下，就能花掉
+	// 额度却不计数。
 	if statusCode == 499 && !s.observation.finalUsageSeen {
 		usage = s.estimateUsage(usage)
 		message := "usage estimated"
@@ -423,10 +400,9 @@ func (s *sseStream) finishLog(statusCode int32, streamError *string) bool {
 
 func ptrTo[T any](value T) *T { return &value }
 
-// estimateUsage fills what an abandoned stream did not report: the prompt from
-// the request when message_start gave none, the completion from the text that
-// streamed. Anthropic's message_start reports output_tokens 1 as a placeholder,
-// so a reported completion only stands when it is larger.
+// estimateUsage 补上中途放弃的流没报告的用量：message_start 没给输入，就从请求
+// 估算；输出从已经流出的文本估算。Anthropic 的 message_start 会报 output_tokens
+// 1 占位，所以报告的输出只有比估算值大时才采用。
 func (s *sseStream) estimateUsage(reported TokenUsage) TokenUsage {
 	prompt := reported.PromptTokens
 	if prompt == nil {

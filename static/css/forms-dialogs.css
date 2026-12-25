@@ -1,4 +1,4 @@
-/* ── Legacy grid form ────────────────────────────────────── */
+/* ── 旧版网格表单 ────────────────────────────────────────── */
 
 .grid-form {
   display: grid;
@@ -92,9 +92,9 @@
   margin-left: auto;
 }
 
-/* ── Dialogs ─────────────────────────────────────────────── */
+/* ── 对话框 ──────────────────────────────────────────────── */
 
-/* Modal open: keep the page from taking leftover wheel/trackpad scroll. */
+/* 模态对话框打开时，不让多余的滚轮或触控板滚动落到页面上。 */
 html:has(dialog:modal) {
   overflow: hidden;
   overscroll-behavior: none;
@@ -138,9 +138,8 @@ html:has(dialog:modal) {
   width: 960px;
 }
 
-/* The group form only contains two fields; keep it compact instead of using
-   the full-width channel editor surface. It still inherits the upstream
-   dialog's scrolling and responsive behavior below. */
+/* 分组表单只有两个字段，保持紧凑，不用渠道编辑器那种满宽版面。滚动和响应式行为
+   仍沿用下面渠道对话框的规则。 */
 .group-dialog {
   max-width: min(560px, calc(100vw - 32px));
   width: 560px;
@@ -215,7 +214,7 @@ html:has(dialog:modal) {
   margin: 0;
 }
 
-/* ── Command palette ─────────────────────────────────────── */
+/* ── 命令面板 ────────────────────────────────────────────── */
 
 .command-palette-panel {
   animation: dialog-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -401,8 +400,8 @@ html:has(dialog:modal) {
   gap: 5px;
 }
 
-/* The grid above outranks the UA stylesheet's [hidden] rule, so any field a
-   script hides needs the hiding spelled out here or it stays on screen. */
+/* 上面的 grid 会压过 UA 样式表的 [hidden] 规则，脚本要隐藏的字段得在这里写明，
+   否则仍留在屏幕上。 */
 .field[hidden] {
   display: none;
 }
@@ -414,8 +413,7 @@ html:has(dialog:modal) {
   letter-spacing: 0.01em;
 }
 
-/* An input with a control riding alongside it. The input takes the slack so the
-   button keeps its square footprint at any dialog width. */
+/* 输入框旁边带一个控件。多余的宽度都给输入框，对话框不管多宽，按钮都保持方形。 */
 .field-with-action {
   display: flex;
   gap: 6px;
@@ -441,7 +439,7 @@ html:has(dialog:modal) {
   width: 14px;
 }
 
-/* Same green confirmation the tables use for an inline copy. */
+/* 和表格里行内复制的确认用同一种绿色。 */
 .field-action.is-confirmed {
   background: var(--ok-soft);
   border-color: var(--ok-border);
@@ -505,7 +503,7 @@ html:has(dialog:modal) {
   transition: min-height var(--transition), background-color var(--transition);
 }
 
-/* A read-only display area for selected chips; collapse when there's nothing. */
+/* 只读展示已选的 chip；一个都没有时收起。 */
 .model-picker:has(.model-selection-empty) {
   background: transparent;
   border-style: dashed;
@@ -743,7 +741,7 @@ button.model-selection-remove:focus-visible {
 .log-detail-panel {
   background: transparent;
   gap: 14px;
-  /* Single scroll surface for the dialog; keep nested <pre> from also scrolling. */
+  /* 整个对话框只有这一个滚动区，里面的 <pre> 不再各自滚动。 */
   max-height: min(900px, calc(100vh - 32px));
   overflow: auto;
   overscroll-behavior: contain;
@@ -773,9 +771,8 @@ button.model-selection-remove:focus-visible {
   min-height: 0;
 }
 
-/* Scope line in the export dialog and parse/result feedback in the import
-   dialog. Tones follow the toast palette so success and failure read the same
-   way here as they do elsewhere. */
+/* 导出对话框的范围说明，以及导入对话框的解析、结果反馈。色调跟提示条的配色走，
+   成功和失败在这里和别处看着一样。 */
 .channel-transfer-summary {
   background: var(--panel-subtle);
   border: 1px solid var(--line-soft);
@@ -953,7 +950,7 @@ button.model-selection-remove:focus-visible {
   width: 32px;
 }
 
-/* Shared stroke weight so refresh/maximize/restore/close read as one family. */
+/* 共用同一线宽，刷新、最大化、还原、关闭才像一套图标。 */
 .icon-close .dialog-icon,
 .icon-maximize .dialog-icon,
 .icon-refresh .dialog-icon {
@@ -991,14 +988,14 @@ button.model-selection-remove:focus-visible {
   color: var(--text);
 }
 
-/* The arrow keeps turning for as long as the query is out. */
+/* 查询没返回之前，箭头一直转。 */
 .icon-refresh.is-busy .dialog-icon {
   animation: balance-refresh-spin 0.9s linear infinite;
   transform-origin: 50% 50%;
 }
 
-/* Busy means in progress, not unavailable: hold the arrow bright enough to
-   read as motion, and drop the not-allowed cursor the base rule applies. */
+/* 忙碌表示正在进行，不是不可用：箭头保持足够亮，看得出在转；基础规则加的
+   not-allowed 光标也去掉。 */
 .icon-refresh:disabled {
   cursor: default;
   opacity: 0.75;
@@ -1010,7 +1007,7 @@ button.model-selection-remove:focus-visible {
   }
 }
 
-/* Maximized dialog: fill the viewport; keep a single scroll surface on the panel. */
+/* 最大化的对话框：铺满视口，仍只让面板这一处滚动。 */
 dialog.is-maximized {
   height: calc(100dvh - 16px);
   margin: 8px;
@@ -1192,8 +1189,7 @@ dialog.is-maximized .log-detail-panel {
   cursor: pointer;
 }
 
-/* A channel's keys, one row each: name, value with its reveal button, switch,
-   remove. The value takes the slack. */
+/* 渠道的 Key，一把一行：名称、带显示按钮的值、开关、删除。多余的宽度给值。 */
 .key-list {
   display: grid;
   gap: 6px;
@@ -1231,7 +1227,7 @@ dialog.is-maximized .log-detail-panel {
   justify-self: start;
 }
 
-/* Narrow drawers put the name on a line of its own. */
+/* 抽屉窄时，名称单独占一行。 */
 @media (max-width: 640px) {
   .key-row {
     grid-template-columns: minmax(0, 1fr) auto auto;

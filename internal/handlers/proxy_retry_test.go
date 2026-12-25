@@ -14,7 +14,7 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/models"
 )
 
-// statusUpstream answers every request with one status and counts the hits.
+// statusUpstream 对所有请求都回同一个状态码，并统计收到几次。
 func statusUpstream(t *testing.T, status int) (*httptest.Server, *atomic.Int64) {
 	t.Helper()
 	var hits atomic.Int64
@@ -46,9 +46,9 @@ func sendBody(router http.Handler, path, token, body string) *httptest.ResponseR
 	return recorder
 }
 
-// A request the channel rejects — one too long for any model — says nothing
-// about the channel. Charging it let three such requests take the only channel
-// out of routing, and every caller after them got a 503.
+// 渠道拒绝一个请求（例如太长，哪个模型都装不下），说明不了渠道本身有问题。原先
+// 把这算作渠道的失败，三个这样的请求就会让唯一的渠道退出路由，之后的调用方全都
+// 收到 503。
 func TestRequestsAChannelRejectsDoNotTakeItOutOfRouting(t *testing.T) {
 	state := proxyRateLimitState(t)
 	var badHits atomic.Int64
@@ -78,7 +78,7 @@ func TestRequestsAChannelRejectsDoNotTakeItOutOfRouting(t *testing.T) {
 	if code := sendProxyRequest(router, "caller-token").Code; code != http.StatusOK {
 		t.Errorf("a valid request after them returned %d, want 200", code)
 	}
-	// Asked again, the channel would refuse the same request the same way.
+	// 同一个请求再发一次，渠道还是会同样拒绝。
 	if hits := badHits.Load(); hits != 5 {
 		t.Errorf("the rejected requests reached the channel %d times, want once each", hits)
 	}
@@ -87,8 +87,8 @@ func TestRequestsAChannelRejectsDoNotTakeItOutOfRouting(t *testing.T) {
 	}
 }
 
-// When another channel serves the request one refused, the refusal was the
-// channel's: it is charged then, and only then.
+// 一个渠道拒绝的请求，另一个渠道却能应答，说明拒绝是前者的问题：这时才记它失败，
+// 也只在这时记。
 func TestAChannelThatRejectsWhatAnotherServesIsCharged(t *testing.T) {
 	state := proxyRateLimitState(t)
 	rejecting, rejectingHits := statusUpstream(t, http.StatusBadRequest)
@@ -114,8 +114,8 @@ func TestAChannelThatRejectsWhatAnotherServesIsCharged(t *testing.T) {
 	}
 }
 
-// count_tokens is part of the Messages API: Claude Code calls it with the same
-// x-api-key it sends to messages, and Anthropic expects the key back that way.
+// count_tokens 属于 Messages API：Claude Code 调用它和调用 messages 一样用
+// x-api-key，转给 Anthropic 时 Key 也要放在这个头里。
 func TestCountTokensSpeaksTheMessagesAPI(t *testing.T) {
 	state := proxyRateLimitState(t)
 	received := make(chan http.Header, 1)
@@ -157,7 +157,7 @@ func TestCountTokensSpeaksTheMessagesAPI(t *testing.T) {
 	}
 }
 
-// ?upstream= is this gateway's routing hint, not something the channel asked for.
+// ?upstream= 是本网关的路由提示，不是渠道要的参数。
 func TestTheRoutingHintIsNotForwarded(t *testing.T) {
 	state := proxyRateLimitState(t)
 	query := make(chan string, 1)
@@ -180,8 +180,8 @@ func TestTheRoutingHintIsNotForwarded(t *testing.T) {
 	}
 }
 
-// A token allowed gpt-4 reaches only what serves gpt-4: not a channel listing
-// gpt-4.5-preview, but an operator's mapping of gpt-4 onto it.
+// 只允许 gpt-4 的令牌，只能到达提供 gpt-4 的渠道：列了 gpt-4.5-preview 的渠道
+// 不算，管理员把 gpt-4 映射成 gpt-4.5-preview 的渠道才算。
 func TestAnAllowlistedModelReachesOnlyChannelsServingIt(t *testing.T) {
 	state := proxyRateLimitState(t)
 	ctx := context.Background()

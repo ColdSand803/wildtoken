@@ -9,8 +9,8 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/appstate"
 )
 
-// AdminCancelActiveRequest interrupts one live proxy request. An expired ID is
-// a no-op because the console can act on a snapshot that is one poll old.
+// AdminCancelActiveRequest 中断一个正在转发的请求。ID 已失效时什么都不做，因为
+// 控制台手里的快照可能落后一个轮询周期。
 func AdminCancelActiveRequest(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := pathID(r)
@@ -23,19 +23,17 @@ func AdminCancelActiveRequest(state *appstate.State) http.HandlerFunc {
 			return
 		}
 
-		// A live-stream row can outlast the request by one poll interval.
-		// Cancelling an already-finished ID is therefore an idempotent no-op.
+		// 实时流里的行可能比请求晚一个轮询间隔才消失，所以取消已结束的 ID 是幂
+		// 等的，什么都不做。
 		state.ActiveRequests.Cancel(id)
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
 
-// ActiveCount answers how many requests are being proxied, so a deploy can wait
-// for a quiet moment before it swaps the container.
+// ActiveCount 返回正在转发的请求数，部署脚本据此等到空闲时再换容器。
 //
-// Only a caller on this machine gets an answer — the deploy asks from inside
-// the container — and anyone else a 404. A reverse proxy on the same host
-// passes for local; what leaks through it is one number.
+// 只答复本机的调用方（部署脚本在容器内查询），其他人一律得到 404。同一台主机
+// 上的反向代理也会算作本机，经它泄露的只是一个数字。
 func ActiveCount(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !fromLoopback(r) {
@@ -46,8 +44,8 @@ func ActiveCount(state *appstate.State) http.HandlerFunc {
 	}
 }
 
-// fromLoopback reports whether the connection itself comes from this machine.
-// Forwarding headers are ignored: any caller can write them.
+// fromLoopback 判断连接本身是否来自本机。不看转发类请求头，因为任何调用方都能
+// 自己写。
 func fromLoopback(r *http.Request) bool {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {

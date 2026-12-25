@@ -8,9 +8,8 @@ import (
 	"syscall"
 )
 
-// giveToDirOwner hands a backup to whoever owns its directory. Under Docker
-// the service runs as root, and a backup left root-owned and owner-only in a
-// host directory is one the host's user can neither read nor prune.
+// giveToDirOwner 把备份交给所在目录的属主。Docker 里服务以 root 运行，备份写在宿
+// 主机目录里，如果仍归 root 且只有属主能访问，宿主机的用户就既读不了也清理不了。
 func giveToDirOwner(path, dir string) {
 	info, err := os.Stat(dir)
 	if err != nil {

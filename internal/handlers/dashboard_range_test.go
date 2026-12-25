@@ -29,8 +29,7 @@ func TestParseDashboardRangeBuildsUTCDateBounds(t *testing.T) {
 	}
 }
 
-// A precise instant is used as given: rounding it up to the next midnight
-// would silently widen the window the operator asked for.
+// 精确到时刻的值原样使用：进位到次日零点，会悄悄放大管理员要的范围。
 func TestParseDashboardRangeKeepsExplicitTimes(t *testing.T) {
 	selection, err := parseDashboardRange("custom",
 		"2026-08-01T09:30:00", "2026-08-01T17:45:30", "default", time.Local)
@@ -47,7 +46,7 @@ func TestParseDashboardRangeKeepsExplicitTimes(t *testing.T) {
 	}
 }
 
-// Minute precision is what a datetime-local field submits without a step.
+// datetime-local 输入框没有设 step 时，提交的就是分钟精度。
 func TestParseDashboardRangeAcceptsMinutePrecision(t *testing.T) {
 	if _, err := parseDashboardRange("custom",
 		"2026-08-01T09:30", "2026-08-01T10:00", "default", time.Local); err != nil {
@@ -65,7 +64,7 @@ func TestParseDashboardRangeRejectsInvalidCustomDates(t *testing.T) {
 		{name: "invalid format", start: "2026/08/01", end: "2026-08-01"},
 		{name: "reversed", start: "2026-08-02", end: "2026-08-01"},
 		{name: "too wide", start: "2026-01-01", end: "2027-01-03"},
-		// An empty window selects nothing; the operator meant something else.
+		// 空范围什么都选不到，管理员想要的不会是这个。
 		{name: "same instant", start: "2026-08-01T09:00:00", end: "2026-08-01T09:00:00"},
 		{name: "reversed instants", start: "2026-08-01T10:00:00", end: "2026-08-01T09:00:00"},
 	}
@@ -79,8 +78,8 @@ func TestParseDashboardRangeRejectsInvalidCustomDates(t *testing.T) {
 	}
 }
 
-// The dashboard's days are the operator's. Read in the server's zone, a date
-// picked in a browser eight hours ahead covered the wrong eight hours.
+// 看板上的「天」以管理员的时区为准。原先按服务器时区解析，在快八小时的浏览器里
+// 选一个日期，查到的范围会错开八小时。
 func TestParseDashboardRangeFollowsTheOperatorsZone(t *testing.T) {
 	zone, err := dashboardZone("480")
 	if err != nil {
@@ -122,7 +121,7 @@ func TestDashboardHandlersAcceptSharedTimeRanges(t *testing.T) {
         (2, datetime('now'), 'POST', '/v1/r', 'codex', 'gpt-test', 0, 20)`); err != nil {
 		t.Fatalf("insert logs: %v", err)
 	}
-	// Inserted by hand, so filed into stats_hourly as the log writer would.
+	// 这些行是手工插入的，所以要像日志写入器那样记入 stats_hourly。
 	if err := db.AddStats(t.Context(), state.DB, 1, 2); err != nil {
 		t.Fatalf("add stats: %v", err)
 	}

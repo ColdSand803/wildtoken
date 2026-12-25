@@ -6,43 +6,39 @@ import (
 	"unicode/utf8"
 )
 
-// BodyKind says how a captured body renders. The values are stored in body
-// records, so they never change meaning.
+// BodyKind 说明采集到的正文怎样输出。取值存在正文记录里，所以含义永远不变。
 type BodyKind uint8
 
 const (
-	// KindNone is a snapshot without a body key.
+	// KindNone 是没有 body 键的快照。
 	KindNone BodyKind = 0
-	// KindText is valid UTF-8, rendered as {"text": ...}.
+	// KindText 是合法的 UTF-8，输出为 {"text": ...}。
 	KindText BodyKind = 1
-	// KindBinary is anything else, rendered as base64.
+	// KindBinary 是其他所有内容，输出为 base64。
 	KindBinary BodyKind = 2
-	// KindOmitted is a body the capture budget of 0 left out; only its length
-	// is known.
+	// KindOmitted 是因采集上限为 0 而没留下的正文，只知道长度。
 	KindOmitted BodyKind = 3
 )
 
-// retainedSlack is how much of a caller's buffer a capture may keep alive
-// beyond the bytes it holds. A capture that keeps the whole body shares the
-// buffer; one that kept 1 MiB of a 50 MiB body copies, so the queued log does
-// not hold the rest of the request in memory.
+// retainedSlack 是采集结果除自身字节外，最多还能连带留住调用方缓冲区的多少字节。
+// 采到整段正文时直接共用缓冲区；50 MiB 的正文只采 1 MiB 时则复制出来，排队的
+// 日志就不会把请求的其余部分留在内存里。
 const retainedSlack = 64 << 10
 
-// Body is a captured request or response body.
+// Body 是采集到的请求或响应正文。
 type Body struct {
 	Kind BodyKind
-	// Data is the captured prefix. It may share the caller's buffer and is
-	// never modified.
+	// Data 是采集到的前缀，可能与调用方共用缓冲区，从不修改。
 	Data []byte
-	// Length is the length of the whole body, captured or not.
+	// Length 是整段正文的长度，没采到的部分也算。
 	Length    int64
 	Truncated bool
 	parts     [][]byte
 	captured  int
 }
 
-// TextBodyFromParts takes a bounded UTF-8 capture. Its parts must be immutable
-// and must not retain the uncaptured upload.
+// TextBodyFromParts 接收限定了大小的 UTF-8 采集结果。各段必须不可变，也不能连带
+// 留住上传内容里没采集的部分。
 func TextBodyFromParts(parts [][]byte, originalLength int) *Body {
 	if len(parts) == 1 {
 		return &Body{Kind: KindText, Data: parts[0], Length: int64(originalLength), Truncated: len(parts[0]) < originalLength}
@@ -74,11 +70,11 @@ func (b *Body) text() string {
 	return text.String()
 }
 
-// CaptureBody keeps up to budget bytes of a body whose full length is
-// originalLength; body may already be only a prefix of it.
+// CaptureBody 从全长为 originalLength 的正文里最多采集 budget 字节；传入的 body
+// 可能已经只是它的前缀。
 //
-// Text is cut on a UTF-8 boundary and kept as text; anything that is not UTF-8
-// is kept as binary. A budget of 0 keeps nothing but the length.
+// 文本在 UTF-8 边界处截断，仍存为文本；不是 UTF-8 的存为二进制。budget 为 0 时
+// 只留长度。
 func CaptureBody(body []byte, budget, originalLength int) *Body {
 	if budget == 0 {
 		return &Body{Kind: KindOmitted, Length: int64(originalLength)}
@@ -104,13 +100,12 @@ func CaptureBody(body []byte, budget, originalLength int) *Body {
 	}
 }
 
-// validTextPrefix returns the longest valid UTF-8 prefix of slice, or ok=false
-// when the body is not text at all.
+// validTextPrefix 返回 slice 里最长的合法 UTF-8 前缀；正文根本不是文本时
+// ok=false。
 func validTextPrefix(body, slice []byte, originalLength int) ([]byte, bool) {
 	if len(body) == originalLength {
-		// The whole body is present, so it can be validated as one string before
-		// the prefix is cut back to a rune boundary. An index equal to the length
-		// is already a boundary, which is why the guard stops there.
+		// 正文是完整的，可以先整段校验，再把前缀退回到字符边界。下标等于长度时
+		// 本来就在边界上，所以循环条件到那里为止。
 		if !utf8.Valid(body) {
 			return nil, false
 		}
@@ -121,11 +116,10 @@ func validTextPrefix(body, slice []byte, originalLength int) ([]byte, bool) {
 		return body[:cutoff], true
 	}
 
-	// Only a prefix of a longer body is available. A trailing partial rune is
-	// expected here, so up to UTFMax-1 bytes of it are dropped; anything invalid
-	// before that is binary, as it is for a whole body. Backing off one byte at
-	// a time instead revalidated the prefix at every step: a stray byte midway
-	// through a 1 MiB capture cost 13 seconds.
+	// 手里只有较长正文的前缀。末尾出现半个字符是意料之中的，最多丢掉 UTFMax-1
+	// 个字节；再往前还有非法字节就算二进制，和完整正文的判断一样。如果一直逐
+	// 字节后退，每退一步都要重新校验整个前缀：1 MiB 的内容中间有一个坏字节，
+	// 曾经花掉 13 秒。
 	for back := 0; back < utf8.UTFMax && back <= len(slice); back++ {
 		if prefix := slice[:len(slice)-back]; utf8.Valid(prefix) {
 			if len(prefix) == 0 && len(slice) > 0 {
@@ -137,7 +131,7 @@ func validTextPrefix(body, slice []byte, originalLength int) ([]byte, bool) {
 	return nil, false
 }
 
-// shed copies a capture that would otherwise keep a much larger buffer alive.
+// shed 在采集结果会连带留住大得多的缓冲区时，把它复制出来。
 func shed(data []byte) []byte {
 	if cap(data) > 2*len(data)+retainedSlack {
 		return bytes.Clone(data)

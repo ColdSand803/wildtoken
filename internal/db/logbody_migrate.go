@@ -13,24 +13,20 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/logbody"
 )
 
-// Bounds on one migration batch: the stored snapshot bytes it holds in memory
-// and its rows. Variables so a test can make batches small.
+// 一批迁移的上限：放进内存的旧快照字节数，以及行数。用变量，测试才能把批调小。
 var (
 	migrationBatchBytes int64 = 32 << 20
 	migrationBatchRows        = 500
 )
 
-// afterMigrationBatch runs after each migrated batch commits. Tests use it to
-// cut a migration short.
+// afterMigrationBatch 在每批迁移提交后调用，测试用它中途打断迁移。
 var afterMigrationBatch func()
 
-// migrateLegacyLogPayloads moves snapshots stored whole as JSON, the way logs
-// were kept before bodies were stored by chunk, into the chunk store, and then
-// drops the table they were in.
+// migrateLegacyLogPayloads 把整份存成 JSON 的快照改为切块存储，再删掉旧表。正文
+// 切块存储之前，日志就是整份存的。
 //
-// It runs at startup, before anything writes logs. Each batch is stored and
-// removed from the old table in one transaction, so a start that is cut short
-// resumes where it stopped.
+// 它在启动时运行，那时还没有谁写日志。每批的存入和从旧表删除在同一个事务里，
+// 启动中途断掉，下次从断点继续。
 func migrateLegacyLogPayloads(ctx context.Context, database *sql.DB) error {
 	var exists int64
 	if err := database.QueryRowContext(ctx,
@@ -42,8 +38,7 @@ func migrateLegacyLogPayloads(ctx context.Context, database *sql.DB) error {
 		return nil
 	}
 
-	// The old foreign key kept orphans out, but a copy restored by hand may
-	// hold some, and the new tables' keys would refuse them.
+	// 旧表的外键会挡住孤儿行，但手工恢复的库里可能有，而新表的外键会拒绝它们。
 	if _, err := database.ExecContext(ctx,
 		"DELETE FROM request_log_payloads WHERE request_log_id NOT IN (SELECT id FROM request_logs)"); err != nil {
 		return fmt.Errorf("drop orphaned log snapshots: %w", err)
@@ -97,8 +92,8 @@ func migrateLegacyLogPayloads(ctx context.Context, database *sql.DB) error {
 	return nil
 }
 
-// nextMigrationBatch picks the oldest rows left, as many as fit the bounds and
-// always at least one, as an id range. first is 0 when none are left.
+// nextMigrationBatch 从剩下的行里取最旧的一批，以 id 范围返回：在上限内尽量多
+// 取，至少取一行。没有剩余时 first 为 0。
 func nextMigrationBatch(ctx context.Context, database *sql.DB) (first, last int64, err error) {
 	rows, err := database.QueryContext(ctx, `SELECT request_log_id,
               COALESCE(length(CAST(request_snapshot AS BLOB)), 0)
@@ -133,15 +128,15 @@ func nextMigrationBatch(ctx context.Context, database *sql.DB) (first, last int6
 	return first, last, nil
 }
 
-// legacyLogRow is one row of the old table, split for the chunk store.
+// legacyLogRow 是旧表的一行，已按切块存储的需要拆开。
 type legacyLogRow struct {
 	id        int64
 	snapshots [logbody.SlotCount]*logbody.Snapshot
 	cleared   bool
 }
 
-// migrateLogPayloadBatch moves the rows in [first, last] and reports how many
-// it moved and how many snapshots it had to keep verbatim.
+// migrateLogPayloadBatch 迁移 [first, last] 里的行，返回迁了几行、有几份快照
+// 只能原样保留。
 func migrateLogPayloadBatch(ctx context.Context, database *sql.DB, first, last int64) (int64, int64, error) {
 	rows, err := database.QueryContext(ctx, `SELECT request_log_id, request_snapshot,
               upstream_request_override, upstream_request_is_override,
@@ -167,8 +162,8 @@ func migrateLogPayloadBatch(ctx context.Context, database *sql.DB, first, last i
 		}
 		row.cleared = cleared != 0
 
-		// The four snapshots, resolved as the console read them: a cleared
-		// override flag means the peer was the canonical snapshot itself.
+		// 按控制台当时的读法还原四份快照：override 标志没有置位，说明另一侧用的
+		// 就是基准快照本身。
 		upstreamRequest := request
 		if upstreamIsOverride != 0 {
 			upstreamRequest = upstreamOverride
@@ -236,8 +231,8 @@ func migrateLogPayloadBatch(ctx context.Context, database *sql.DB, first, last i
 	return int64(len(batch)), verbatim, nil
 }
 
-// decodeSnapshot reads an old snapshot the way the console did: absent, empty
-// or unparseable reads as no snapshot at all.
+// decodeSnapshot 按控制台当时的方式读旧快照：缺失、为空或解析不了的，都当作
+// 没有快照。
 func decodeSnapshot(stored sql.NullString) json.RawMessage {
 	if !stored.Valid || stored.String == "" {
 		return nil

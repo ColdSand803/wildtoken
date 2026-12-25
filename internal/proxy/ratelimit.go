@@ -5,13 +5,11 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/ratelimit"
 )
 
-// UpstreamRateLimitAdmits checks a selected channel's rate limit, recording the
-// request when it is admitted.
+// UpstreamRateLimitAdmits 检查选中渠道的限速，放行时记下这次请求。
 //
-// The expression is parsed on every request, mirroring the token-side check: it
-// survived validation at write time, so a parse failure here means the row was
-// edited out of band, and the channel is treated as unlimited rather than taken
-// out of routing over a config error no caller can fix.
+// 和令牌那边的检查一样，每个请求都解析一遍表达式。写入时已经校验过，这里解析
+// 失败，说明有人绕过接口改了这一行。此时按不限速处理，不把渠道移出路由：这种
+// 配置错误，哪个调用方都修不了。
 func UpstreamRateLimitAdmits(limiter *ratelimit.Limiter, upstream *models.UpstreamRow) bool {
 	if upstream.RateLimit == nil {
 		return true

@@ -1,7 +1,8 @@
 /*
- * Endfield / field-engineering theme
- * Original implementation: neutral work surfaces, a single signal color,
- * edge instrumentation, and real console state. No game art or source assets.
+ * Endfield：工程现场风主题。
+ * 原创实现：工作底面用中性色，信号色只有一种，仪表装饰贴边，状态都来自真实
+ * 控制台。
+ * 不用游戏美术，也不用原作素材。
  */
 
 html[data-theme="endfield"] {
@@ -37,7 +38,7 @@ html[data-theme="endfield"] {
   --line-strong: var(--ef-ink);
   --line-soft: #d5d5ce;
 
-  /* --accent remains text-safe; --ef-signal is reserved for signal surfaces. */
+  /* --accent 保证当文字色时看得清；--ef-signal 只用于信号色的底面。 */
   --accent: var(--ef-signal-ink);
   --accent-strong: #484500;
   --accent-soft: rgb(255 250 0 / 26%);
@@ -124,8 +125,7 @@ html[data-theme="endfield"] .aurora {
   display: none;
 }
 
-/* Desktop shell: a pale operational rail holds navigation while the work stage
-   remains wide and unframed. */
+/* 桌面端外壳：浅色侧栏放导航，工作区保持宽敞，不加外框。 */
 html[data-theme="endfield"] .app-shell {
   display: grid;
   grid-template-columns: var(--ef-rail-width) minmax(0, 1fr);
@@ -145,9 +145,8 @@ html[data-theme="endfield"] .app-shell {
 
 html[data-theme="endfield"] .topbar {
   align-items: stretch;
-  /* Must stay none (as in Ark): any non-none backdrop-filter makes
-     the bar a containing block for fixed descendants, which would anchor the
-     mobile navigation dock to the bar instead of the viewport. */
+  /* 必须保持 none（和 Ark 一样）：backdrop-filter 只要不是 none，顶栏就成为
+     fixed 后代的包含块，移动端的导航 dock 会锚到顶栏而不是视口。 */
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   background: var(--ef-paper);
@@ -460,11 +459,10 @@ html[data-theme="endfield"] .view[data-view="debug"] > .panel > .panel-head::bef
 html[data-theme="endfield"] .view[data-view="images"] > .panel > .panel-head::before { content: "07 / IMAGE PROBE"; }
 html[data-theme="endfield"] .view[data-view="settings"] > .panel > .panel-head::before { content: "08 / CONSOLE CONFIG"; }
 
-/* The label above is this theme's own, numbered to line up with the rail and
-   the sector watermark. base.css gives every view header an .eyebrow saying
-   much the same thing in fewer words, which left the header labelled twice —
-   "01 / OPERATIONS MONITOR" beside "TRAFFIC OVERVIEW". The numbered one wins:
-   it carries the sector, so the generic one is what goes. */
+/* 上面的标签是本主题自己的，编号和侧栏、分区水印对得上。base.css 给每个视图头部
+   都配了 .eyebrow，说的内容差不多，字更少，头部于是有了两个标签：
+   "01 / OPERATIONS MONITOR" 旁边又是 "TRAFFIC OVERVIEW"。留下带编号的，因为它
+   标明了分区；去掉通用的那个。 */
 html[data-theme="endfield"] .view > .panel > .panel-head .eyebrow {
   display: none;
 }
@@ -488,7 +486,7 @@ html[data-theme="endfield"] .view > .panel > .panel-head p {
   max-width: 62ch;
 }
 
-/* Shared controls and data surfaces. */
+/* 通用控件与数据底面。 */
 html[data-theme="endfield"] button {
   border-radius: 0;
   box-shadow: none;
@@ -538,7 +536,7 @@ html[data-theme="endfield"] button.ghost {
   border-radius: 0;
 }
 
-/* Base URL utilities remain compact, but need a square target beside the URL. */
+/* Base URL 旁边的工具按钮保持紧凑，但要有方形的点击区域。 */
 html[data-theme="endfield"] .url-cell-actions {
   gap: 3px;
 }
@@ -837,8 +835,8 @@ html[data-theme="endfield"] .status-switch:focus-visible {
   box-shadow: var(--focus-ring);
 }
 
-/* The upstream table and column chooser use native checkboxes. Give them the
-   same square, signal-led control language as the rest of the field system. */
+/* 渠道表格和列选择器用的是原生复选框。让它们和其他输入控件用同一套样式：方形，
+   以信号色为主。 */
 html[data-theme="endfield"] input[type="checkbox"] {
   -webkit-appearance: none;
   appearance: none;
@@ -969,8 +967,7 @@ html[data-theme="endfield"] .live-dot {
   }
 }
 
-/* The rail becomes a true mobile navigation dock instead of a compressed
-   desktop column. Theme and density remain available from Settings. */
+/* 侧栏变成真正的移动端导航 dock，而不是压缩过的桌面竖栏。主题和密度仍可在设置里改。 */
 @media (max-width: 760px), (orientation: portrait) and (max-width: 960px) {
   html[data-theme="endfield"] .app-shell {
     display: flex;

@@ -52,8 +52,8 @@ func insertUpstream(t *testing.T, database *sql.DB, name string, modelNames []st
 		t.Fatalf("insert upstream %s: %v", name, err)
 	}
 
-	// The store puts a new channel in the default group; this helper writes the
-	// row directly, so it has to do the same or the channel is unreachable.
+	// 存储层会把新渠道放进默认分组；这个辅助函数直接写表，得自己补上这一步，
+	// 否则谁都到不了这个渠道。
 	id, err := result.LastInsertId()
 	if err != nil {
 		t.Fatalf("upstream id: %v", err)
@@ -65,8 +65,8 @@ func insertUpstream(t *testing.T, database *sql.DB, name string, modelNames []st
 	}
 }
 
-// selectWithFreshCache mirrors the Rust test helper, which built a new cache per
-// call so each selection reloads from SQLite.
+// selectWithFreshCache 沿用 Rust 版测试里的辅助函数：每次调用都新建缓存，每次
+// 选择都从 SQLite 重新加载。
 func selectWithFreshCache(t *testing.T, database *sql.DB, autoWeight *AutoWeightManager,
 	selector, model *string) *Selection {
 	t.Helper()
@@ -159,7 +159,7 @@ func TestRoutingCacheReusesSnapshotUntilInvalidated(t *testing.T) {
 		t.Fatalf("update: %v", err)
 	}
 
-	// The cached snapshot still answers with the old model until invalidation.
+	// 缓存失效之前，快照仍按旧模型应答。
 	if selection := selectVia("first-model"); selection == nil || selection.Upstream.Name != "cached" {
 		t.Fatalf("stale selection = %+v, want the cached snapshot", selection)
 	}
@@ -178,8 +178,7 @@ func TestSelectionSkipsExcludedChannels(t *testing.T) {
 	insertUpstream(t, database, "first", []string{"model"}, 999, 100, true)
 	insertUpstream(t, database, "second", []string{"model"}, 100, 100, true)
 
-	// Excluding the higher-priority channel falls over to the next candidate,
-	// even across a priority boundary.
+	// 排除优先级更高的渠道，就换到下一个候选渠道，隔着优先级层也一样。
 	selection, err := SelectUpstream(context.Background(), database, NewRoutingCache(),
 		NewAutoWeightManager(), testPolicy(), nil, ptr("model"), models.DefaultGroupID,
 		map[int64]bool{1: true})
@@ -190,8 +189,7 @@ func TestSelectionSkipsExcludedChannels(t *testing.T) {
 		t.Fatalf("selection = %+v, want second", selection)
 	}
 
-	// A direct selector honors the exclusion too: the caller has already found
-	// this channel's rate limit full, so there is nothing left to pick.
+	// 直接指定渠道也要遵守排除：调用方已经发现这个渠道的限速用满了，没有别的可选。
 	selection, err = SelectUpstream(context.Background(), database, NewRoutingCache(),
 		NewAutoWeightManager(), testPolicy(), ptr("first"), ptr("model"),
 		models.DefaultGroupID, map[int64]bool{1: true})
@@ -212,8 +210,8 @@ func TestAnExcludedExactMatchDoesNotShadowAPrefixMatch(t *testing.T) {
 		t.Fatalf("set prefixes: %v", err)
 	}
 
-	// Exclusion is applied before model scoring: with the exact match gone, the
-	// prefix match must become routable rather than reading as "no route".
+	// 先排除，再给模型匹配打分：精确匹配的渠道排除后，前缀匹配的必须能路由到，
+	// 不能变成「没有路由」。
 	selection, err := SelectUpstream(context.Background(), database, NewRoutingCache(),
 		NewAutoWeightManager(), testPolicy(), nil, ptr("gpt-test"), models.DefaultGroupID,
 		map[int64]bool{1: true})
@@ -391,8 +389,8 @@ func TestWeightedSelectionHonorsWeightRatios(t *testing.T) {
 		counts[selection.Upstream.Name]++
 	}
 
-	// A 9:1 split over 4000 draws lands far inside these bounds; the range is
-	// wide enough that the test does not flake on sampling noise.
+	// 按 9:1 抽 4000 次，结果离这两个边界都很远；范围放得够宽，不会因抽样波动
+	// 偶尔失败。
 	if counts["heavy"] < runs*80/100 || counts["heavy"] > runs*97/100 {
 		t.Errorf("heavy won %d of %d draws, want roughly 90%%", counts["heavy"], runs)
 	}
@@ -402,10 +400,9 @@ func TestWeightedSelectionHonorsWeightRatios(t *testing.T) {
 }
 
 func TestExactModelNameWinsOverALongerCandidateListedFirst(t *testing.T) {
-	// The forwarded name used to be decided by one pass that accepted a prefix
-	// match as readily as an equal one, so the answer depended on the order the
-	// operator listed the models in: asking for gpt-4o on this channel got
-	// gpt-4o-mini, silently serving a smaller model than the caller paid for.
+	// 以前转发名只扫一遍就定，前缀匹配和完全相等一样算数，结果取决于管理员列
+	// 模型的顺序：在这个渠道请求 gpt-4o，转发的却是 gpt-4o-mini，调用方付的是大
+	// 模型的钱，悄悄拿到的是小模型。
 	upstream := models.UpstreamRow{
 		ID: 1, Name: "channel", Enabled: 1, Weight: 100,
 		ModelNames:    `["gpt-4o-mini","gpt-4o"]`,
@@ -420,9 +417,8 @@ func TestExactModelNameWinsOverALongerCandidateListedFirst(t *testing.T) {
 	}
 }
 
-// A listed name that only starts or ends with the request is no match, so a
-// failover away from the channel that lists the model finds no route rather
-// than a smaller model under a nearby name.
+// 列出的名字只是以请求的名字开头或结尾，不算匹配。这样从列了该模型的渠道
+// 故障切换时，得到的是没有路由，而不是名字相近的小模型。
 func TestANearbyModelNameIsNoMatch(t *testing.T) {
 	database := testDB(t)
 	insertUpstream(t, database, "exact", []string{"gpt-4o"}, 100, 100, true)
@@ -451,9 +447,8 @@ func TestHeaderNamesAreCheckedAgainstTheTokenSet(t *testing.T) {
 			t.Errorf("validHeaderName(%q) = false, want it accepted", name)
 		}
 	}
-	// These used to pass, be stored, and then be rejected by the transport when
-	// the request was written — a channel that failed every request without
-	// naming why.
+	// 这些名字以前能通过校验并存进库，到写请求时才遭传输层拒绝：渠道的每个请求
+	// 都失败，却看不出原因。
 	for _, name := range []string{"", "x tenant", "x(tenant)", "x,tenant", "x@tenant",
 		"x:tenant", "x\ttenant", "x\r\ntenant", "x{y}"} {
 		if validHeaderName(name) {

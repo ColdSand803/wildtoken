@@ -1,4 +1,4 @@
-/* ── Tables ──────────────────────────────────────────────── */
+/* ── 表格 ────────────────────────────────────────────────── */
 
 .table-wrap {
   border: 1px solid var(--line);
@@ -127,7 +127,7 @@ td strong {
   text-align: center;
 }
 
-/* ── Empty / no-match / skeleton ─────────────────────────── */
+/* ── 空状态 / 无匹配 / 骨架屏 ────────────────────────────── */
 
 td.empty-state,
 td.no-match-state {
@@ -240,7 +240,7 @@ td.no-match-state {
 }
 
 
-/* ── Badges ──────────────────────────────────────────────── */
+/* ── 徽标 ────────────────────────────────────────────────── */
 
 .badge {
   border: 1px solid transparent;
@@ -282,7 +282,7 @@ td.no-match-state {
   color: var(--danger);
 }
 
-/* ── Table cells ─────────────────────────────────────────── */
+/* ── 单元格 ──────────────────────────────────────────────── */
 
 .name-cell {
   min-width: 260px;
@@ -293,11 +293,9 @@ td.no-match-state {
   min-width: 0;
 }
 
-/* A name with a marker riding beside it. Flex rather than a bare space so the
-   two align on their box centres — the badge is inline-flex with its own
-   padding, and baseline-aligning that against <strong> sits it a hair low.
-   The name takes the slack and truncates; the badge never shrinks or wraps
-   away from the name it belongs to. */
+/* 名称旁边带一个标记。用 flex 而不是只隔个空格，两者才能按盒子中心对齐：徽标是
+   inline-flex，自带内边距，和 <strong> 按基线对齐会略微偏低。多余的宽度给名称，
+   放不下就截断；徽标不收缩，也不会折行离开所属的名称。 */
 .name-inline {
   align-items: center;
   display: flex;
@@ -807,9 +805,9 @@ td.no-match-state {
   gap: 2px;
 }
 
-/* legacy alias if any remaining */
+/* 旧别名，以防还有地方在用 */
 .status-toggle {
-  /* replaced by .status-switch */
+  /* 已由 .status-switch 取代 */
 }
 
 .status-dot {
@@ -848,7 +846,7 @@ td.no-match-state {
   color: var(--muted);
 }
 
-/* ── Action menu ─────────────────────────────────────────── */
+/* ── 操作菜单 ────────────────────────────────────────────── */
 
 .action-menu-trigger {
   align-items: center;
@@ -929,7 +927,7 @@ td.no-match-state {
   margin: 3px 6px;
 }
 
-/* ── Toasts ──────────────────────────────────────────────── */
+/* ── 提示条 ──────────────────────────────────────────────── */
 
 /* 提示区是 popover（进顶层才盖得过 showModal 的抽屉）。UA 给 [popover] 的
    颜色、居中和尺寸都要改回来。 */

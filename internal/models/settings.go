@@ -9,17 +9,16 @@ import (
 	"unicode/utf8"
 )
 
-// ModelTestRequest is one console-issued inference test.
+// ModelTestRequest 是控制台发起的一次推理测试。
 //
-// Protocol is the wire format the request is built in. It is a fixed set
-// rather than a stored template, because each value maps to a request shape
-// and header set the gateway already knows how to produce.
+// Protocol 指定按哪种协议格式构造请求。它是固定的几个取值，不是存下来的模板，
+// 因为每个值对应的请求结构和请求头，网关本来就会生成。
 type ModelTestRequest struct {
 	Model            string `json:"model"`
 	Protocol         string `json:"protocol"`
 	PromptTemplateID int64  `json:"prompt_template_id"`
 	Prompt           string `json:"prompt"`
-	// KeyID tests one key, disabled or not; 0 the first enabled.
+	// KeyID 指定要测试的 Key，停用的也可以；0 表示第一个启用的。
 	KeyID int64 `json:"key_id"`
 }
 
@@ -32,8 +31,7 @@ func (r *ModelTestRequest) Validate() error {
 	default:
 		return ErrString("protocol must be responses, chat_completions, or messages")
 	}
-	// A typed prompt makes the template unnecessary; requiring one anyway left
-	// the test unusable once every template had been deleted.
+	// 手写了提示词就不需要模板；以前仍然要求选模板，模板全部删除后就没法测试了。
 	if strings.TrimSpace(r.Prompt) == "" && r.PromptTemplateID < 1 {
 		return ErrString("prompt_template_id must be positive when prompt is empty")
 	}
@@ -43,20 +41,18 @@ func (r *ModelTestRequest) Validate() error {
 	return nil
 }
 
-// DebugRequest is one request from the debug page: a hand-edited body sent
-// through a channel as-is.
+// DebugRequest 是调试页发起的一个请求：手工编辑的请求体，原样经渠道发出。
 //
-// Model feeds the protocol headers and the log row. It is separate from the
-// body's model field because the two can differ on purpose: "opus[1m]" asks
-// for the 1M beta header while the body carries the plain id.
+// Model 用来生成协议请求头和日志行。它和请求体里的 model 字段分开，因为两者可以
+// 有意不同："opus[1m]" 会带上 1M beta 请求头，请求体里则是不带后缀的 id。
 type DebugRequest struct {
 	Protocol string          `json:"protocol"`
 	Model    string          `json:"model"`
 	Body     json.RawMessage `json:"body"`
 }
 
-// debugBodyMaxBytes bounds the edited body. Four times the prompt limit
-// leaves room for a system prompt and tool definitions.
+// debugBodyMaxBytes 限制手工编辑的请求体大小。取提示词上限的四倍，给系统提示词
+// 和工具定义留出空间。
 const debugBodyMaxBytes = 1 << 20
 
 func (r *DebugRequest) Validate() error {
@@ -71,8 +67,8 @@ func (r *DebugRequest) Validate() error {
 	if len(r.Body) > debugBodyMaxBytes {
 		return ErrString("body must be at most 1 MiB")
 	}
-	// Every protocol takes a JSON object. An array or a bare string would go
-	// upstream and come back as a 400 that looks like the channel's fault.
+	// 每种协议都只收 JSON 对象。数组或裸字符串会一路发到上游，换回一个 400，
+	// 看起来像是渠道的问题。
 	if trimmed := bytes.TrimSpace(r.Body); len(trimmed) == 0 || trimmed[0] != '{' {
 		return ErrString("body must be a JSON object")
 	}
@@ -102,7 +98,7 @@ func (t *ModelTestPromptTemplateIn) Validate() error {
 	return nil
 }
 
-// AdminCredential is the Argon2id snapshot plus the generation it belongs to.
+// AdminCredential 包含 Argon2id 快照和它所属的凭证版本。
 type AdminCredential struct {
 	CredentialHash    string
 	CredentialVersion int64
@@ -117,19 +113,17 @@ func (r *AdminTokenRotateIn) ValidatedToken() (string, error) {
 	return validateAdminTokenValue(r.Token, AdminTokenRotateMinLen)
 }
 
-// AdminTokenMinLen is the minimum admin token length at bootstrap.
+// AdminTokenMinLen 是首次初始化时管理员令牌的最短长度。
 //
-// Throttling bounds how fast a token can be guessed; length is what makes the
-// bound irrelevant. Existing credentials are unaffected — only bootstrap and
-// rotation pass through here.
+// 限速约束的是猜令牌的速度；令牌足够长，猜得再快也没用。已有凭证不受影响：只有
+// 初始化和轮换会经过这里。
 const AdminTokenMinLen = 24
 
-// AdminTokenRotateMinLen is the minimum length for a token chosen from the
-// console. Rotation is already behind the current credential, so the operator
-// keeps the choice the bootstrap path cannot leave open to an unattended value.
+// AdminTokenRotateMinLen 是在控制台自选令牌时的最短长度。轮换要先通过当前凭证，
+// 所以长短由管理员自己决定；初始化时的值可能没人把关，不能放这么宽。
 const AdminTokenRotateMinLen = 8
 
-// ValidateAdminTokenValue returns the trimmed token when it is strong enough.
+// ValidateAdminTokenValue 在令牌强度足够时返回去掉首尾空白的令牌。
 func ValidateAdminTokenValue(value string) (string, error) {
 	return validateAdminTokenValue(value, AdminTokenMinLen)
 }
@@ -211,24 +205,22 @@ const (
 	DefaultAutoWeightSuccessIncrement        int64 = 5
 	DefaultAutoWeightRecoveryIncrement       int64 = 10
 	DefaultAutoWeightRecoveryIntervalSeconds int64 = 60
-	// DefaultImageStorageMaxMB caps the directory generated images are saved
-	// to. 10 GiB holds several thousand images at the 1–2 MiB they usually are.
+	// DefaultImageStorageMaxMB 是生成图片保存目录的默认容量上限。图片一般每张
+	// 1–2 MiB，10 GiB 能放几千张。
 	DefaultImageStorageMaxMB int64 = 10240
-	// MaxImageStorageMaxMB is 1 TiB: a typo'd extra digit should be rejected,
-	// not quietly let the directory fill the disk.
+	// MaxImageStorageMaxMB 是 1 TiB：手误多打一位数字应当拒绝，不能悄悄让这个
+	// 目录占满磁盘。
 	MaxImageStorageMaxMB int64 = 1 << 20
-	// MaxDashboardMultiplier bounds the display multiplier; beyond this it is
-	// a typo, not a choice.
+	// MaxDashboardMultiplier 是显示倍率的上限；超过它就是手误，不是有意为之。
 	MaxDashboardMultiplier float64 = 1000
-	// MaxLogBodyKeepCount bounds how many recent logs keep their bodies. Bodies
-	// are stored as deduplicated chunks, so a resent conversation costs only its
-	// new turn and a long window stays affordable.
+	// MaxLogBodyKeepCount 限制最近多少条日志能保留正文。正文按去重后的块存储，
+	// 重发的会话只多占新一轮的空间，窗口开大也负担得起。
 	MaxLogBodyKeepCount int64 = 100000
-	// MaxLogBodyMaxBytes is 128 MiB, the largest response the proxy buffers.
+	// MaxLogBodyMaxBytes 是 128 MiB，与代理能缓冲的最大响应一致。
 	MaxLogBodyMaxBytes int64 = 128 << 20
 )
 
-// RuntimeSettings is the operator-editable policy stored in SQLite.
+// RuntimeSettings 是管理员可编辑的策略，存在 SQLite 里。
 type RuntimeSettings struct {
 	LogBodyKeepCount                  int64  `json:"log_body_keep_count"`
 	LogRetentionDays                  int64  `json:"log_retention_days"`
@@ -241,24 +233,22 @@ type RuntimeSettings struct {
 	AutoWeightRecoveryIntervalSeconds int64  `json:"auto_weight_recovery_interval_seconds"`
 	ProxyEnabled                      bool   `json:"proxy_enabled"`
 	ProxyURL                          string `json:"proxy_url"`
-	// DefaultUpstreamTimeoutSeconds is the fallback for channels that leave
-	// their own timeout unset. Zero means "inherit the startup config", so an
-	// operator who never touched it keeps whatever the deployment set.
+	// DefaultUpstreamTimeoutSeconds 是兜底的超时，用于自己没设超时的渠道。零
+	// 表示沿用启动配置，管理员没动过它，用的就是部署时设的值。
 	DefaultUpstreamTimeoutSeconds int64 `json:"default_upstream_timeout_seconds"`
-	// ImageStorageMaxMB caps the saved-image directory; the oldest files go
-	// first once it is exceeded. Zero turns saving off and empties it.
+	// ImageStorageMaxMB 是图片保存目录的容量上限，超出后先删最旧的文件。设为零
+	// 会停止保存并清空目录。
 	ImageStorageMaxMB int64 `json:"image_storage_max_mb"`
-	// DashboardMultiplier scales the request and token counts the dashboard
-	// shows. Display only: logs, quotas and stored totals are untouched.
+	// DashboardMultiplier 是看板显示请求数和 token 数时乘的倍率。只影响显示，
+	// 日志、额度和存储的累计值都不变。
 	DashboardMultiplier float64 `json:"dashboard_multiplier"`
 	Revision            int64   `json:"revision"`
 	UpdatedAt           string  `json:"updated_at"`
-	// DatabaseOverride records that these values came from SQLite rather than
-	// the startup defaults. It is not part of the stored row.
+	// DatabaseOverride 记录这些值来自 SQLite 而不是启动默认值。它本身不存进数据行。
 	DatabaseOverride bool `json:"-"`
 }
 
-// DefaultRuntimeSettings returns the safe startup policy.
+// DefaultRuntimeSettings 返回稳妥的启动策略。
 func DefaultRuntimeSettings() RuntimeSettings {
 	return RuntimeSettings{
 		LogBodyKeepCount:                  DefaultLogBodyKeepCount,
@@ -296,7 +286,7 @@ func (s *RuntimeSettings) Validate() error {
 		{s.AutoWeightSuccessIncrement, 0, 100, "auto_weight_success_increment must be between 0 and 100"},
 		{s.AutoWeightRecoveryIncrement, 0, 100, "auto_weight_recovery_increment must be between 0 and 100"},
 		{s.AutoWeightRecoveryIntervalSeconds, 1, 3600, "auto_weight_recovery_interval_seconds must be between 1 and 3600"},
-		// 0 is "inherit"; anything set must be a sane forwarding timeout.
+		// 0 表示沿用；设了值就必须是合理的转发超时。
 		{s.DefaultUpstreamTimeoutSeconds, 0, 3600, "default_upstream_timeout_seconds must be between 0 and 3600"},
 		{s.ImageStorageMaxMB, 0, MaxImageStorageMaxMB, "image_storage_max_mb must be between 0 and 1048576"},
 	} {
@@ -304,7 +294,7 @@ func (s *RuntimeSettings) Validate() error {
 			return ErrString(check.message)
 		}
 	}
-	// NaN fails both comparisons, so test the accepted range, not the rejected one.
+	// NaN 与上下界比较都不成立，所以要判断是否在允许范围内，而不是判断是否越界。
 	if !(s.DashboardMultiplier > 0 && s.DashboardMultiplier <= MaxDashboardMultiplier) {
 		return ErrString("dashboard_multiplier must be greater than 0 and at most 1000")
 	}
@@ -314,8 +304,8 @@ func (s *RuntimeSettings) Validate() error {
 	return nil
 }
 
-// validateProxyURL accepts an empty value only when the proxy is disabled, and
-// otherwise requires an absolute http/https/socks5 URL with a host.
+// validateProxyURL 只在代理停用时接受空值，否则必须是带主机名的
+// http/https/socks5 绝对 URL。
 func validateProxyURL(value string, enabled bool) error {
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" {

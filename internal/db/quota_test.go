@@ -27,7 +27,7 @@ func TestTokenQuotaIsStoredAndReportedThroughTheAPIShape(t *testing.T) {
 		t.Errorf("a new token started used: %+v", created.Quota)
 	}
 
-	// An unlimited token reports no limit rather than zero.
+	// 不限额的令牌报「没有上限」，而不是上限为 0。
 	unlimited, err := CreateToken(ctx, database, &models.APITokenIn{
 		Name: "unlimited", Enabled: true,
 	})
@@ -50,7 +50,7 @@ func TestUpdatingATokenChangesItsLimitWithoutTouchingUsage(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 
-	// Simulate consumption the log writer would have recorded.
+	// 模拟日志写入器会记下的用量。
 	if _, err := database.Exec(
 		"UPDATE api_tokens SET used_tokens = 400000 WHERE id = ?", created.ID); err != nil {
 		t.Fatalf("seed usage: %v", err)
@@ -65,7 +65,7 @@ func TestUpdatingATokenChangesItsLimitWithoutTouchingUsage(t *testing.T) {
 	if updated.Quota.LimitTokens == nil || *updated.Quota.LimitTokens != 2_000_000 {
 		t.Fatalf("limit = %v, want 2000000", updated.Quota.LimitTokens)
 	}
-	// Raising a limit must not forgive what was already spent.
+	// 调高上限，不能把已经花掉的用量抹掉。
 	if updated.Quota.UsedTokens != 400_000 {
 		t.Errorf("used = %d, want it preserved at 400000", updated.Quota.UsedTokens)
 	}
@@ -73,7 +73,7 @@ func TestUpdatingATokenChangesItsLimitWithoutTouchingUsage(t *testing.T) {
 		t.Errorf("remaining = %v, want 1600000", updated.Quota.RemainingTokens)
 	}
 
-	// Clearing the expression removes the limit.
+	// 清空表达式就取消上限。
 	cleared, err := UpdateToken(ctx, database, created.ID, &models.APITokenUpdateIn{
 		Name: "client",
 	})
@@ -103,7 +103,7 @@ func TestResettingUsageClearsTheCounterButKeepsTheLimit(t *testing.T) {
 		t.Fatalf("seed usage: %v", err)
 	}
 
-	// An overshot token reports remaining as zero, not negative.
+	// 超支的令牌，剩余额度报 0，不报负数。
 	before, _, err := GetToken(ctx, database, created.ID)
 	if err != nil {
 		t.Fatalf("read back: %v", err)
@@ -160,7 +160,7 @@ func TestUsageSurvivesLogRetentionPruning(t *testing.T) {
 		t.Fatalf("seed usage: %v", err)
 	}
 
-	// An old log carrying that usage, which retention will remove.
+	// 一条记着这笔用量的旧日志，保留期清理会把它删掉。
 	if _, err := database.Exec(`INSERT INTO request_logs
         (created_at, method, path, client_type, downstream_token_id, stream, total_tokens)
         VALUES (datetime('now', '-40 days'), 'POST', '/v1/x', 'codex', ?, 0, 750000)`,
@@ -172,8 +172,8 @@ func TestUsageSurvivesLogRetentionPruning(t *testing.T) {
 		t.Fatalf("prune: %v", err)
 	}
 
-	// This is the whole reason the counter lives on the token row: aggregating
-	// request_logs would have let the quota refill when its usage aged out.
+	// 计数器放在令牌行上，为的就是这个：要是从 request_logs 汇总，用量随旧日志
+	// 过期，额度就会自己满回来。
 	after, _, err := GetToken(ctx, database, created.ID)
 	if err != nil {
 		t.Fatalf("read back: %v", err)

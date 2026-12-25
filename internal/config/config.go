@@ -1,4 +1,4 @@
-// Package config loads WildToken settings from TOML files and the environment.
+// Package config 从 TOML 文件和环境变量加载 WildToken 的设置。
 package config
 
 import (
@@ -13,10 +13,10 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
-// Settings is the fully resolved startup configuration.
+// Settings 是合并所有来源后的最终启动配置。
 type Settings struct {
-	// ResourcesDir is set by the desktop launcher, never by downloaded config.
-	// Empty preserves the CLI's working-directory resource lookup.
+	// ResourcesDir 只由桌面启动器设置，下载来的配置文件设不了它。留空时沿用命令
+	// 行版的做法，在工作目录里找资源。
 	ResourcesDir string           `toml:"-"`
 	Server       ServerSettings   `toml:"server"`
 	Database     DatabaseSettings `toml:"database"`
@@ -28,18 +28,18 @@ type Settings struct {
 	Backup       BackupSettings   `toml:"backup"`
 }
 
-// ResourcePath resolves a read-only application asset.
+// ResourcePath 拼出只读应用资源的路径。
 func (s Settings) ResourcePath(parts ...string) string {
 	return filepath.Join(append([]string{s.ResourcesDir}, parts...)...)
 }
 
-// BackupSettings schedules the daily database backup.
+// BackupSettings 设定每日的数据库备份。
 type BackupSettings struct {
-	// Dir holds the backups; blank turns them off.
+	// Dir 是存放备份的目录，留空则不备份。
 	Dir string `toml:"dir"`
-	// At is the local time of day one is taken, as HH:MM.
+	// At 是每天备份的本地时间，格式为 HH:MM。
 	At string `toml:"at"`
-	// Keep is how many are kept, newest first.
+	// Keep 是保留的份数，从最新的留起。
 	Keep int `toml:"keep"`
 }
 
@@ -55,8 +55,8 @@ type DatabaseSettings struct {
 	SQLiteStatementCacheCapacity int    `toml:"sqlite_statement_cache_capacity"`
 	SQLiteMmapSizeBytes          int64  `toml:"sqlite_mmap_size_bytes"`
 	IdleTimeoutSeconds           int64  `toml:"idle_timeout_seconds"`
-	// EncryptionKey seals channel API keys and token plaintext at rest. Blank
-	// uses a key file beside the database, made on first start.
+	// EncryptionKey 是加密存储渠道 Key 和令牌明文用的密钥。留空则用数据库旁边的
+	// 密钥文件，首次启动时生成。
 	EncryptionKey string `toml:"encryption_key"`
 }
 
@@ -70,10 +70,9 @@ type UpstreamSettings struct {
 
 type AdminSettings struct {
 	Token string `toml:"token"`
-	// ClientIPHeader carries the real client address when WildToken sits behind
-	// a reverse proxy, e.g. `x-forwarded-for`. Unset by default: the header is
-	// caller-controlled, so trusting one that no proxy overwrites would let
-	// every caller pick its own identity and shed its failure history.
+	// ClientIPHeader 是 WildToken 放在反向代理后面时，带真实客户端地址的请求头，
+	// 例如 `x-forwarded-for`。默认不设：这个头由调用方控制，没有代理覆写就信任
+	// 它，每个调用方都能自选身份，甩掉自己的失败记录。
 	ClientIPHeader string `toml:"client_ip_header"`
 }
 
@@ -81,14 +80,13 @@ type ThemeSettings struct {
 	Dir string `toml:"dir"`
 }
 
-// ImageSettings is where generated images are saved. The size cap and the
-// on/off switch are runtime settings; only the location is startup config,
-// because moving it means moving files.
+// ImageSettings 指定生成的图片存在哪里。容量上限和开关都是运行时设置，只有位置
+// 放在启动配置里，因为改位置就得搬文件。
 type ImageSettings struct {
 	Dir string `toml:"dir"`
 }
 
-// Default returns the settings used when no file or environment overrides apply.
+// Default 返回默认设置，没有配置文件和环境变量覆盖时就用它。
 func Default() Settings {
 	return Settings{
 		Server: ServerSettings{Host: "127.0.0.1", Port: 3100},
@@ -109,8 +107,8 @@ func Default() Settings {
 	}
 }
 
-// Load reads config/default.toml, config/<RUN_ENV>.toml, APP__* environment
-// variables and the legacy .env names, in that order of increasing precedence.
+// Load 依次读取 config/default.toml、config/<RUN_ENV>.toml、APP__* 环境变量和
+// .env 的旧变量名，越靠后优先级越高。
 func Load() (Settings, error) {
 	loadDotEnv(".env")
 
@@ -132,14 +130,14 @@ func Load() (Settings, error) {
 		return settings, err
 	}
 
-	// Compatibility with legacy .env variables.
+	// 兼容 .env 的旧变量名。
 	if token := os.Getenv("ADMIN_TOKEN"); token != "" {
 		settings.Admin.Token = token
 	}
 	if url := os.Getenv("DATABASE_URL"); url != "" {
 		settings.Database.URL = url
 	}
-	// faketoken's name for it, so one value can serve both.
+	// faketoken 用的就是这个名字，同一个值两边都能用。
 	if key := os.Getenv("ENCRYPTION_KEY"); key != "" {
 		settings.Database.EncryptionKey = key
 	}
@@ -170,7 +168,7 @@ func mergeTOMLFile(settings *Settings, path string) error {
 	return nil
 }
 
-// envOverride binds one APP__SECTION__FIELD variable to a settings field.
+// envOverride 把一个 APP__SECTION__FIELD 变量对应到一个设置字段。
 type envOverride struct {
 	name  string
 	apply func(*Settings, string) error
@@ -247,8 +245,8 @@ func parseInt(value string, assign func(int64)) error {
 	return nil
 }
 
-// loadDotEnv fills in variables from a .env file without overwriting the real
-// environment, matching dotenvy's precedence.
+// loadDotEnv 用 .env 文件补上没设的变量，不覆盖真实的环境变量，优先级与
+// dotenvy 一致。
 func loadDotEnv(path string) {
 	file, err := os.Open(path)
 	if err != nil {
@@ -278,9 +276,8 @@ func loadDotEnv(path string) {
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		// Scanning stops at the first line longer than its buffer, silently
-		// skipping the rest of the file. A setting that never took effect is
-		// hard to trace back to a long line several entries earlier.
+		// 扫描遇到第一个超出缓冲区的长行就停，文件剩下的部分悄无声息地跳过。某
+		// 项设置没生效时，很难想到是前面隔了好几项的一个长行造成的。
 		slog.Warn("stopped reading the env file early", "path", path, "error", err)
 	}
 }

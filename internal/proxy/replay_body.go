@@ -25,7 +25,7 @@ type replayBody struct {
 
 type bodyPart struct {
 	data []byte
-	// start is its offset in the upload, or -1 for a replacement.
+	// start 是这一段在上传内容里的偏移，替换进来的内容为 -1。
 	start int
 }
 
@@ -52,8 +52,7 @@ func makeReplayBody(raw []byte, edits []jsonEdit) replayBody {
 	return replayBody{parts: parts, size: size}
 }
 
-// bytes is for consumers that still need a contiguous body, such as the
-// prompt estimator on disconnect.
+// bytes 给还需要一整块连续正文的地方用，例如客户端断开时估算输入用量。
 func (b replayBody) bytes() []byte {
 	if b.parts == nil {
 		return b.data
@@ -65,8 +64,8 @@ func (b replayBody) bytes() []byte {
 	return out
 }
 
-// The transport may keep the request until the response ends. Once Do
-// returns, retain the upload for usage estimation only, not for replay.
+// transport 可能把请求一直留到响应结束。Do 返回之后，上传内容只为估算用量而
+// 保留，不再用于重放。
 type uploadReplay struct {
 	body atomic.Pointer[replayBody]
 }
@@ -84,7 +83,7 @@ func (r *uploadReplay) open() (io.ReadCloser, error) {
 }
 
 type bodyPartReader struct {
-	mu     sync.Mutex // Close may run while the transport is reading.
+	mu     sync.Mutex // Close 可能在 transport 读取期间调用。
 	parts  []bodyPart
 	offset int
 }
@@ -137,7 +136,7 @@ func (b replayBody) capturePair(raw []byte, budget int) (*logbody.Body, *logbody
 		return logbody.CaptureBody(nil, 0, len(raw)), logbody.CaptureBody(nil, 0, b.size)
 	}
 
-	// Share the logged prefix, never the rest of the upload it came from.
+	// 只共用要记日志的那段前缀，不能连带留住上传内容的其余部分。
 	prefix := textPrefix(raw, budget)
 	if len(prefix) < len(raw) {
 		prefix = bytes.Clone(prefix)

@@ -15,23 +15,22 @@ import (
 	"time"
 )
 
-// cleanupInterval is how often the size cap is enforced. Images arrive at a few
-// MiB a request, so five minutes lets the directory overshoot by little.
+// cleanupInterval 是执行容量上限的间隔。一个请求带来几 MiB 的图片，隔五分钟目录
+// 也超不出多少。
 const cleanupInterval = 5 * time.Minute
 
-// cleanupStartupDelay keeps the first scan off the busy moment of startup.
+// cleanupStartupDelay 让第一次扫描避开启动时最忙的时刻。
 const cleanupStartupDelay = 30 * time.Second
 
-// storedName matches what save writes, relative to the directory, including a
-// temporary file a crash left behind. Cleanup counts and deletes nothing else:
-// the directory is operator-configured, and pointed at one that also holds the
-// database, a cap of zero deleted the database with the images.
+// storedName 按相对目录的路径匹配 save 写出的文件，包括崩溃留下的临时文件。清理
+// 只统计和删除这些：目录由管理员配置，以前指向同时放着数据库的目录时，上限设为
+// 0 会把数据库连同图片一起删掉。
 var storedName = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}/[0-9a-f]{32}\.(png|jpg|webp|gif|bin)(\.tmp)?$`)
 
-// servedName is storedName without the temporary files.
+// servedName 同 storedName，但不含临时文件。
 var servedName = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}/[0-9a-f]{32}\.(png|jpg|webp|gif|bin)$`)
 
-// dayName matches the date directories save creates.
+// dayName 匹配 save 创建的日期目录。
 var dayName = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
 
 type storedFile struct {
@@ -40,8 +39,8 @@ type storedFile struct {
 	modTime time.Time
 }
 
-// Enforce deletes the oldest files until the directory holds at most maxBytes.
-// A cap of zero empties it. It returns how many files and bytes it removed.
+// Enforce 从最旧的文件开始删，直到目录不超过 maxBytes。上限为 0 时清空。返回
+// 删掉的文件数和字节数。
 func (s *Store) Enforce(maxBytes int64) (int, int64, error) {
 	if s == nil || s.dir == "" {
 		return 0, 0, nil
@@ -54,7 +53,7 @@ func (s *Store) Enforce(maxBytes int64) (int, int64, error) {
 	var total int64
 	err := filepath.WalkDir(s.dir, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
-			// A missing directory just means nothing has been saved yet.
+			// 目录不存在，只说明还没有存过图片。
 			if errors.Is(err, fs.ErrNotExist) {
 				return nil
 			}
@@ -66,7 +65,7 @@ func (s *Store) Enforce(maxBytes int64) (int, int64, error) {
 		}
 		relative = filepath.ToSlash(relative)
 		if entry.IsDir() {
-			// Only the root and its date directories hold what save wrote.
+			// 只有根目录和它下面的日期目录里有 save 写的东西。
 			if relative != "." && !dayName.MatchString(relative) {
 				return fs.SkipDir
 			}
@@ -90,7 +89,7 @@ func (s *Store) Enforce(maxBytes int64) (int, int64, error) {
 		return 0, 0, nil
 	}
 
-	// Oldest first; the name breaks ties so the order is stable.
+	// 最旧的在前；时间相同就按名称排，保证顺序稳定。
 	sort.Slice(files, func(i, j int) bool {
 		if !files[i].modTime.Equal(files[j].modTime) {
 			return files[i].modTime.Before(files[j].modTime)
@@ -116,8 +115,8 @@ func (s *Store) Enforce(maxBytes int64) (int, int64, error) {
 	return removed, freed, nil
 }
 
-// removeEmptyDays drops date directories the cleanup emptied. The caller holds
-// s.mu, so no save is writing into one.
+// removeEmptyDays 删除清理后空掉的日期目录。调用方持有 s.mu，所以不会有 save
+// 正在往里写。
 func (s *Store) removeEmptyDays() {
 	entries, err := os.ReadDir(s.dir)
 	if err != nil {
@@ -134,8 +133,8 @@ func (s *Store) removeEmptyDays() {
 	}
 }
 
-// RunCleanupLoop enforces the size cap until ctx ends. maxBytes is read on
-// every pass, so a changed setting applies without a restart.
+// RunCleanupLoop 定期执行容量上限，直到 ctx 结束。maxBytes 每轮都重新读，改了
+// 设置不用重启就生效。
 func RunCleanupLoop(ctx context.Context, store *Store, maxBytes func() int64) {
 	if store == nil || store.dir == "" {
 		return
@@ -161,11 +160,10 @@ func RunCleanupLoop(ctx context.Context, store *Store, maxBytes func() int64) {
 	}
 }
 
-// Handler serves saved images. Directory listings are refused: the random names
-// are the only thing keeping one caller from another's images.
+// Handler 对外提供已存的图片。拒绝列出目录：调用方看不到彼此的图片，全靠文件名随机。
 //
-// Only names save wrote are served. Any other file in the directory was served
-// to anyone who named it, the database included if the two shared a directory.
+// 只认 save 写出的文件名。以前目录里的其他文件，谁报出名字就给谁，数据库若在
+// 同一目录也不例外。
 func (s *Store) Handler() http.Handler {
 	files := http.FileServer(http.Dir(s.Dir()))
 	return http.StripPrefix(strings.TrimSuffix(URLPrefix, "/"), http.HandlerFunc(
@@ -174,13 +172,12 @@ func (s *Store) Handler() http.Handler {
 				http.NotFound(w, r)
 				return
 			}
-			// A file never changes once written; its name is its version.
+			// 文件写好后不再变化，文件名就是它的版本。
 			w.Header().Set("cache-control", "public, max-age=31536000, immutable")
 			w.Header().Set("x-content-type-options", "nosniff")
-			// The type is named here rather than sniffed. With no mime table in
-			// the image, a .bin holding HTML was served as text/html from the
-			// console's origin, where its script could read the admin token.
-			// The sandbox keeps anything that does run away from that origin.
+			// 类型在这里指定，不靠嗅探。镜像里没有 mime 表，装着 HTML 的 .bin
+			// 曾以 text/html 从控制台的源发出，里面的脚本能读到管理员令牌。万一
+			// 还有脚本能运行，sandbox 也会把它隔离在那个源之外。
 			w.Header().Set("content-security-policy", "sandbox")
 			contentType, known := servedTypes[path.Ext(r.URL.Path)]
 			if !known {
@@ -192,7 +189,7 @@ func (s *Store) Handler() http.Handler {
 		}))
 }
 
-// servedTypes are the formats save recognises by their signature.
+// servedTypes 是 save 能按文件签名认出的格式。
 var servedTypes = map[string]string{
 	".png":  "image/png",
 	".jpg":  "image/jpeg",

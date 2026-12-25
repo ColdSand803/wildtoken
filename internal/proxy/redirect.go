@@ -16,8 +16,8 @@ func markRelayRequest(request *http.Request, path string) *http.Request {
 	return request.WithContext(context.WithValue(request.Context(), relayRootKey{}, root))
 }
 
-// ValidateRelayRedirect keeps a relayed request inside its endpoint allowlist.
-// Console probes carry no relay root and keep their own URL semantics.
+// ValidateRelayRedirect 保证中转的请求重定向后仍在端点白名单内。控制台的探测
+// 请求不带中转根路径，沿用自己的 URL 规则。
 func ValidateRelayRedirect(request, original *http.Request) error {
 	root, relay := original.Context().Value(relayRootKey{}).(string)
 	if !relay {

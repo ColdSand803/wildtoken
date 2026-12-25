@@ -1,4 +1,4 @@
-// Package integration generates and merges coding-client provider settings.
+// Package integration 生成并合并编程客户端的提供商配置。
 package integration
 
 import (

@@ -11,34 +11,32 @@ const (
 	GroupDescriptionMaxChars = 200
 )
 
-// DefaultGroupID is the seeded group every channel and token falls back to. It
-// is protected from renaming and deletion, because a token whose group vanished
-// would silently reach no channel at all.
+// DefaultGroupID 是预置的分组，渠道和令牌没有指定分组时都归到这里。它不能改名，
+// 也不能删除：分组没了，令牌会一个渠道都访问不到，而且没有任何提示。
 const DefaultGroupID int64 = 1
 
-// Group scopes which channels a downstream token may reach.
+// Group 限定下游令牌能访问哪些渠道。
 type Group struct {
 	ID          int64  `json:"id"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	CreatedAt   string `json:"created_at"`
 	UpdatedAt   string `json:"updated_at"`
-	// UpstreamCount and TokenCount are reported so the console can warn before
-	// a deletion that would strand tokens.
+	// UpstreamCount 和 TokenCount 让控制台能在删除前提醒，免得令牌失去归属。
 	UpstreamCount int64 `json:"upstream_count"`
 	TokenCount    int64 `json:"token_count"`
-	// IsDefault marks the group the console must not offer to delete.
+	// IsDefault 标记控制台不能提供删除入口的那个分组。
 	IsDefault bool `json:"is_default"`
 }
 
-// GroupIn is the create and update payload.
+// GroupIn 是创建和更新共用的载荷。
 type GroupIn struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 }
 
-// Validate judges the values that will be stored and normalizes them, so the
-// description is measured after trimming like the name already was.
+// Validate 校验的是最终会存下的值，并把它们规整好；描述因此和名称一样，先去掉
+// 首尾空白再量长度。
 func (g *GroupIn) Validate() error {
 	name := strings.TrimSpace(g.Name)
 	if name == "" || utf8.RuneCountInString(name) > GroupNameMaxChars {

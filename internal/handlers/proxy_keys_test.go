@@ -18,8 +18,8 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/proxy"
 )
 
-// keyRecorder is an upstream that answers each key as told — 200 unless refuse
-// names a status for it — and records the keys it was sent, in order.
+// keyRecorder 是一个按设定应答每把 Key 的上游：refuse 里给某把 Key 指定了状态码
+// 就回它，否则回 200；收到的 Key 按顺序记下。
 type keyRecorder struct {
 	mu     sync.Mutex
 	seen   []string
@@ -93,8 +93,8 @@ func TestRequestsRotateOverTheEnabledKeys(t *testing.T) {
 	}
 }
 
-// A key the upstream turns away hands the request to the channel's next key,
-// sits out, and is passed over by the requests after it. The log names each.
+// 上游拒绝某把 Key 时，请求改用本渠道的下一把，这把进入冷却，后面的请求都跳过
+// 它。日志写明每次用的是哪把。
 func TestARefusedKeyHandsTheRequestToTheChannelsNextKey(t *testing.T) {
 	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests} {
 		t.Run(http.StatusText(status), func(t *testing.T) {
@@ -134,8 +134,7 @@ func TestARefusedKeyHandsTheRequestToTheChannelsNextKey(t *testing.T) {
 	}
 }
 
-// Once every key of a channel has refused a request, it moves on to the next
-// channel.
+// 渠道的 Key 全都遭拒后，请求转到下一个渠道。
 func TestARequestEveryKeyRefusedMovesToTheNextChannel(t *testing.T) {
 	state, router := keyState(t)
 	settings := state.Runtime.Get()
@@ -155,8 +154,7 @@ func TestARequestEveryKeyRefusedMovesToTheNextChannel(t *testing.T) {
 	}
 }
 
-// A channel whose keys all sit out waits while another can serve, and is used
-// when none can.
+// Key 全在冷却的渠道，有别的渠道能用时先不选它；都不能用了，再用它。
 func TestAChannelWhoseKeysAllSitOutWaitsForTheOthers(t *testing.T) {
 	state, router := keyState(t)
 	server, upstream := keyedUpstream(t, nil)
@@ -182,8 +180,8 @@ func TestAChannelWhoseKeysAllSitOutWaitsForTheOthers(t *testing.T) {
 	}
 }
 
-// Reads describe keys by name and state; a key's value leaves only when asked
-// for, one at a time, and only from its own channel.
+// 读接口只给出 Key 的名字和状态。Key 的值专门索取才给，一次一把，而且只能从它
+// 所属的渠道取。
 func TestKeysStayOnTheServerUntilAsked(t *testing.T) {
 	state, _ := keyState(t)
 	channel := keyedChannel(t, state, "multi", "https://api.example.com", 100,
@@ -230,7 +228,7 @@ func TestKeysStayOnTheServerUntilAsked(t *testing.T) {
 	}
 }
 
-// While a request is out, the in-flight view names the key it went with.
+// 请求在途时，在途视图要写明它用的是哪把 Key。
 func TestAnInFlightRequestNamesItsKey(t *testing.T) {
 	state, router := keyState(t)
 	state.ActiveRequests = proxy.NewActiveRegistry()

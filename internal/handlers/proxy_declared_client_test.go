@@ -11,8 +11,7 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/db"
 )
 
-// headerUpstream answers every request with one status and keeps the headers
-// each request arrived with.
+// headerUpstream 对所有请求都回同一个状态码，并留存每个请求到达时的请求头。
 func headerUpstream(t *testing.T, status int) (*httptest.Server, func() []http.Header) {
 	t.Helper()
 	var mu sync.Mutex
@@ -37,8 +36,8 @@ func headerUpstream(t *testing.T, status int) (*httptest.Server, func() []http.H
 	}
 }
 
-// sendDeclared posts what evo sends: pi's user-agent, and its own name in
-// X-Real-Client.
+// sendDeclared 按 evo 的方式发请求：user-agent 用 pi 的，自己的名字放在
+// X-Real-Client。
 func sendDeclared(router http.Handler, token, model string) *httptest.ResponseRecorder {
 	request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions",
 		strings.NewReader(`{"model":"`+model+`"}`))
@@ -50,9 +49,8 @@ func sendDeclared(router http.Handler, token, model string) *httptest.ResponseRe
 	return recorder
 }
 
-// Each path that writes a row carries the declaration: the attempt a failover
-// replaced, the attempt that answered, and the refusal the guard writes when
-// nothing routes. No upstream receives it.
+// 每条会写日志行的路径都带上这个声明：故障切换换掉的尝试、应答了的尝试，以及
+// 无法路由时守卫写下的拒绝。哪个上游都不会收到它。
 func TestADeclaredClientIsLoggedOnEveryRowAndNeverForwarded(t *testing.T) {
 	state := proxyRateLimitState(t)
 	insertCallerToken(t, state.DB, "caller-token")
@@ -105,8 +103,7 @@ func TestADeclaredClientIsLoggedOnEveryRowAndNeverForwarded(t *testing.T) {
 	}
 }
 
-// A caller that names no client is stored as NULL, which the console tells
-// apart from a name.
+// 调用方没有报客户端名时存 NULL，控制台能把它和有名字的区分开。
 func TestAnUndeclaredClientIsStoredAsNull(t *testing.T) {
 	state := proxyRateLimitState(t)
 	insertCallerToken(t, state.DB, "caller-token")

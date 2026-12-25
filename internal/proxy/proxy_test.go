@@ -18,7 +18,7 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/quota"
 )
 
-// proxyHarness wires the dependencies a forwarded request needs.
+// proxyHarness 接好转发一个请求所需的依赖。
 type proxyHarness struct {
 	deps     Deps
 	database *sql.DB
@@ -71,7 +71,7 @@ func (h *proxyHarness) waitForLogs(t *testing.T, want int64) {
 	}
 }
 
-// registerUpstream inserts the channel row the request log's foreign key needs.
+// registerUpstream 插入渠道行，请求日志的外键要用到它。
 func (h *proxyHarness) registerUpstream(t *testing.T, upstream *models.UpstreamRow) {
 	t.Helper()
 	_, err := h.database.Exec(
@@ -81,7 +81,7 @@ func (h *proxyHarness) registerUpstream(t *testing.T, upstream *models.UpstreamR
 		t.Fatalf("register upstream: %v", err)
 	}
 
-	// request_logs also references api_tokens, so the caller's token must exist.
+	// request_logs 还引用 api_tokens，所以调用方的令牌也得存在。
 	_, err = h.database.Exec(`INSERT INTO api_tokens (id, name, token, token_hash, token_preview)
         VALUES (1, 'client', 'digest', 'digest', '…') ON CONFLICT(id) DO NOTHING`)
 	if err != nil {
@@ -156,7 +156,7 @@ func TestChannelOverridesReachTheUpstreamOnTheWire(t *testing.T) {
 			t.Errorf("upstream %s = %q, want %q", name, got, want)
 		}
 	}
-	// The downstream credential never reaches the upstream.
+	// 下游凭证绝不会到达上游。
 	if got := headers.Get("Authorization"); got != "" {
 		t.Errorf("the downstream authorization was forwarded: %q", got)
 	}
@@ -194,13 +194,12 @@ func TestNonSuccessResponsesAreLoggedWithoutDisablingTheChannel(t *testing.T) {
 	io.Copy(io.Discard, response.Body)
 	response.Body.Close()
 
-	// A rejected request is returned to the caller as-is, not turned into an error.
+	// 上游拒绝的请求原样返回给调用方，不转成错误。
 	if response.Status != http.StatusTooManyRequests {
 		t.Errorf("status = %d, want 429", response.Status)
 	}
 
-	// The health score drops, but the channel stays enabled; only an operator
-	// turns a channel off.
+	// 健康分会降，但渠道仍然启用；只有管理员才能关掉渠道。
 	snapshot := harness.deps.AutoWeight.Snapshot(upstream.ID, upstream.Weight, true, testPolicy())
 	if snapshot.Score >= MaxHealthScore {
 		t.Errorf("health score = %d, want it reduced by the failure", snapshot.Score)
@@ -255,7 +254,7 @@ func TestStreamingResponseLogsUsageAfterTheStreamCompletes(t *testing.T) {
 		t.Fatalf("content type = %q, want a stream", response.Headers["content-type"])
 	}
 
-	// The log is only written once the body has been consumed and closed.
+	// 正文读完并关闭之后，才会写日志。
 	body, err := io.ReadAll(response.Body)
 	if err != nil {
 		t.Fatalf("read stream: %v", err)
@@ -299,7 +298,7 @@ func TestAnAbandonedStreamIsLoggedAsAClientDisconnect(t *testing.T) {
 		if flusher != nil {
 			flusher.Flush()
 		}
-		// The stream never reaches a terminal event; the client gives up first.
+		// 这个流始终没有终止事件，客户端先放弃了。
 		<-released
 	}))
 	defer server.Close()
@@ -326,7 +325,7 @@ func TestAnAbandonedStreamIsLoggedAsAClientDisconnect(t *testing.T) {
 		t.Fatalf("proxy: %v", err)
 	}
 
-	// Read the first event, then abandon the stream the way a client would.
+	// 读完第一个事件，就像客户端那样扔下这个流。
 	buffer := make([]byte, 64)
 	if _, err := response.Body.Read(buffer); err != nil {
 		t.Fatalf("read first event: %v", err)
@@ -360,7 +359,7 @@ func TestAnUnreachableUpstreamIsReportedAndCharged(t *testing.T) {
 	harness := newProxyHarness(t)
 	upstream := models.UpstreamRow{
 		ID: 1, Name: "channel",
-		// A port nothing listens on, so the dial fails immediately.
+		// 没有程序监听的端口，拨号会立刻失败。
 		BaseURL:      "http://127.0.0.1:1",
 		ExtraHeaders: "{}", AutoWeightEnabled: 1, Enabled: 1, Weight: 100,
 	}
@@ -404,7 +403,7 @@ func TestAStreamCancelledByTheClientIsNotChargedToTheChannel(t *testing.T) {
 		if flusher != nil {
 			flusher.Flush()
 		}
-		// The upstream is still working; the client is the one that leaves.
+		// 上游还在工作，先走的是客户端。
 		<-released
 	}))
 	defer server.Close()
@@ -436,9 +435,8 @@ func TestAStreamCancelledByTheClientIsNotChargedToTheChannel(t *testing.T) {
 		t.Fatalf("read first event: %v", err)
 	}
 
-	// Cancelling while a read is waiting for the next event is where a client
-	// walking away actually surfaces: as a read error indistinguishable from an
-	// upstream one.
+	// 在读取等下一个事件时取消：客户端中途离开，实际就表现在这里，是一个和上游
+	// 出错分不出来的读错误。
 	cancel()
 	if _, err := response.Body.Read(buffer); err == nil {
 		t.Fatal("the cancelled request did not fail the read")
@@ -456,8 +454,8 @@ func TestAStreamCancelledByTheClientIsNotChargedToTheChannel(t *testing.T) {
 		t.Errorf("status = %d, want 499 for a client that walked away", statusCode)
 	}
 
-	// The channel did nothing wrong. Charging it is what let ordinary use — a
-	// user pressing escape — drive a healthy channel's weight to zero.
+	// 渠道没有做错什么。以前这也扣健康分，用户按一下 Esc 这样的日常操作，就能把
+	// 健康渠道的权重拖到零。
 	health := harness.deps.AutoWeight.Snapshot(upstream.ID, upstream.Weight, true, testPolicy())
 	if health.Score != 100 {
 		t.Errorf("health score = %d, want 100 after a client cancellation", health.Score)
@@ -483,9 +481,8 @@ func TestACompletedStreamIsNotChargedForTheReadThatFollowsIt(t *testing.T) {
 		if flusher != nil {
 			flusher.Flush()
 		}
-		// The answer is complete, but the connection stays open until the
-		// attempt's clock runs out — which is what an upstream that does not
-		// close after its terminal event looks like.
+		// 回答已经完整，但连接一直开着，直到这次尝试超时：上游发完终止事件却不
+		// 关连接，就是这个样子。
 		<-released
 	}))
 	defer server.Close()
@@ -531,8 +528,8 @@ func TestACompletedStreamIsNotChargedForTheReadThatFollowsIt(t *testing.T) {
 		t.Errorf("status = %d, want 200 for a stream that reached its terminal event", statusCode)
 	}
 
-	// The log recorded a success, so the health score has to agree. Scoring
-	// outside the same guard let one stream be counted as both.
+	// 日志记的是成功，健康分也必须一致。以前打分不在同一道保护里，一个流会既算
+	// 成功又算失败。
 	health := harness.deps.AutoWeight.Snapshot(upstream.ID, upstream.Weight, true, testPolicy())
 	if health.Score != 100 {
 		t.Errorf("health score = %d, want 100 for a completed stream", health.Score)
@@ -541,9 +538,8 @@ func TestACompletedStreamIsNotChargedForTheReadThatFollowsIt(t *testing.T) {
 
 func TestAChannelThatCannotBuildARequestIsChargedForIt(t *testing.T) {
 	harness := newProxyHarness(t)
-	// A base URL that survived storage but that the request builder will not
-	// accept. Such a channel fails every request it is given, so it has to lose
-	// health — otherwise it keeps full weight and keeps being chosen.
+	// 这个 base URL 存得进库，构造请求时却通不过。这样的渠道，给它什么请求都会
+	// 失败，必须扣健康分，否则权重一直是满的，还会接着选它。
 	upstream := models.UpstreamRow{
 		ID: 1, Name: "channel", BaseURL: "http://example.com/\x7f",
 		ExtraHeaders: "{}", AutoWeightEnabled: 1, Enabled: 1, Weight: 100,
@@ -567,7 +563,7 @@ func TestAChannelThatCannotBuildARequestIsChargedForIt(t *testing.T) {
 		t.Error("a channel that cannot build a request kept full health")
 	}
 
-	// It still leaves a log row, which is what makes the failure visible.
+	// 它仍然要留下一行日志，失败才看得见。
 	harness.waitForLogs(t, 1)
 }
 
@@ -599,10 +595,9 @@ func TestABufferedResponseTheClientLeftIsLoggedAsAClientAbort(t *testing.T) {
 		t.Fatalf("proxy: %v", err)
 	}
 
-	// The upstream answered in full, but the client goes before the handler
-	// has delivered it. The streaming path records that as a 499; this one
-	// used to record the upstream's 200, so the console's client-abort filter
-	// showed only the requests that happened to stream.
+	// 上游已经完整应答，但处理函数还没交付完，客户端就走了。流式路径把这种情况
+	// 记为 499；这条路径以前记的是上游的 200，控制台按客户端断开筛选时，就只看
+	// 得到恰好走流式的请求。
 	cancel()
 	response.Body.Close()
 
@@ -658,8 +653,7 @@ func TestABufferedResponseDeliveredInFullKeepsTheUpstreamStatus(t *testing.T) {
 	if len(body) == 0 {
 		t.Error("the buffered body was empty")
 	}
-	// Closed twice, the way a retry abandoning a response and then the handler
-	// writing it out would.
+	// 关闭两次：重试先丢弃这个响应，之后处理函数又把它写出，就会这样。
 	response.Body.Close()
 	response.Body.Close()
 
@@ -688,7 +682,7 @@ func TestABufferedResponseDeliveredInFullKeepsTheUpstreamStatus(t *testing.T) {
 	}
 }
 
-// proxyOnce sends one request through a channel and drains the answer.
+// proxyOnce 经一个渠道发送一次请求，并把应答读完。
 func (h *proxyHarness) proxyOnce(t *testing.T, upstream *models.UpstreamRow, path string) *Response {
 	t.Helper()
 	requestCtx := testRequestContext()
@@ -707,8 +701,8 @@ func (h *proxyHarness) proxyOnce(t *testing.T, upstream *models.UpstreamRow, pat
 	return response
 }
 
-// A 4xx other than 408 and 429 may be the request's own fault. Charging it let
-// a few requests too long for any model take every channel out of routing.
+// 408 和 429 以外的 4xx 可能是请求自己的错。以前也扣健康分，几个长到哪个模型都
+// 装不下的请求，就能让所有渠道退出路由。
 func TestOnlyChannelFaultsAreChargedAtOnce(t *testing.T) {
 	harness := newProxyHarness(t)
 	for index, tc := range []struct {
@@ -740,9 +734,8 @@ func TestOnlyChannelFaultsAreChargedAtOnce(t *testing.T) {
 	}
 }
 
-// Anthropic reports input in message_start and output in message_delta, and a
-// compatible upstream need not repeat the input in the delta. Keeping only the
-// last report logged, and charged, the output alone.
+// Anthropic 在 message_start 里报输入，在 message_delta 里报输出；兼容它的上游
+// 不一定会在后者里再报一次输入。以前只留最后一次报告，日志和额度都只算了输出。
 func TestAnAnthropicStreamCountsTheInputItsStartEventCarried(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("content-type", "text/event-stream")
@@ -773,8 +766,8 @@ func TestAnAnthropicStreamCountsTheInputItsStartEventCarried(t *testing.T) {
 	}
 }
 
-// A stream that began as a 200 and ended on an error event failed. It is logged
-// as a failure, and the channel is charged only when the error blames it.
+// 以 200 开始、以错误事件结束的流就是失败。日志按失败记，只有错误怪在渠道头上时
+// 才扣它的健康分。
 func TestAStreamThatEndsOnAnErrorEventIsLoggedAsAFailure(t *testing.T) {
 	harness := newProxyHarness(t)
 	for index, tc := range []struct {
@@ -821,8 +814,8 @@ func TestAStreamThatEndsOnAnErrorEventIsLoggedAsAFailure(t *testing.T) {
 	}
 }
 
-// A stream sent as text/plain is still a stream: its usage is read from its
-// events, not parsed as one JSON document and found missing.
+// 以 text/plain 发来的流仍然是流：用量要从事件里读，不能整段当成一个 JSON 文档
+// 来解析，那样会找不到用量。
 func TestAStreamWithoutAStreamContentTypeIsStillBilled(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("content-type", "text/plain")
@@ -866,8 +859,8 @@ func TestAStreamWithoutAStreamContentTypeIsStillBilled(t *testing.T) {
 	}
 }
 
-// abandonedStream relays one upstream stream, reads its first chunk and closes
-// it as a client that left would, returning the log row.
+// abandonedStream 转发一个上游流，读完第一个数据块，就像客户端离开那样把它关掉，
+// 返回日志行。
 func abandonedStream(t *testing.T, handler http.HandlerFunc, requestBody string,
 	timeoutSeconds float64) (status int64, total sql.NullInt64, prompt sql.NullInt64,
 	completion sql.NullInt64, message sql.NullString) {
@@ -908,8 +901,7 @@ func abandonedStream(t *testing.T, handler http.HandlerFunc, requestBody string,
 	return status, total, prompt, completion, message
 }
 
-// The usage follows the last content. A client that left at the content was
-// logged without it and never billed.
+// 用量在最后一段内容之后才到。以前客户端收完内容就走，日志里没有用量，也就从没计费。
 func TestAStreamAbandonedBeforeItsUsageIsStillBilled(t *testing.T) {
 	status, total, _, _, _ := abandonedStream(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("content-type", "text/event-stream")
@@ -925,8 +917,7 @@ func TestAStreamAbandonedBeforeItsUsageIsStillBilled(t *testing.T) {
 	}
 }
 
-// With no usage by the time the stream ends, the request is billed on an
-// estimate and the log says so.
+// 流结束时还没有用量，就按估算值计费，并在日志里注明。
 func TestAStreamAbandonedWithoutUsageIsBilledOnAnEstimate(t *testing.T) {
 	status, total, prompt, completion, message := abandonedStream(t,
 		func(w http.ResponseWriter, r *http.Request) {
@@ -947,8 +938,8 @@ func TestAStreamAbandonedWithoutUsageIsBilledOnAnEstimate(t *testing.T) {
 	}
 }
 
-// Anthropic's message_start reports the prompt and a placeholder output of 1.
-// The prompt stands; the output is estimated from what streamed.
+// Anthropic 的 message_start 会报输入用量，和一个占位的输出 1。输入照用，输出按
+// 已经流出的内容估算。
 func TestAnAbandonedMessagesStreamKeepsItsReportedPrompt(t *testing.T) {
 	_, total, prompt, completion, _ := abandonedStream(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("content-type", "text/event-stream")
@@ -966,8 +957,7 @@ func TestAnAbandonedMessagesStreamKeepsItsReportedPrompt(t *testing.T) {
 	}
 }
 
-// A client reading slowly is not the upstream going quiet: the timeout covers
-// only the wait on the upstream.
+// 客户端读得慢，不等于上游没了动静：超时只算等待上游的时间。
 func TestASlowReaderIsNotAnUpstreamTimeout(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("content-type", "text/event-stream")

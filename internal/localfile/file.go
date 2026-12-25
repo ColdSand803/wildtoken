@@ -1,4 +1,4 @@
-// Package localfile preserves user files while publishing CLI changes.
+// Package localfile 负责写入 CLI 对本地文件的改动，同时保住用户原有的内容。
 package localfile
 
 import (
@@ -37,8 +37,8 @@ func Expand(path string) (string, error) {
 	return filepath.Abs(path)
 }
 
-// Resolve follows existing links, including linked parent directories. A
-// dangling link is refused instead of being replaced with an ordinary file.
+// Resolve 跟随已有的链接，父目录是链接的也跟随。悬空的链接直接拒绝，不拿普通
+// 文件替换它。
 func Resolve(path string) (string, error) {
 	absolute, err := Expand(path)
 	if err != nil {
@@ -118,8 +118,8 @@ func writeTemp(dir, pattern string, data []byte) (string, error) {
 	return name, nil
 }
 
-// Apply checks for edits since the preview, backs up the old bytes and replaces
-// the resolved target atomically. The original symlink remains untouched.
+// Apply 检查预览之后有没有别的改动，备份旧内容，再原子地替换解析出的目标文件。
+// 原来的符号链接保持不动。
 func (s Snapshot) Apply(next []byte) (string, error) {
 	resolved, err := Resolve(s.requested)
 	if err != nil {
@@ -161,7 +161,7 @@ func (s Snapshot) Apply(next []byte) (string, error) {
 	}
 	defer os.Remove(temporary)
 	if !s.exists {
-		// No-replace publication also catches a file created by another writer.
+		// 只新建、不覆盖：另一个写者抢先建了文件，这里也能发现。
 		err = os.Link(temporary, s.Path)
 	} else {
 		err = os.Rename(temporary, s.Path)

@@ -20,11 +20,10 @@ func modelTestPayloadModel(t *testing.T, requestKind, model string) string {
 	return decoded.Model
 }
 
-// TestMessagesModelTestStripsContext1MSuffix pins the Claude Code CLI's [1m]
-// semantics: the suffix is a client-side alias resolved into the context-1m
-// beta header, so the model field itself must go upstream without it. Relays
-// list only the plain id — anyrouter answered the literal suffixed id with a
-// masked 503 while demanding the beta for the plain one.
+// TestMessagesModelTestStripsContext1MSuffix 守住 Claude Code CLI 里 [1m] 的
+// 语义：这个后缀是客户端侧的别名，会换成 context-1m beta 头，所以发往上游的
+// model 字段不能带它。中转只列出不带后缀的 id：anyrouter 收到原样带后缀的 id，
+// 回的是掩盖了真正原因的 503；对不带后缀的，则要求带上这个 beta。
 func TestMessagesModelTestStripsContext1MSuffix(t *testing.T) {
 	for _, model := range []string{"claude-fable-5[1m]", "claude-fable-5[1M]"} {
 		if got := modelTestPayloadModel(t, "messages", model); got != "claude-fable-5" {
@@ -36,8 +35,8 @@ func TestMessagesModelTestStripsContext1MSuffix(t *testing.T) {
 	}
 }
 
-// TestNonMessagesModelTestKeepsModelVerbatim keeps the alias handling scoped to
-// the protocol that defines it: other request kinds pass the typed id through.
+// TestNonMessagesModelTestKeepsModelVerbatim 把别名处理限制在定义它的协议内：
+// 其他类型的请求原样透传所填的 id。
 func TestNonMessagesModelTestKeepsModelVerbatim(t *testing.T) {
 	for _, kind := range []string{"responses", "chat_completions"} {
 		if got := modelTestPayloadModel(t, kind, "some-model[1m]"); got != "some-model[1m]" {
@@ -46,9 +45,8 @@ func TestNonMessagesModelTestKeepsModelVerbatim(t *testing.T) {
 	}
 }
 
-// TestClaudeCLIModelTestHeadersKeyBetaOnSuffixedInput guards the pairing: the
-// beta decision reads the model as typed, so stripping the payload model must
-// not lose the context-1m header.
+// TestClaudeCLIModelTestHeadersKeyBetaOnSuffixedInput 守住两者的配对：是否加 beta
+// 看的是填写时的模型名，所以从载荷的模型里去掉后缀，不能连 context-1m 头也丢了。
 func TestClaudeCLIModelTestHeadersKeyBetaOnSuffixedInput(t *testing.T) {
 	headers := claudeCLIModelTestHeaders("claude-fable-5[1M]")
 	if betas := headers["anthropic-beta"]; !containsBeta(betas, "context-1m-2025-08-07") {

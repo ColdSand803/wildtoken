@@ -19,7 +19,7 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/models"
 )
 
-// loggedAttempt is one request_logs row as the attempt tests read it.
+// loggedAttempt 是 request_logs 的一行，只取这些尝试测试要看的列。
 type loggedAttempt struct {
 	id        int64
 	upstream  string
@@ -28,7 +28,7 @@ type loggedAttempt struct {
 	retried   bool
 }
 
-// loggedAttempts flushes the log writer and reads every row, oldest first.
+// loggedAttempts 让日志写入器落盘，再读出全部行，旧的在前。
 func loggedAttempts(t *testing.T, state *appstate.State) []loggedAttempt {
 	t.Helper()
 	state.LogWriter.Close()
@@ -50,7 +50,7 @@ func loggedAttempts(t *testing.T, state *appstate.State) []loggedAttempt {
 	return logged
 }
 
-// shape renders rows as "name:status:retried" for comparison.
+// shape 把各行写成 "name:status:retried" 的形式，用于比较。
 func shape(logged []loggedAttempt) []string {
 	out := make([]string, len(logged))
 	for i, row := range logged {
@@ -63,7 +63,7 @@ func shape(logged []loggedAttempt) []string {
 	return out
 }
 
-// oneRequest checks that the rows share a request id that is set.
+// oneRequest 检查这些行的请求 id 都有值，而且相同。
 func oneRequest(t *testing.T, logged []loggedAttempt) {
 	t.Helper()
 	for _, row := range logged {
@@ -82,8 +82,7 @@ func usageRequests(t *testing.T, state *appstate.State) (requests, errors int64)
 	return requests, errors
 }
 
-// The attempt a failover replaced is on the log, marked retried, so the
-// request counts once and is not a failure.
+// 故障切换换掉的那次尝试也要进日志，标为 retried，这样请求只计一次，而且不算失败。
 func TestAFailoverLogsTheReplacedAttemptAsRetried(t *testing.T) {
 	state := proxyRateLimitState(t)
 	insertCallerToken(t, state.DB, "caller-token")
@@ -114,7 +113,7 @@ func TestAFailoverLogsTheReplacedAttemptAsRetried(t *testing.T) {
 		t.Errorf("detail lists attempts %+v, want the retried one, then this one", detail.Attempts)
 	}
 
-	// The console reads the same chain without the payloads.
+	// 控制台读到的是同一条尝试链，不带载荷。
 	router := chi.NewRouter()
 	router.Get("/api/admin/logs/{id}/attempts", AdminListLogAttempts(state))
 	recorder := httptest.NewRecorder()
@@ -131,7 +130,7 @@ func TestAFailoverLogsTheReplacedAttemptAsRetried(t *testing.T) {
 	}
 }
 
-// When every attempt fails, the last one is how the request ended.
+// 所有尝试都失败时，请求以最后一次尝试的结果告终。
 func TestARequestFailingEverywhereEndsOnItsLastAttempt(t *testing.T) {
 	state := proxyRateLimitState(t)
 	insertCallerToken(t, state.DB, "caller-token")
@@ -155,8 +154,8 @@ func TestARequestFailingEverywhereEndsOnItsLastAttempt(t *testing.T) {
 	}
 }
 
-// An attempt that gets no answer is held until the next one runs, then
-// written as retried; the last is written as the outcome.
+// 没有得到应答的尝试先不写，等下一次尝试开始，再记为 retried；最后一次记为
+// 请求的结果。
 func TestUnansweredAttemptsAreWrittenOnceTheirFateIsKnown(t *testing.T) {
 	state := proxyRateLimitState(t)
 	insertCallerToken(t, state.DB, "caller-token")
@@ -181,8 +180,8 @@ func TestUnansweredAttemptsAreWrittenOnceTheirFateIsKnown(t *testing.T) {
 	oneRequest(t, logged)
 }
 
-// Channels whose stored headers no longer build a request are attempts. When
-// no other channel is left, a row of its own records the request's outcome.
+// 存储的请求头已经拼不出请求的渠道，也算一次尝试。没有其他渠道可用时，另用一行
+// 记录请求的结果。
 func TestMisconfiguredChannelsAreAttempts(t *testing.T) {
 	for _, withHealthy := range []bool{true, false} {
 		name := "only broken"
@@ -223,7 +222,7 @@ func TestMisconfiguredChannelsAreAttempts(t *testing.T) {
 	}
 }
 
-// sseChannel streams parts, flushing after each.
+// sseChannel 流式发送 parts，每发一段就 flush。
 func sseChannel(t *testing.T, parts ...string) *httptest.Server {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -247,8 +246,8 @@ const (
 
 const streamRequest = `{"model":"test-model","stream":true,"messages":[{"role":"user","content":"hi"}]}`
 
-// streamThroughServer sends a stream request over a real connection, so the
-// held-back headers, pings and flushes go through net/http as in production.
+// streamThroughServer 通过真实连接发送流式请求，流扣住期间发出的响应头、ping 和
+// flush 就和线上一样经过 net/http。
 func streamThroughServer(t *testing.T, router http.Handler) (int, string) {
 	t.Helper()
 	server := httptest.NewServer(router)
@@ -266,8 +265,7 @@ func streamThroughServer(t *testing.T, router http.Handler) (int, string) {
 	return response.StatusCode, string(body)
 }
 
-// A stream that fails before any content goes to the next channel, and the
-// client receives only that channel's answer.
+// 还没出内容就失败的流转给下一个渠道，客户端只会收到后者的应答。
 func TestAStreamFailingBeforeContentMovesToTheNextChannel(t *testing.T) {
 	state := proxyRateLimitState(t)
 	insertCallerToken(t, state.DB, "caller-token")
@@ -293,8 +291,8 @@ func TestAStreamFailingBeforeContentMovesToTheNextChannel(t *testing.T) {
 	}
 }
 
-// The client already holds the first stream's headers. When the next channel
-// answers with something else, the client gets the first stream as it was sent.
+// 客户端已经拿到第一个流的响应头。下一个渠道回的不是流时，就把第一个流原样发给
+// 客户端。
 func TestAFailedStreamIsReplayedWhenNothingElseCanFollowIt(t *testing.T) {
 	state := proxyRateLimitState(t)
 	insertCallerToken(t, state.DB, "caller-token")
@@ -307,8 +305,7 @@ func TestAFailedStreamIsReplayedWhenNothingElseCanFollowIt(t *testing.T) {
 		t.Fatalf("status %d body %q, want the busy channel's stream as sent", code, body)
 	}
 
-	// The replayed stream is logged once delivered, after the attempt that
-	// came later.
+	// 重放的流交付完才写日志，所以排在后来那次尝试的后面。
 	logged := loggedAttempts(t, state)
 	want := []string{"limited:Too Many Requests:retried", "busy:Bad Gateway:final"}
 	if got := shape(logged); !slices.Equal(got, want) {
@@ -317,8 +314,8 @@ func TestAFailedStreamIsReplayedWhenNothingElseCanFollowIt(t *testing.T) {
 	oneRequest(t, logged)
 }
 
-// A relay that fails after its keep-alive comments writes the error as a bare
-// body. When no channel answers, the client gets it as an event it can read.
+// 有的中转发过保活注释之后才出错，把错误直接写成裸正文。没有渠道能应答时，
+// 客户端要以它读得懂的事件形式收到这个错误。
 func TestABareErrorReachesTheClientAsAnEvent(t *testing.T) {
 	state := proxyRateLimitState(t)
 	insertCallerToken(t, state.DB, "caller-token")

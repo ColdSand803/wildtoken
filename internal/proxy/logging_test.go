@@ -80,7 +80,7 @@ func TestBoundedResponseSnapshotRetainsTheOriginalByteLength(t *testing.T) {
 	}
 }
 
-// textSnapshot captures a whole body under the given metadata.
+// textSnapshot 生成带给定元数据的快照，正文不截断。
 func textSnapshot(meta string, body string) *logbody.Snapshot {
 	return &logbody.Snapshot{
 		Meta: []byte(meta),
@@ -88,8 +88,7 @@ func textSnapshot(meta string, body string) *logbody.Snapshot {
 	}
 }
 
-// insertLogs writes entries the way the writer does: cut outside the
-// transaction, stored inside it.
+// insertLogs 照日志写入器的做法写入条目：在事务外切块，在事务里存入。
 func insertLogs(ctx context.Context, database *sql.DB, entries []LogEntry,
 	carried map[int64]int64) ([]persistedLogRecord, error) {
 	return insertLogBatch(ctx, database, entries, prepareLogBatch(ctx, database, entries), logQuotaTotals(entries, carried))
@@ -152,12 +151,12 @@ func TestLogInsertWritesMetadataAndDeduplicatedPayloadAtomically(t *testing.T) {
 	if string(detail.UpstreamResponse) != `{"body":{"byte_length":8,"text":"response"},"status":200}` {
 		t.Errorf("upstream response = %s", detail.UpstreamResponse)
 	}
-	// An absent snapshot reads back as absent.
+	// 没有的快照，读回来也是没有。
 	if detail.DownstreamResponse != nil {
 		t.Errorf("downstream response = %s, want nil", detail.DownstreamResponse)
 	}
 
-	// The identical request is stored once: one metadata value, one chunk.
+	// 相同的请求只存一份：一条元数据，一个块。
 	var downstreamMeta, upstreamMeta int64
 	if err := database.QueryRow(`SELECT downstream_request_meta, upstream_request_meta
            FROM request_log_snapshots WHERE request_log_id = 1`).
@@ -184,14 +183,14 @@ func TestLogInsertWritesMetadataAndDeduplicatedPayloadAtomically(t *testing.T) {
 	}
 }
 
-// A coding agent resends its whole conversation every turn. Stored by chunk,
-// each turn costs its new tail rather than the whole conversation again.
+// 编程 agent 每轮都把整段对话重发一遍。切块存储后，每轮只多存新增的末尾，不用把
+// 整段对话再存一遍。
 func TestAGrowingConversationStoresOnlyItsNewTurn(t *testing.T) {
 	database := loggingTestDB(t)
 	ctx := context.Background()
 
-	// Words drawn at random, seeded: periodic text would give the chunker no
-	// content to cut on, which real conversations never do.
+	// 用固定种子随机抽词：周期性的文本会让切块器找不到可切的内容，而真实对话从
+	// 不会这样。
 	words := strings.Fields("the a model tool call result file line error test build user " +
 		"assistant read write change function value return list map key")
 	random := rand.New(rand.NewPCG(1, 2))
@@ -216,9 +215,8 @@ func TestAGrowingConversationStoresOnlyItsNewTurn(t *testing.T) {
 	if err := database.QueryRow("SELECT COALESCE(SUM(size), 0) FROM log_chunks").Scan(&storedBytes); err != nil {
 		t.Fatalf("sum chunks: %v", err)
 	}
-	// 20 turns of about 25 KB each were sent as 20 growing bodies, 5 MB in
-	// all. Every chunk is stored once: the conversation plus the tail cut
-	// differently on each turn.
+	// 20 轮，每轮约 25 KB，发出去就是 20 份越来越长的正文，合计 5 MB。每个块只
+	// 存一次，存下的是整段对话，加上每轮切法不同的末尾。
 	if storedBytes > 2*int64(len(conversation)) {
 		t.Errorf("stored %d bytes of chunks for a %d byte conversation", storedBytes, len(conversation))
 	}
@@ -233,8 +231,7 @@ func TestAGrowingConversationStoresOnlyItsNewTurn(t *testing.T) {
 	}
 }
 
-// A body past the queue's budget keeps only its length; the row and the
-// usage it carries are written all the same.
+// 超出队列预算的正文只留长度，日志行和它带的用量照样写入。
 func TestQueuedBodiesPastTheBudgetKeepOnlyTheirLength(t *testing.T) {
 	database := loggingTestDB(t)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -298,8 +295,7 @@ func TestLogWriterBatchesQueuedEntriesAndUpdatesMetrics(t *testing.T) {
 	if snapshot.LogWrittenTotal != 2 {
 		t.Errorf("written total = %d, want 2", snapshot.LogWrittenTotal)
 	}
-	// Both entries land in one batch, because the second arrives inside the
-	// collection window.
+	// 两条进了同一批，因为第二条在攒批窗口内就到了。
 	if snapshot.LogWriteBatchesTotal != 1 {
 		t.Errorf("batches = %d, want 1", snapshot.LogWriteBatchesTotal)
 	}
@@ -308,7 +304,7 @@ func TestLogWriterBatchesQueuedEntriesAndUpdatesMetrics(t *testing.T) {
 			snapshot.LogDroppedTotal, snapshot.LogWriteFailuresTotal)
 	}
 
-	// The batch's rows reach the dashboard's hourly totals in the same commit.
+	// 这一批的行，在同一次提交里计入看板的每小时累计。
 	if requests := countRows(t, database, "SELECT SUM(requests) FROM stats_hourly"); requests != 2 {
 		t.Errorf("stats_hourly counted %d requests, want 2", requests)
 	}
@@ -340,12 +336,11 @@ func TestLogWriterDropsEntriesRatherThanBlockingWhenTheQueueIsFull(t *testing.T)
 	database := loggingTestDB(t)
 	runtimeMetrics := metrics.New()
 
-	// A zero capacity is raised to one, so exactly one entry can be queued while
-	// the writer is busy.
+	// 容量 0 会提到 1，所以写入器忙的时候，正好能排进一条。
 	ctx, cancel := context.WithCancel(context.Background())
 	writer := NewLogWriter(ctx, database, runtimeMetrics, 1, quota.NewTracker())
 
-	// Stop the writer before scheduling, so nothing drains the queue.
+	// 先停掉写入器再调用 Schedule，队列里的条目就没人取走。
 	cancel()
 	for range 64 {
 		writer.Schedule(LogEntry{Method: "POST", Path: "/v1/responses"})
@@ -360,7 +355,7 @@ func TestCleanupPassClearsBodiesBeyondTheKeepCount(t *testing.T) {
 	database := loggingTestDB(t)
 	ctx := context.Background()
 
-	// Each body is its own chunk, so clearing a row frees exactly its chunk.
+	// 每份正文自成一块，清理一行就正好释放它那一块。
 	for i := range 5 {
 		if _, err := insertLogs(ctx, database, []LogEntry{{
 			Method:            "POST",
@@ -380,8 +375,7 @@ func TestCleanupPassClearsBodiesBeyondTheKeepCount(t *testing.T) {
 		"SELECT COUNT(*) FROM request_log_snapshots WHERE bodies_cleared = 1"); cleared != 3 {
 		t.Errorf("cleared %d rows, want the 3 beyond the keep count", cleared)
 	}
-	// Clearing deletes the body records, and collection the chunks only they
-	// listed: that is what gives the space back.
+	// 清理删掉正文记录，回收再删掉只有它们列出的块：空间就是这样还回来的。
 	if bodies := countRows(t, database, "SELECT COUNT(*) FROM request_log_bodies"); bodies != 2 {
 		t.Errorf("%d body records remain, want 2", bodies)
 	}
@@ -389,12 +383,12 @@ func TestCleanupPassClearsBodiesBeyondTheKeepCount(t *testing.T) {
 		t.Errorf("%d chunks remain, want the 2 the kept rows list", chunks)
 	}
 
-	// The newest rows keep their bodies.
+	// 最新的几行保留正文。
 	retained, _, err := db.GetLogSnapshot(ctx, database, 5, db.LogSnapshotDownstreamRequest)
 	if err != nil || string(retained) != `{"body":{"byte_length":9,"text":"request 4"},"method":"POST"}` {
 		t.Errorf("the newest payload = %s (%v)", retained, err)
 	}
-	// A cleared row keeps its metadata but loses the body.
+	// 清理过的行保留元数据，只丢正文。
 	cleared, _, err := db.GetLogSnapshot(ctx, database, 1, db.LogSnapshotDownstreamRequest)
 	if err != nil || string(cleared) != `{"body":{"cleared":true},"method":"POST"}` {
 		t.Errorf("cleared snapshot = %s (%v), want its body replaced", cleared, err)
@@ -427,8 +421,7 @@ func TestCommittedLogsAdvanceTheTokenQuotaCounter(t *testing.T) {
 		t.Fatalf("insert: %v", err)
 	}
 
-	// The counter advances in the same transaction as the log row, so two
-	// committed requests are counted exactly once each.
+	// 计数和日志行在同一个事务里更新，所以两个已提交的请求各计一次，不多不少。
 	reloaded, _, err := db.GetToken(ctx, database, created.ID)
 	if err != nil {
 		t.Fatalf("reload: %v", err)
@@ -449,7 +442,7 @@ func TestARequestWithoutUsageLeavesTheQuotaUntouched(t *testing.T) {
 		t.Fatalf("create token: %v", err)
 	}
 
-	// A failed request reports no usage, so it must not consume budget.
+	// 失败的请求没有报用量，不能扣额度。
 	message := "upstream unreachable"
 	status := int32(502)
 	if _, err := insertLogs(ctx, database, []LogEntry{{
@@ -470,9 +463,8 @@ func TestARequestWithoutUsageLeavesTheQuotaUntouched(t *testing.T) {
 	}
 }
 
-// The token and channel ids are resolved when a request begins, and either may
-// be deleted before its row is written. A dangling id failed the foreign key and
-// rolled back every row batched with it, other tokens' usage included.
+// 令牌和渠道的 id 在请求开始时就确定了，等到写日志行时，两者都可能已经删除。
+// 以前悬空的 id 过不了外键，同一批的行全部回滚，其他令牌的用量也跟着没了。
 func TestARowForADeletedTokenOrChannelDoesNotSinkItsBatch(t *testing.T) {
 	database := loggingTestDB(t)
 	ctx := context.Background()
@@ -520,7 +512,7 @@ func TestARowForADeletedTokenOrChannelDoesNotSinkItsBatch(t *testing.T) {
 	}
 }
 
-// idleLogWriter is a writer whose batches the test drives itself.
+// idleLogWriter 返回的日志写入器不会自己跑，每一批都由测试来推动。
 func idleLogWriter(quotas *quota.Tracker) *LogWriter {
 	return &LogWriter{
 		entries: make(chan LogEntry, 1),
@@ -531,8 +523,8 @@ func idleLogWriter(quotas *quota.Tracker) *LogWriter {
 	}
 }
 
-// A full queue drops the row, but the usage is still owed: dropping it too let a
-// token under load spend without the quota seeing it.
+// 队列满了会丢掉日志行，但用量仍要记账：以前连用量一起丢，高负载下令牌花掉多少，
+// 额度都看不到。
 func TestADroppedEntryStillReachesTheQuota(t *testing.T) {
 	database := loggingTestDB(t)
 	ctx := context.Background()
@@ -546,7 +538,7 @@ func TestADroppedEntryStillReachesTheQuota(t *testing.T) {
 	used := int32(700)
 	entry := LogEntry{Method: "POST", Path: "responses", DownstreamTokenID: &created.ID, TotalTokens: &used}
 	writer.Schedule(entry)
-	writer.Schedule(entry) // the queue holds one; this one is dropped
+	writer.Schedule(entry) // 队列只装得下一条，这条会丢弃
 
 	if held := quotas.Outstanding(created.ID); held != 1400 {
 		t.Fatalf("held %d, want both requests weighed until committed", held)
@@ -566,8 +558,7 @@ func TestADroppedEntryStillReachesTheQuota(t *testing.T) {
 	}
 }
 
-// A batch that fails to commit loses its rows, not its usage: the next write
-// applies it, even one with no rows of its own.
+// 提交失败的一批，丢的是行，不是用量：下一次写入会补上，哪怕那次自己一行都没有。
 func TestUsageOfAFailedBatchIsAppliedLater(t *testing.T) {
 	database := loggingTestDB(t)
 	ctx := context.Background()
@@ -615,9 +606,8 @@ func TestSchedulingAfterCloseDropsTheEntryRatherThanPanicking(t *testing.T) {
 	writer := NewLogWriter(ctx, database, runtimeMetrics, 8, quota.NewTracker())
 	writer.Close()
 
-	// A stream still running when the server stopped waiting for it schedules
-	// its log after shutdown has closed the queue. Sending on a closed channel
-	// panics, and the select's default case does not prevent that.
+	// 服务器不再等待时还在跑的流，要到关停把队列关掉之后才来写日志。往已关闭的
+	// channel 发送会 panic，select 的 default 分支也拦不住。
 	writer.Schedule(LogEntry{Method: "POST", Path: "/v1/responses"})
 
 	if dropped := runtimeMetrics.Snapshot().LogDroppedTotal; dropped != 1 {
@@ -632,8 +622,8 @@ func TestSchedulingConcurrentlyWithCloseNeverPanics(t *testing.T) {
 	defer cancel()
 	writer := NewLogWriter(ctx, database, metrics.New(), 8, quota.NewTracker())
 
-	// Close races the schedulers rather than following them, which is the order
-	// a shutdown that timed out on its in-flight requests produces.
+	// Close 和各个 Schedule 抢着跑，而不是等它们跑完：关停时等在途请求等到超时，
+	// 就是这种顺序。
 	var wg sync.WaitGroup
 	for range 16 {
 		wg.Go(func() {
@@ -646,7 +636,7 @@ func TestSchedulingConcurrentlyWithCloseNeverPanics(t *testing.T) {
 	wg.Wait()
 }
 
-// A subscriber with no room loses the event and is marked, once, to reload.
+// 缓冲已满的订阅者会丢掉这条事件，并标记一次，提示它重新加载。
 func TestAFullSubscriberIsToldItMissedRows(t *testing.T) {
 	broker := newEventBroker()
 	subscription := broker.subscribe()
@@ -668,7 +658,7 @@ func TestAFullSubscriberIsToldItMissedRows(t *testing.T) {
 	}
 }
 
-// The calendar's hourly totals move with the rows they count.
+// 日历的每小时累计，随它统计的日志行一起增加。
 func TestCommittedLogsAddToTheHourlyUsage(t *testing.T) {
 	database := loggingTestDB(t)
 	ok, bad, tokens := int32(200), int32(502), int32(40)

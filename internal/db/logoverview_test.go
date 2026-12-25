@@ -6,19 +6,16 @@ import (
 	"time"
 )
 
-// TestLogOverviewAggregatesTheSelectedWindow guards the dashboard's switch
-// from "the most recent ~200 loaded logs" to range-scoped SQL aggregates: the
-// KPI cards, status buckets, and latency series must all honor the window and
-// classify errors exactly the way the console used to (no status, or any
-// non-2xx, is an error).
+// TestLogOverviewAggregatesTheSelectedWindow 守住看板的一次改动：从「最近加载的
+// 约 200 条日志」改为按时间范围做 SQL 聚合。KPI 卡片、状态分类和延迟序列都必须
+// 遵守所选窗口，怎样算错误也要和控制台以前完全一样（没有状态码，或不是 2xx）。
 func TestLogOverviewAggregatesTheSelectedWindow(t *testing.T) {
 	database := memoryDB(t)
 	ctx := context.Background()
 
-	// Inside the 1d window: a 2xx with duration, a 5xx with duration, a 4xx
-	// without one, and a row that never got a status. At -30h: a row that only
-	// the 1d window's *previous* period may count. At -10 days: an old 2xx that
-	// only the "all" window may count.
+	// 1d 窗口内有四行：带耗时的 2xx、带耗时的 5xx、没有耗时的 4xx，和始终没有
+	// 状态码的一行。-30h 那行只该算进 1d 窗口的上一周期，-10 天那条旧的 2xx 只
+	// 该算进 "all" 窗口。
 	if _, err := database.Exec(`INSERT INTO request_logs
 	        (created_at, method, path, client_type, stream, status_code, duration_ms)
 	    VALUES
@@ -39,7 +36,7 @@ func TestLogOverviewAggregatesTheSelectedWindow(t *testing.T) {
 	if day.TotalRequests != 4 {
 		t.Errorf("1d total = %d, want 4", day.TotalRequests)
 	}
-	// 502 + 404 + missing status are errors; the 200 is not.
+	// 502、404 和没有状态码的算错误，200 不算。
 	if day.ErrorRequests != 3 {
 		t.Errorf("1d errors = %d, want 3", day.ErrorRequests)
 	}
@@ -56,7 +53,7 @@ func TestLogOverviewAggregatesTheSelectedWindow(t *testing.T) {
 	if day.MinDurationMs != 1000 || day.MaxDurationMs != 3000 {
 		t.Errorf("1d duration range = %d–%d, want 1000–3000", day.MinDurationMs, day.MaxDurationMs)
 	}
-	// 24h span / 40 target buckets rounds up to hourly.
+	// 跨度 24h，目标 40 个桶，向上取到每小时一桶。
 	if day.BucketSeconds != 3600 {
 		t.Errorf("1d bucket = %ds, want 3600", day.BucketSeconds)
 	}
@@ -64,11 +61,11 @@ func TestLogOverviewAggregatesTheSelectedWindow(t *testing.T) {
 	for _, bucket := range day.LatencySeries {
 		latencyRows += bucket.Count
 	}
-	// Only rows with a duration enter the latency series.
+	// 只有带耗时的行才进延迟序列。
 	if latencyRows != 2 {
 		t.Errorf("1d latency series rows = %d, want 2", latencyRows)
 	}
-	// The request series counts every row, including the ones without durations.
+	// 请求量序列统计所有行，没有耗时的也算。
 	var requestRows int64
 	for _, bucket := range day.RequestSeries {
 		requestRows += bucket.Count
@@ -76,7 +73,7 @@ func TestLogOverviewAggregatesTheSelectedWindow(t *testing.T) {
 	if requestRows != 4 {
 		t.Errorf("1d request series rows = %d, want 4", requestRows)
 	}
-	// The 1d previous period ([-48h, -24h)) holds exactly the -30h row (a 200).
+	// 1d 窗口的上一周期 [-48h, -24h) 里正好只有 -30h 那一行（状态码 200）。
 	if day.PreviousTotal == nil || *day.PreviousTotal != 1 {
 		t.Errorf("1d previous total = %v, want 1", day.PreviousTotal)
 	}
@@ -85,7 +82,7 @@ func TestLogOverviewAggregatesTheSelectedWindow(t *testing.T) {
 		day.PreviousStatus.StatusOther != 0 {
 		t.Errorf("1d previous status = %+v, want 1/0/0/0", day.PreviousStatus)
 	}
-	// The series carries per-bucket error counts: 502 + 404 + missing status.
+	// 序列带有每个桶的错误数：502、404 和没有状态码的。
 	var seriesErrors int64
 	for _, bucket := range day.RequestSeries {
 		seriesErrors += bucket.Errors
@@ -101,12 +98,12 @@ func TestLogOverviewAggregatesTheSelectedWindow(t *testing.T) {
 	if all.TotalRequests != 6 {
 		t.Errorf("all total = %d, want 6", all.TotalRequests)
 	}
-	// "全部" has no previous period to compare against.
+	// 「全部」没有可对比的上一周期。
 	if all.PreviousTotal != nil {
 		t.Errorf("all previous total = %v, want nil", *all.PreviousTotal)
 	}
 
-	// Custom window covering the last two days must exclude the -10d row.
+	// 自定义窗口覆盖最近两天，不能算进 -10d 那行。
 	end := time.Now().UTC().AddDate(0, 0, 1).Format("2006-01-02 15:04:05")
 	start := time.Now().UTC().AddDate(0, 0, -2).Format("2006-01-02 15:04:05")
 	custom, err := LogOverview(ctx, database, LogTopWindowCustom, start, end, 0)
@@ -119,15 +116,14 @@ func TestLogOverviewAggregatesTheSelectedWindow(t *testing.T) {
 	if custom.BucketSeconds <= 0 {
 		t.Errorf("custom bucket = %d, want positive", custom.BucketSeconds)
 	}
-	// The equal-length preceding interval ([-5d, -2d)) holds nothing.
+	// 前面等长的区间 [-5d, -2d) 里什么都没有。
 	if custom.PreviousTotal == nil || *custom.PreviousTotal != 0 {
 		t.Errorf("custom previous total = %v, want 0", custom.PreviousTotal)
 	}
 }
 
-// TestLogOverviewSurvivesAnEmptyTable pins the "all" window's span fallback:
-// with no logs at all, the series is empty rather than an error, and the
-// bucket width falls back to the smallest step.
+// TestLogOverviewSurvivesAnEmptyTable 守住 "all" 窗口算不出跨度时的兜底：一条
+// 日志都没有时，序列应为空而不是报错，桶宽退回最小一档。
 func TestLogOverviewSurvivesAnEmptyTable(t *testing.T) {
 	database := memoryDB(t)
 
@@ -145,8 +141,8 @@ func TestLogOverviewSurvivesAnEmptyTable(t *testing.T) {
 	}
 }
 
-// The quantile pass re-reads the window, which can have slid past every row the
-// count saw. Nothing to rank must not index an empty slice.
+// 算分位数时会把窗口再读一遍，这时窗口可能已经滑过计数时看到的所有行。没有数据
+// 可排时，不能去取空切片的元素。
 func TestLatencyQuantilesSurviveAWindowThatEmptiedSinceTheCount(t *testing.T) {
 	database := memoryDB(t)
 	out := LogOverviewOut{DurationCount: 1, BucketSeconds: latencyBucketSteps[0]}
@@ -158,8 +154,8 @@ func TestLatencyQuantilesSurviveAWindowThatEmptiedSinceTheCount(t *testing.T) {
 	}
 }
 
-// A daily bucket runs from the operator's midnight. Aligned to UTC, an operator
-// in UTC+8 read days that turned over at eight in the morning.
+// 按天分桶时，一天从管理员当地的零点算起。以前按 UTC 对齐，UTC+8 的管理员看到的
+// 每一天都在早上八点换日。
 func TestOverviewBucketsFollowTheOperatorsMidnight(t *testing.T) {
 	database := memoryDB(t)
 	if _, err := database.Exec(`INSERT INTO request_logs
@@ -190,8 +186,7 @@ func TestOverviewBucketsFollowTheOperatorsMidnight(t *testing.T) {
 	}
 }
 
-// "today" can start at a midnight the caller resolved in the operator's zone,
-// and its comparison is yesterday up to the same time of day.
+// "today" 可以从调用方按管理员时区算出的零点开始，对比的是昨天零点到同一时刻。
 func TestTodayCanStartAtTheOperatorsMidnight(t *testing.T) {
 	database := memoryDB(t)
 	if _, err := database.Exec(`INSERT INTO request_logs

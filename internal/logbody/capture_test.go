@@ -10,7 +10,7 @@ import (
 	"unicode/utf8"
 )
 
-// bodyJSON renders a captured body the way a snapshot carries it.
+// bodyJSON 按快照里的形式输出采集到的正文。
 func bodyJSON(t *testing.T, body *Body) map[string]any {
 	t.Helper()
 	var snapshot struct {
@@ -35,9 +35,8 @@ func TestTextIsTruncatedAtUTF8Boundary(t *testing.T) {
 	}
 }
 
-// A captured prefix may end mid-rune; that tail is dropped. An invalid byte
-// before it makes the capture binary, found without revalidating the prefix at
-// every byte: that took 13 seconds for a 1 MiB capture.
+// 采集到的前缀可能断在半个字符上，末尾那点要丢掉。再往前有非法字节就算二进制，
+// 判断时不能每退一个字节就重新校验一遍前缀：1 MiB 的内容曾因此花掉 13 秒。
 func TestAPrefixCaptureIsCheckedInLinearTime(t *testing.T) {
 	if partial := CaptureBody([]byte("a\xc3"), 2, 10); string(partial.Data) != "a" {
 		t.Errorf("text = %q, want the partial rune dropped", partial.Data)
@@ -64,8 +63,8 @@ func TestBinaryIsSlicedBeforeBase64Encoding(t *testing.T) {
 		t.Errorf("body = %v, want 4 bytes reported truncated", body)
 	}
 
-	// The whole body is present and is not valid text, so it is binary even
-	// though the budget cuts before the invalid byte.
+	// 正文完整，但不是合法文本，所以算二进制，尽管采集上限在非法字节之前就
+	// 截断了。
 	invalidAfterBudget := bodyJSON(t, CaptureBody([]byte{'a', 0xff}, 1, 2))
 	if invalidAfterBudget["base64"] != "YQ==" || invalidAfterBudget["byte_length"] != float64(2) {
 		t.Errorf("body = %v, want base64 YQ== of 2 bytes", invalidAfterBudget)
@@ -82,9 +81,8 @@ func TestZeroBudgetKeepsOnlyTheLength(t *testing.T) {
 	}
 }
 
-// A capture that keeps the whole body shares the caller's buffer; one that kept
-// a small prefix of a large buffer copies it, so a queued log does not hold the
-// rest of a 50 MiB request in memory.
+// 采到整段正文时共用调用方的缓冲区；只采了大缓冲区里一小段前缀时则复制出来，
+// 排队的日志就不会把 50 MiB 请求的其余部分留在内存里。
 func TestASmallCaptureLetsTheLargeBufferGo(t *testing.T) {
 	large := bytes.Repeat([]byte("x"), 1<<20)
 	if whole := CaptureBody(large, len(large), len(large)); &whole.Data[0] != &large[0] {
@@ -95,8 +93,8 @@ func TestASmallCaptureLetsTheLargeBufferGo(t *testing.T) {
 	}
 }
 
-// oldRenderedBody is how snapshots rendered a body before bodies were stored by
-// chunk. Every captured body must render to the same JSON value it did then.
+// oldRenderedBody 是正文切块存储之前，快照输出正文的做法。每段采集到的正文，
+// 现在输出的 JSON 值都必须和那时一样。
 func oldRenderedBody(body []byte, budget, originalByteLength int) map[string]any {
 	if budget == 0 {
 		return map[string]any{"cleared": true, "byte_length": originalByteLength}
@@ -124,7 +122,7 @@ func oldRenderedBody(body []byte, budget, originalByteLength int) map[string]any
 }
 
 func TestCapturedBodiesRenderAsTheyAlwaysHave(t *testing.T) {
-	// A length of -1 is the whole body; anything else says body is a prefix.
+	// length 为 -1 表示整段正文，其他值表示 body 只是前缀。
 	cases := []struct {
 		name           string
 		body           []byte

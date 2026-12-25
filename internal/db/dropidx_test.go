@@ -10,9 +10,8 @@ func TestInitDropsTheUnusedDescendingIndexes(t *testing.T) {
 	database := memoryDB(t)
 	ctx := context.Background()
 
-	// A database created by an older build carries them. Init has to remove
-	// them, not merely stop creating them, or every existing deployment keeps
-	// paying their write cost forever.
+	// 旧版建的库里有这些索引。Init 必须把它们删掉，光是不再创建还不够，否则现有
+	// 部署会永远承担它们的写入开销。
 	for _, statement := range []string{
 		"CREATE INDEX IF NOT EXISTS idx_request_logs_created_at_id_desc ON request_logs(created_at DESC, id DESC);",
 		"CREATE INDEX IF NOT EXISTS idx_request_logs_upstream_created_at_id_desc ON request_logs(upstream_id, created_at DESC, id DESC);",
@@ -41,7 +40,7 @@ func TestInitDropsTheUnusedDescendingIndexes(t *testing.T) {
 		}
 	}
 
-	// The indexes that do the work stay.
+	// 真正在用的索引要留下。
 	for _, name := range []string{
 		"idx_request_logs_created_at",
 		"idx_request_logs_upstream_created_at",
@@ -63,9 +62,8 @@ func TestNewestFirstListingNeedsNoTemporarySort(t *testing.T) {
 	database := memoryDB(t)
 	ctx := context.Background()
 
-	// The dropped indexes existed to serve this ordering. id is the rowid,
-	// which every index entry already carries, so a reverse scan of the ASC
-	// index satisfies it — the point being that no sort appears here.
+	// 删掉的索引当初就是为这种排序建的。id 就是 rowid，每条索引项本来就带着它，
+	// 所以倒着扫 ASC 索引就够了：要确认的是这里不出现排序。
 	for _, query := range []string{
 		"SELECT id FROM request_logs ORDER BY created_at DESC, id DESC LIMIT 51",
 		"SELECT id FROM request_logs WHERE upstream_id = 2 ORDER BY created_at DESC, id DESC LIMIT 51",

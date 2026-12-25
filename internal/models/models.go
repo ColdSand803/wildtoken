@@ -1,9 +1,8 @@
-// Package models holds the request, response, and row shapes shared by the
-// database, proxy, and handler layers.
+// Package models 定义数据库层、代理层和处理函数层共用的请求、响应和数据行结构。
 package models
 
-// ErrString is a validation failure carrying only a fixed message, matching the
-// `Result<(), &'static str>` contract the Rust validators used.
+// ErrString 是校验失败的错误，只带一条固定消息，对应 Rust 版校验函数的
+// `Result<(), &'static str>` 约定。
 type ErrString string
 
 func (e ErrString) Error() string { return string(e) }

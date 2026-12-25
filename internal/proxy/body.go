@@ -24,7 +24,7 @@ func requestBoundary(headers http.Header) (string, bool, error) {
 	return params["boundary"], true, nil
 }
 
-// RequestModel reads JSON and multipart through the same routing boundary.
+// RequestModel 从 JSON 或 multipart 请求中读取模型名，两者走同一个路由解析入口。
 func RequestModel(headers http.Header, body []byte) (*string, error) {
 	parsed, err := ParseRequestBody(headers, body)
 	if err != nil {

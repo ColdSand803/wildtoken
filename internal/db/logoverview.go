@@ -9,10 +9,9 @@ import (
 	"time"
 )
 
-// LogOverviewOut carries the range-scoped aggregates behind the dashboard's
-// KPI cards, status distribution, and latency trend. One request replaces the
-// previous client-side math over "the most recent ~200 loaded logs", whose
-// meaning drifted with traffic volume.
+// LogOverviewOut 是按所选范围汇总的数据，供看板的 KPI 卡片、状态分布和延迟趋势
+// 使用。一次请求取代了原先由前端对「最近加载的约 200 条日志」做的计算，那样
+// 得到的数字，含义会随流量漂移。
 type LogOverviewOut struct {
 	Range         string `json:"range"`
 	RangeLabel    string `json:"range_label"`
@@ -25,8 +24,7 @@ type LogOverviewOut struct {
 	PreviousStatus *StatusCounts `json:"previous_status"`
 	ErrorRequests  int64         `json:"error_requests"`
 	Status2xx      int64         `json:"status_2xx"`
-	// Status4xx leaves out 499, which StatusCancelled counts: the client
-	// hanging up is not the request failing.
+	// Status4xx 不含 499，那些由 StatusCancelled 统计：客户端挂断不等于请求失败。
 	Status4xx       int64   `json:"status_4xx"`
 	Status5xx       int64   `json:"status_5xx"`
 	StatusCancelled int64   `json:"status_cancelled"`
@@ -35,7 +33,7 @@ type LogOverviewOut struct {
 	AvgDurationMs   float64 `json:"avg_duration_ms"`
 	MinDurationMs   int64   `json:"min_duration_ms"`
 	MaxDurationMs   int64   `json:"max_duration_ms"`
-	// P50/P95/P99 是全窗口耗时的最近邻分位数。均值会被一条慢请求拉高，
+	// P50/P95/P99 是全窗口耗时的最近秩分位数。均值会被一条慢请求拉高，
 	// 分位数区分"普遍变慢"和"偶发超时"。无有效耗时时为 null。
 	P50DurationMs *float64           `json:"p50_duration_ms"`
 	P95DurationMs *float64           `json:"p95_duration_ms"`
@@ -47,28 +45,27 @@ type LogOverviewOut struct {
 	RequestSeries []RequestBucketOut `json:"request_series"`
 }
 
-// LatencyBucketOut is one time bucket of the latency trend.
+// LatencyBucketOut 是延迟趋势的一个时间桶。
 type LatencyBucketOut struct {
 	BucketEpoch int64   `json:"bucket_epoch"`
 	AvgMs       float64 `json:"avg_ms"`
 	Count       int64   `json:"count"`
-	// P50Ms/P95Ms/P99Ms are nearest-rank quantiles of the bucket's durations;
-	// null when the bucket has no timed rows.
+	// P50Ms/P95Ms/P99Ms 是桶内耗时的最近秩（nearest-rank）分位数；桶里没有带
+	// 耗时的行时为 null。
 	P50Ms *float64 `json:"p50_ms,omitempty"`
 	P95Ms *float64 `json:"p95_ms,omitempty"`
 	P99Ms *float64 `json:"p99_ms,omitempty"`
 }
 
-// RequestBucketOut is one time bucket of the request-volume trend. Errors
-// feeds the status card's error-time strip: which buckets the failures
-// cluster in, not just how many there were overall.
+// RequestBucketOut 是请求量趋势的一个时间桶。Errors 供状态卡的错误时间细带使用：
+// 看失败集中在哪些桶，而不只是总共有多少。
 type RequestBucketOut struct {
 	BucketEpoch int64 `json:"bucket_epoch"`
 	Count       int64 `json:"count"`
 	Errors      int64 `json:"errors"`
 }
 
-// StatusCounts carries per-class request counts for one window.
+// StatusCounts 是一个窗口内按状态分类的请求数。
 type StatusCounts struct {
 	Total           int64 `json:"total"`
 	Status2xx       int64 `json:"status_2xx"`
@@ -79,11 +76,10 @@ type StatusCounts struct {
 }
 
 /*
-latencyBucketSteps are the allowed bucket widths, smallest first. The series
+latencyBucketSteps 是允许的桶宽，从小到大。
 
-	aims for ~40 buckets over the selected span and rounds up to the next step,
-	so "today" gets half-hour buckets while "30 天" gets daily ones — the chart
-	stays readable at any range instead of scaling point count with traffic.
+所选跨度大约分成 40 个桶，桶宽向上取到下一档，所以「今天」是半小时一个桶，
+「30 天」是一天一个桶。这样不管选多大的范围，图都看得清，点数不会随流量增长。
 */
 var latencyBucketSteps = []int64{
 	30 * 60,
@@ -106,14 +102,13 @@ func latencyBucketSeconds(spanSeconds int64) int64 {
 			return step
 		}
 	}
-	// Beyond the table (multi-year "all" spans): whole weeks.
+	// 超出表的范围（「全部」跨了好几年）：取整周。
 	week := latencyBucketSteps[len(latencyBucketSteps)-1]
 	return ((raw + week - 1) / week) * week
 }
 
-// overviewSpanSeconds resolves the selected range to a span for bucket sizing.
-// Returns 0 when the span is unknown (empty table under "all"), in which case
-// the caller falls back to the smallest bucket.
+// overviewSpanSeconds 算出所选范围的跨度，用来定桶宽。跨度未知时返回 0（选了
+// 「全部」而表是空的），调用方退回最小的桶宽。
 func overviewSpanSeconds(ctx context.Context, database *sql.DB,
 	window LogTopWindow, startAt, endAt string) (int64, error) {
 	var start, end sql.NullInt64
@@ -126,16 +121,15 @@ func overviewSpanSeconds(ctx context.Context, database *sql.DB,
 			return 0, err
 		}
 	case LogTopWindowAll:
-		// stats_hourly outlives the logs, so it is where "all" starts.
+		// stats_hourly 比日志留得久，「全部」的起点以它为准。
 		row := database.QueryRowContext(ctx,
 			"SELECT MIN(hour_start), CAST(strftime('%s', 'now') AS INTEGER) FROM stats_hourly")
 		if err := row.Scan(&start, &end); err != nil {
 			return 0, err
 		}
 	default:
-		// The cutoff expression is a compile-time constant of this package,
-		// never caller input. "today" starts at the operator's midnight when
-		// the caller resolved one.
+		// 截止表达式是本包的编译期常量，绝不来自调用方的输入。调用方算好了
+		// 管理员的零点时，「今天」从那里开始。
 		from, args := window.cutoffExpression(), []any(nil)
 		if window == LogTopWindowToday && startAt != "" {
 			from, args = "?", []any{startAt}
@@ -152,12 +146,11 @@ func overviewSpanSeconds(ctx context.Context, database *sql.DB,
 	return end.Int64 - start.Int64, nil
 }
 
-// LogOverview aggregates request totals, status buckets, latency stats, and a
-// time-bucketed latency series over the selected window.
+// LogOverview 汇总所选窗口内的请求总数、状态分类、延迟统计，以及按时间分桶的
+// 延迟序列。
 //
-// offsetSeconds is the operator's UTC offset. Buckets are aligned to it, so a
-// daily bucket runs from their midnight rather than from UTC's — eight in the
-// morning for an operator in UTC+8.
+// offsetSeconds 是管理员所在时区的 UTC 偏移。桶按它对齐，一天的桶从当地零点
+// 开始，不是从 UTC 零点开始；UTC 零点在 UTC+8 是早上八点。
 func LogOverview(ctx context.Context, database *sql.DB,
 	window LogTopWindow, startAt, endAt string, offsetSeconds int64) (LogOverviewOut, error) {
 	var out LogOverviewOut
@@ -173,8 +166,8 @@ func LogOverview(ctx context.Context, database *sql.DB,
 	}
 	predicate.WriteString(" AND " + countedRows)
 
-	// The totals read stats_hourly for the window's whole hours and the logs
-	// for the part hours at its edges. 错误口径与前端一致（failedRows）。
+	// 总计对窗口里的整小时读 stats_hourly，两端不足一小时的部分读日志。错误口径
+	// 与前端一致（failedRows）。
 	totals, err := queryStatsTotals(ctx, database, statsWindow)
 	if err != nil {
 		return out, err
@@ -217,9 +210,9 @@ func LogOverview(ctx context.Context, database *sql.DB,
 		ORDER BY bucket_epoch ASC`
 	seriesArgs := append([]any{offsetSeconds, out.BucketSeconds, out.BucketSeconds, offsetSeconds},
 		predicateArgs...)
-	// Whole-hour buckets in a whole-hour zone line up with stats_hourly's
-	// hours, so they read it; a 30-minute bucket, or a +05:30 zone, reads the
-	// logs. A bucket of only retried attempts has no request, so none is shown.
+	// 桶是整小时、时区也是整小时，就和 stats_hourly 的小时对得齐，直接读它；
+	// 30 分钟的桶或 +05:30 这样的时区改读日志。一个桶里若只有被重试取代的尝试，
+	// 就没有请求可算，不显示。
 	if offsetSeconds%3600 == 0 && out.BucketSeconds%3600 == 0 {
 		source, sourceArgs := statsFacts(statsWindow)
 		seriesQuery = `SELECT ((at + ?) / ?) * ? - ? AS bucket_epoch,
@@ -276,23 +269,22 @@ func LogOverview(ctx context.Context, database *sql.DB,
 	return out, nil
 }
 
-// maxQuantileDurations bounds the rows the quantile pass buffers. Beyond it the
-// quantiles stay null rather than paying an unbounded scan+sort per console
-// load; retention normally keeps the window far below this.
+// maxQuantileDurations 限制算分位数时最多缓冲多少行。超过它，分位数就留作 null，
+// 免得控制台每次加载都做一遍没有上限的扫描和排序；有保留期在，窗口通常远小于
+// 这个数。
 const maxQuantileDurations = 200_000
 
-// fillLatencyQuantiles walks the window's durations once, bucketed and sorted,
-// and fills nearest-rank P50/P95/P99 both per bucket and for the whole window.
-// SQLite has no percentile aggregate, and the row count is retention-bounded,
-// so computing in Go over one ordered scan is the cheap option.
+// fillLatencyQuantiles 把窗口内的耗时按桶排好序扫一遍，填上每个桶和整个窗口的
+// 最近秩 P50/P95/P99。SQLite 没有百分位聚合函数，行数又有保留期限制，所以在 Go
+// 里靠一次有序扫描算出来最省。
 func fillLatencyQuantiles(ctx context.Context, database *sql.DB, out *LogOverviewOut,
 	predicate string, predicateArgs []any, offsetSeconds int64) error {
 	if out.DurationCount == 0 || out.DurationCount > maxQuantileDurations {
 		return nil
 	}
 
-	// ORDER BY bucket, duration keeps every bucket's slice sorted as scanned,
-	// so no per-bucket sort is needed; the window-wide slice is sorted once.
+	// ORDER BY 先按桶、再按耗时，扫出来每个桶的切片就是有序的，不用逐桶再排；
+	// 整个窗口的切片只排一次。
 	durationsQuery := `
 		SELECT ((CAST(strftime('%s', created_at) AS INTEGER) + ?) / ?) * ? - ? AS bucket_epoch, duration_ms
 		FROM request_logs
@@ -321,9 +313,8 @@ func fillLatencyQuantiles(ctx context.Context, database *sql.DB, out *LogOvervie
 		return err
 	}
 
-	// The window is re-evaluated by this second query, so rows at its edge can
-	// have aged out since the count that let us in. Nothing left would index an
-	// empty slice below.
+	// 第二次查询会重新计算窗口：从前面按计数放行到现在，边缘的行可能已经移出。
+	// 一行都不剩的话，下面会对空切片取下标。
 	if len(all) == 0 {
 		return nil
 	}
@@ -343,7 +334,7 @@ func fillLatencyQuantiles(ctx context.Context, database *sql.DB, out *LogOvervie
 	return nil
 }
 
-// quantiles returns the nearest-rank P50/P95/P99 of an ascending-sorted slice.
+// quantiles 返回升序切片的最近秩 P50/P95/P99。
 func quantiles(sorted []float64) (float64, float64, float64) {
 	rank := func(p float64) int {
 		index := int(math.Ceil(p * float64(len(sorted))))
@@ -373,8 +364,7 @@ func previousWindowCounts(ctx context.Context, database *sql.DB,
 		}
 		previous = statsSpan{start: 2*current.start - current.end, end: current.start}
 	case LogTopWindowToday:
-		// Yesterday up to this time of day, from the operator's midnight when
-		// the caller resolved one.
+		// 昨天零点到昨天此刻；调用方算好了管理员的零点时，以那个零点为准。
 		current, err := resolveStatsSpan(window, startAt, endAt, time.Now())
 		if err != nil {
 			return counts, false, err
@@ -389,7 +379,7 @@ func previousWindowCounts(ctx context.Context, database *sql.DB,
 	case LogTopWindowThirtyDays:
 		previous = statsSpan{start: now - 60*day, end: now - 30*day}
 	default:
-		// "All" has nothing before it.
+		// 「全部」之前没有更早的周期。
 		return counts, false, nil
 	}
 

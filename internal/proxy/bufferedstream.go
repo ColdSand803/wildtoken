@@ -6,28 +6,23 @@ import (
 	"sync"
 )
 
-// bufferedStream carries a non-streaming response downstream and writes its log
-// once the handler is done with it.
+// bufferedStream 把非流式响应传给下游，等处理函数用完再写它的日志。
 //
-// The log used to be written the moment the upstream body had been read, which
-// is before a single byte reaches the client. A client that left while the
-// response was being delivered was therefore recorded as whatever the upstream
-// answered — a 200 for a request nobody received — while the streaming path
-// recorded the same event as a 499. Filtering the console for client aborts
-// showed only half of them, and the half it showed depended on whether the model
-// happened to stream.
+// 以前一读完上游响应体就写日志，那时客户端还一个字节都没收到。客户端在传送途中
+// 离开，日志记的却是上游的应答：没人收到的请求记成 200，而流式路径把同样的情况
+// 记成 499。在控制台筛选客户端断开，只能看到其中一半；看到哪一半，取决于模型
+// 碰巧用没用流式。
 //
-// Deferring to Close is what the SSE path already does, for the same reason.
+// 推迟到 Close 再写，SSE 路径早已如此，原因相同。
 type bufferedStream struct {
 	body       *bytes.Reader
 	requestCtx context.Context
 	deps       Deps
-	// upstreamStatus is what the channel answered, which is what the log
-	// records when the client was still there to receive it.
+	// upstreamStatus 是渠道返回的状态码；响应送达时客户端还在，日志就记它。
 	upstreamStatus int32
 
-	// mu guards entry so that a body closed more than once — a retry
-	// abandoning it, then the handler closing what it wrote — logs once.
+	// mu 保护 entry，让多次关闭的响应体只记一次日志，例如重试先丢弃它、处理函数
+	// 写完后又关闭它。
 	mu    sync.Mutex
 	entry *LogEntry
 }
@@ -43,7 +38,7 @@ func newBufferedStream(requestCtx context.Context, body []byte, entry LogEntry,
 	}
 }
 
-// markRetried records that another attempt replaced this response.
+// markRetried 标记这个响应已由另一次尝试取代。
 func (s *bufferedStream) markRetried() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -56,8 +51,7 @@ func (s *bufferedStream) Read(buffer []byte) (int, error) {
 	return s.body.Read(buffer)
 }
 
-// Close writes the log, attributing the outcome to whichever side ended the
-// request.
+// Close 写日志，请求由哪一方结束，结果就归到哪一方。
 func (s *bufferedStream) Close() error {
 	s.mu.Lock()
 	entry := s.entry
@@ -68,8 +62,8 @@ func (s *bufferedStream) Close() error {
 		return nil
 	}
 
-	// A retried attempt keeps the upstream's answer: the client may have left
-	// since, but this row records what the channel did, not the delivery.
+	// 已由重试取代的尝试保留上游的应答：客户端可能在那之后离开了，但这一行记
+	// 的是渠道做了什么，不是送达情况。
 	if !entry.Retried && s.requestCtx.Err() != nil {
 		clientGone := int32(499)
 		entry.StatusCode = &clientGone

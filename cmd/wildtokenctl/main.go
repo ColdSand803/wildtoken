@@ -1,4 +1,4 @@
-// Command wildtokenctl manages an existing WildToken service over HTTP.
+// Command wildtokenctl 通过 HTTP 管理已有的 WildToken 服务。
 package main
 
 import (

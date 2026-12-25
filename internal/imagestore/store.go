@@ -1,15 +1,11 @@
-// Package imagestore saves generated images as files so request logs can keep a
-// path instead of the base64.
+// Package imagestore 把生成的图片存成文件，请求日志只留路径，不留 base64。
 //
-// An image generation response carries each picture as a base64 string, often
-// 1–2 MiB. Kept in the log body it runs past the body cap and is cut in half,
-// and the body cleanup clears it within a few hundred requests. Moved to a file,
-// the log stays small and the picture survives until the directory's own size
-// cap evicts it.
+// 图片生成的响应把每张图放在一段 base64 字符串里，常有 1–2 MiB。留在日志正文里，
+// 它会超过正文上限，拦腰截断；几百个请求之内，正文清理又会把它清掉。挪成文件后，
+// 日志保持很小，图片则一直留到目录自己的容量上限把它淘汰。
 //
-// Files are named with 128 random bits and served without authentication: the
-// console's <img> tags cannot send the admin header, and a name nobody can guess
-// is the access check.
+// 文件名是 128 位随机数，提供访问时不鉴权：控制台的 <img> 标签发不了管理员
+// 请求头，没人猜得到的文件名就是访问控制。
 package imagestore
 
 import (
@@ -26,37 +22,34 @@ import (
 	"time"
 )
 
-// Marker replaces a saved image's base64 in the logged body, followed by the
-// URL it is served at: "b64_json": "@image:/images/2026-09-23/3f9c….png".
+// Marker 在日志正文里代替已存图片的 base64，后面跟访问它的 URL："b64_json":
+// "@image:/images/2026-09-23/3f9c….png"。
 const Marker = "@image:"
 
-// URLPrefix is where the router mounts Handler.
+// URLPrefix 是路由器挂载 Handler 的路径。
 const URLPrefix = "/images/"
 
-// MaxCaptureBytes bounds how much of a streamed image response the proxy keeps
-// for extraction. Four 4K PNGs fit; past that the tail is logged truncated as
-// before.
+// MaxCaptureBytes 限制代理为提取图片而保留的流式图片响应大小。放得下四张 4K
+// PNG；超出后，末尾照旧截断再记日志。
 const MaxCaptureBytes = 64 << 20
 
-// Store writes images under dir. A nil *Store is valid and does nothing, so
-// callers need no checks when storage is not configured.
+// Store 把图片写到 dir 下。*Store 为 nil 也有效，什么都不做，没有配置存储时
+// 调用方不用另加判断。
 type Store struct {
 	dir string
-	// enabled is read on every call: the runtime setting can turn saving off
-	// without a restart.
+	// enabled 每次调用都重新读：运行时设置可以不重启就关掉保存。
 	enabled func() bool
 	now     func() time.Time
-	// mu keeps Enforce from deleting a date directory a concurrent save is
-	// about to write into.
+	// mu 防止 Enforce 删掉并发的 save 正要写入的日期目录。
 	mu sync.Mutex
 }
 
-// New returns a store rooted at dir. enabled reports whether saving is on.
+// New 返回以 dir 为根目录的 Store。enabled 判断是否开启保存。
 func New(dir string, enabled func() bool) *Store {
 	return &Store{dir: dir, enabled: enabled, now: time.Now}
 }
 
-// Dir is the directory files are written to.
+// Dir 返回写入文件的目录。
 func (s *Store) Dir() string {
 	if s == nil {
 		return ""
@@ -64,18 +57,16 @@ func (s *Store) Dir() string {
 	return s.dir
 }
 
-// Enabled reports whether new images are being saved.
+// Enabled 判断新图片是否会保存。
 func (s *Store) Enabled() bool {
 	return s != nil && s.dir != "" && s.enabled()
 }
 
-// Rewrite saves every "b64_json" image in a response body and returns the body
-// with each replaced by Marker and its URL. It handles a plain JSON body and an
-// SSE stream of JSON events.
+// Rewrite 保存响应正文里的每张 "b64_json" 图片，返回的正文里它们都换成了 Marker
+// 加 URL。支持普通 JSON 正文，以及由 JSON 事件组成的 SSE 流。
 //
-// Anything it cannot handle comes back unchanged: a body that is not JSON, one
-// that was truncated, an image that fails to decode or write. Losing the file
-// must never lose the log.
+// 处理不了的原样返回：不是 JSON 的正文、被截断的正文、解码或写入失败的图片。
+// 丢了文件也绝不能丢日志。
 func (s *Store) Rewrite(body []byte) []byte {
 	if !s.Enabled() || !bytes.Contains(body, []byte(`"b64_json"`)) {
 		return body
@@ -91,7 +82,7 @@ func (s *Store) Rewrite(body []byte) []byte {
 	return s.rewriteSSE(body)
 }
 
-// rewriteSSE rewrites each "data:" line on its own; other lines pass through.
+// rewriteSSE 逐行改写 "data:" 行，其他行原样通过。
 func (s *Store) rewriteSSE(body []byte) []byte {
 	lines := bytes.Split(body, []byte("\n"))
 	changed := false
@@ -113,11 +104,11 @@ func (s *Store) rewriteSSE(body []byte) []byte {
 	return bytes.Join(lines, []byte("\n"))
 }
 
-// rewriteJSON decodes one JSON document, swaps its images for markers and
-// encodes it again. ok is false when nothing was saved.
+// rewriteJSON 解码一个 JSON 文档，把其中的图片换成标记，再编码回去。什么都没存
+// 时 ok 为 false。
 func (s *Store) rewriteJSON(document []byte) ([]byte, bool) {
 	decoder := json.NewDecoder(bytes.NewReader(document))
-	// Numbers stay as written; float64 would round large ids and timestamps.
+	// 数字保持原来的写法；float64 会舍入较大的 id 和时间戳。
 	decoder.UseNumber()
 	var value any
 	if err := decoder.Decode(&value); err != nil {
@@ -132,7 +123,7 @@ func (s *Store) rewriteJSON(document []byte) ([]byte, bool) {
 
 	var out bytes.Buffer
 	encoder := json.NewEncoder(&out)
-	// A revised prompt with "<" in it should read as written in the log.
+	// 改写后的提示词里若有 "<"，日志里应当照原样显示。
 	encoder.SetEscapeHTML(false)
 	if err := encoder.Encode(value); err != nil {
 		return nil, false
@@ -163,8 +154,7 @@ func (s *Store) walk(value any, saved *int) {
 	}
 }
 
-// save decodes one image and writes it to dir/<date>/<random>.<ext>, returning
-// the URL it is served at.
+// save 解码一张图片，写到 dir/<date>/<random>.<ext>，返回访问它的 URL。
 func (s *Store) save(encoded string) (string, error) {
 	data, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil {
@@ -185,9 +175,8 @@ func (s *Store) save(encoded string) (string, error) {
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		return "", err
 	}
-	// Written under a temporary name and renamed, so the file server never
-	// hands out half an image and a crash leaves no truncated file behind
-	// under a real name.
+	// 先用临时名写入再改名，文件服务不会给出半张图片，崩溃也不会以正式名字留下
+	// 残缺的文件。
 	final := filepath.Join(folder, name)
 	temporary := final + ".tmp"
 	if err := os.WriteFile(temporary, data, 0o644); err != nil {
@@ -200,8 +189,8 @@ func (s *Store) save(encoded string) (string, error) {
 	return URLPrefix + day + "/" + name, nil
 }
 
-// extension names the file after its content. Only raster formats are ever
-// written, so nothing served from here can carry script the way an SVG could.
+// extension 按内容给文件定扩展名。只会写出位图格式，所以从这里给出的内容不会像
+// SVG 那样带脚本。
 func extension(data []byte) string {
 	switch {
 	case bytes.HasPrefix(data, []byte("\x89PNG\r\n\x1a\n")):

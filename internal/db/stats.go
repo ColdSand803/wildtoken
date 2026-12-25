@@ -10,31 +10,30 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/apperr"
 )
 
-// stats_hourly holds what the dashboard counts, per UTC hour, channel and
-// model. A long range reads a few rows an hour from it instead of every
-// request: 180 days of logs took the 30-day overview 1.5 s and the all-time
-// rankings 18 s, past the query timeout. Like usage_hourly, retention does not
-// thin it.
+// stats_hourly 按 UTC 小时、渠道和模型存放看板要统计的数。时间范围长时，每小时
+// 只从它读几行，不用读每个请求：以前逐个读，180 天的日志算 30 天概览要 1.5 秒，
+// 算全部时间的排行要 18 秒，超过了查询超时。与 usage_hourly 一样，保留期清理
+// 不会让它变少。
 //
-// Its whole hours come from here; the part hours at the edges of a range come
-// from request_logs. Both read the rows through statsColumns, so they agree.
+// 范围里完整的小时从这里取，首尾不满一小时的部分从 request_logs 取。两边都通过
+// statsColumns 读行，口径一致。
 
-// statsColumn is a counter of stats_hourly and what one log row adds to it.
+// statsColumn 是 stats_hourly 的一个计数列，以及一个日志行往里加多少。
 type statsColumn struct {
 	name string
-	// fact is the row's contribution: 1 or 0 for a condition, or a number.
+	// fact 是一行的贡献：按条件计数的是 1 或 0，其余是具体数值。
 	fact string
-	// fold is the aggregate that combines contributions: SUM, MIN or MAX.
+	// fold 是合并各行贡献的聚合函数：SUM、MIN 或 MAX。
 	fold string
 }
 
-// countIf is 1 when the condition holds, else 0; NULL operands count as 0.
+// countIf 在条件成立时为 1，否则为 0；操作数为 NULL 时算 0。
 func countIf(condition string) string {
 	return "CASE WHEN " + condition + " THEN 1 ELSE 0 END"
 }
 
-// statsColumns: a request is a row that is not a retried attempt; attempts
-// are every row, for the channel a request reached.
+// statsColumns 里的请求数不含被重试取代的尝试；尝试数则每行都算，记在请求到过的
+// 渠道上。
 var statsColumns = []statsColumn{
 	{"requests", countIf("retried = 0"), "SUM"},
 	{"errors", countIf("retried = 0 AND " + failedRows), "SUM"},
@@ -56,8 +55,7 @@ var statsColumns = []statsColumn{
 	{"prompt_cached_tokens", "COALESCE(prompt_cached_tokens, 0)", "SUM"},
 }
 
-// The keys a log row is filed under. A row without a channel or a model has
-// upstream_id 0 or model ”.
+// 日志行归类用的键。没有渠道的行 upstream_id 为 0，没有模型的行 model 为空串。
 const (
 	statsHourExpr    = "CAST(strftime('%s', created_at) AS INTEGER) / 3600 * 3600"
 	statsChannelExpr = "COALESCE(upstream_id, 0)"
@@ -92,7 +90,8 @@ CREATE TABLE stats_hourly (
     PRIMARY KEY (hour_start, upstream_id, model)
 ) WITHOUT ROWID;`
 
-// statsColumnList is "hour_start, upstream_id, model, upstream_name, requests, …".
+// statsColumnList 返回 "hour_start, upstream_id, model, upstream_name,
+// requests, …"。
 func statsColumnList() string {
 	names := []string{"hour_start", "upstream_id", "model", "upstream_name"}
 	for _, column := range statsColumns {
@@ -101,8 +100,8 @@ func statsColumnList() string {
 	return strings.Join(names, ", ")
 }
 
-// statsRollup is a SELECT that files the request_logs rows matching where
-// into stats_hourly rows, in statsColumnList order.
+// statsRollup 是一条 SELECT，把符合 where 的 request_logs 行汇总成 stats_hourly
+// 的行，列的顺序同 statsColumnList。
 func statsRollup(where string) string {
 	var query strings.Builder
 	fmt.Fprintf(&query, "SELECT %s, %s, %s, MAX(%s)", statsHourExpr, statsChannelExpr,
@@ -115,8 +114,8 @@ func statsRollup(where string) string {
 	return query.String()
 }
 
-// statsUpsert merges a stats_hourly row into the one already there. The name is
-// the latest given; the duration bounds take the wider of the two.
+// statsUpsert 把一行 stats_hourly 并入已有的那行。名称取最新给出的，耗时的上
+// 下界取两者中更宽的。
 func statsUpsert() string {
 	var query strings.Builder
 	query.WriteString(` ON CONFLICT (hour_start, upstream_id, model) DO UPDATE SET
@@ -134,9 +133,8 @@ func statsUpsert() string {
 	return query.String()
 }
 
-// AddStats folds the request_logs rows with ids in [firstID, lastID] into
-// stats_hourly. Run it in the transaction that inserted them: there a batch's
-// ids are consecutive, and the totals move only when the rows commit.
+// AddStats 把 id 在 [firstID, lastID] 内的 request_logs 行累加进 stats_hourly。要
+// 在插入这些行的事务里执行：事务内一批的 id 是连续的，总数也只在这些行提交时才变。
 func AddStats(ctx context.Context, q Queryer, firstID, lastID int64) error {
 	_, err := q.ExecContext(ctx, "INSERT INTO stats_hourly ("+statsColumnList()+") "+
 		statsRollup("id BETWEEN ? AND ?")+statsUpsert(), firstID, lastID)
@@ -146,9 +144,8 @@ func AddStats(ctx context.Context, q Queryer, firstID, lastID int64) error {
 	return nil
 }
 
-// ensureStatsHourly makes stats_hourly and files the logs on disk into it, in
-// one transaction. It does nothing once the table exists: the fill would count
-// every row again. Logs pruned before the upgrade stay uncounted.
+// ensureStatsHourly 建 stats_hourly 表，并把磁盘上的日志汇总进去，在一个事务里
+// 完成。表已存在就什么都不做，再填一次会把每行重复计入。升级前已清理的日志不补算。
 func ensureStatsHourly(ctx context.Context, database *sql.DB) error {
 	tx, err := database.BeginTx(ctx, nil)
 	if err != nil {
@@ -177,8 +174,8 @@ func ensureStatsHourly(ctx context.Context, database *sql.DB) error {
 	return tx.Commit()
 }
 
-// statsSpan is a window in unix seconds, [start, end). start 0 leaves it
-// unbounded below, end 0 above.
+// statsSpan 是以 unix 秒表示的时间窗 [start, end)。start 为 0 表示没有下界，end
+// 为 0 表示没有上界。
 type statsSpan struct {
 	start, end int64
 }
@@ -193,8 +190,8 @@ func parseUTCSeconds(value string) (int64, error) {
 	return parsed.Unix(), nil
 }
 
-// resolveStatsSpan is appendLogTimePredicate's window as a span. Rolling windows
-// run back from now: 7 days is 7 × 24 hours, as SQLite's '-7 days' is.
+// resolveStatsSpan 把 appendLogTimePredicate 的时间窗换算成 statsSpan。滚动窗口
+// 从现在往回算：7 天就是 7 × 24 小时，与 SQLite 的 '-7 days' 一致。
 func resolveStatsSpan(window LogTopWindow, startAt, endAt string, now time.Time) (statsSpan, error) {
 	day := int64(24 * 3600)
 	switch window {
@@ -231,13 +228,12 @@ func resolveStatsSpan(window LogTopWindow, startAt, endAt string, now time.Time)
 	return statsSpan{}, apperr.BadRequest("invalid log statistics window")
 }
 
-// statsFacts is a FROM source covering span, in stats_hourly's columns plus
-// at: stats_hourly for its whole hours, request_logs rows for the part hours
-// at its edges. at is the hour's start for the one and the row's second for
-// the other.
+// statsFacts 给出覆盖 span 的 FROM 来源，列与 stats_hourly 相同，另加一列 at：
+// 完整的小时取自 stats_hourly，首尾不满一小时的部分取自 request_logs 的行。at
+// 在前者是该小时的起点，在后者是该行所在的秒。
 //
-// Example: 09:20–14:05 reads stats_hourly for 10:00–14:00 and the logs of
-// 09:20–10:00 and 14:00–14:05.
+// 例如查 09:20–14:05：10:00–14:00 读 stats_hourly，09:20–10:00 和 14:00–14:05
+// 读日志。
 func statsFacts(span statsSpan) (string, []any) {
 	from := span.start
 	if from%3600 != 0 {
@@ -257,7 +253,7 @@ func statsFacts(span statsSpan) (string, []any) {
 	}
 
 	if to != 0 && from >= to {
-		// No whole hour inside: all of it from the logs.
+		// 中间没有完整的小时，全部从日志读。
 		raw(span.start, span.end)
 	} else {
 		hours := "SELECT hour_start AS at, " + strings.TrimPrefix(statsColumnList(), "hour_start, ") +
@@ -278,8 +274,7 @@ func statsFacts(span statsSpan) (string, []any) {
 	return "(" + strings.Join(parts, " UNION ALL ") + ")", args
 }
 
-// statsRawFacts selects request_logs rows in stats_hourly's columns, one
-// fact per row.
+// statsRawFacts 按 stats_hourly 的列查出 request_logs 的行，每个日志行一条。
 func statsRawFacts() string {
 	var query strings.Builder
 	fmt.Fprintf(&query, "SELECT CAST(strftime('%%s', created_at) AS INTEGER) AS at, %s AS upstream_id, "+
@@ -291,7 +286,7 @@ func statsRawFacts() string {
 	return query.String()
 }
 
-// statsTotals sums every counter over a span.
+// statsTotals 是各项计数在一个时间窗内的合计。
 type statsTotals struct {
 	requests, errors, cancelled             int64
 	status2xx, status4xx, status5xx         int64
@@ -322,7 +317,7 @@ func queryStatsTotals(ctx context.Context, q Queryer, span statsSpan) (statsTota
 	return totals, nil
 }
 
-// ChannelTotalsOut is one channel's traffic since stats_hourly began.
+// ChannelTotalsOut 是一个渠道自有 stats_hourly 以来的流量。
 type ChannelTotalsOut struct {
 	UpstreamID         int64
 	Attempts           int64
@@ -331,9 +326,9 @@ type ChannelTotalsOut struct {
 	TotalTokens        int64
 }
 
-// ChannelTotals sums each channel's traffic: every attempt it took and every
-// token it spent. Read from stats_hourly, so retention does not thin it; read
-// from the logs it was a scan of every row, 4.2 s at 180 days of traffic.
+// ChannelTotals 汇总每个渠道的流量：它承接的每次尝试、花掉的每个 token。数据读
+// 自 stats_hourly，保留期清理不会让它变少；从日志读要扫全部行，180 天的流量要
+// 4.2 秒。
 func ChannelTotals(ctx context.Context, database *sql.DB) ([]ChannelTotalsOut, error) {
 	rows, err := database.QueryContext(ctx, `SELECT upstream_id, SUM(attempts),
             SUM(prompt_cached_tokens), SUM(prompt_tokens), SUM(total_tokens)

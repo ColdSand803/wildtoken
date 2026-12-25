@@ -10,12 +10,11 @@ func TestProxyPathIsDerivedOneWay(t *testing.T) {
 		"/v1/models":           "models",
 		"/v1":                  "",
 		"/v1/":                 "",
-		// chi does not normalise paths, so a caller can send these. They used
-		// to be read as Anthropic by the forwarding code and as OpenAI by the
-		// middleware authenticating the same request.
+		// chi 不规整路径，调用方可以发来这些写法。以前同一个请求，转发代码当成
+		// Anthropic，鉴权中间件却当成 OpenAI。
 		"/v1//messages":    "messages",
 		"//v1//messages//": "messages",
-		// The prefix is a whole segment, so a longer first segment survives.
+		// 前缀是完整的一段，所以更长的第一段会保留下来。
 		"/v1beta/messages": "v1beta/messages",
 		"/v1/v1/messages":  "v1/messages",
 	} {
@@ -26,8 +25,8 @@ func TestProxyPathIsDerivedOneWay(t *testing.T) {
 }
 
 func TestAnthropicMessagesIsRecognisedThroughTheSameDerivation(t *testing.T) {
-	// Sub-resources are the same API: Claude Code calls count_tokens with the
-	// same x-api-key it sends to messages.
+	// 子资源属于同一个 API：Claude Code 调用 count_tokens 时，用的是和 messages
+	// 相同的 x-api-key。
 	for _, path := range []string{"/v1/messages", "/v1//messages", "/v1/messages/",
 		"/v1/messages/count_tokens", "/v1/messages/batches"} {
 		if !IsAnthropicMessages(ProxyPath(path)) {
@@ -41,7 +40,7 @@ func TestAnthropicMessagesIsRecognisedThroughTheSameDerivation(t *testing.T) {
 	}
 }
 
-// Inference is relayed; an upstream account's stored state is not.
+// 转发推理请求，不转发对上游账号存储状态的访问。
 func TestOnlyInferenceEndpointsAreRelayed(t *testing.T) {
 	for _, allowed := range [][2]string{
 		{"POST", "chat/completions"}, {"POST", "messages"}, {"POST", "messages/count_tokens"},

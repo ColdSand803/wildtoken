@@ -46,10 +46,9 @@ func getModelTestPromptTemplate(ctx context.Context, db Queryer, id int64) (mode
 	return scanModelTestPromptTemplate(row)
 }
 
-// CreateModelTestPromptTemplate inserts a template and returns the row it made.
+// CreateModelTestPromptTemplate 插入一个模板，返回新建的那行。
 //
-// The read back shares the transaction with the write, so it reports this
-// insert rather than a later edit's work.
+// 回读与写入在同一个事务里，返回的就是这次插入的内容，不会是后来某次编辑的结果。
 func CreateModelTestPromptTemplate(ctx context.Context, db *sql.DB, input *models.ModelTestPromptTemplateIn) (models.ModelTestPromptTemplate, error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -111,8 +110,8 @@ func DeleteModelTestPromptTemplate(ctx context.Context, db *sql.DB, id int64) (b
 	return execAffectsOne(ctx, db, "DELETE FROM model_test_prompt_templates WHERE id = ?", id)
 }
 
-// LoadAdminCredential returns the sole credential row, or ok=false when this
-// database has never been bootstrapped.
+// LoadAdminCredential 返回唯一的管理员凭证行；这个库从没初始化过凭证时返回
+// ok=false。
 func LoadAdminCredential(ctx context.Context, db Queryer) (models.AdminCredential, bool, error) {
 	var credential models.AdminCredential
 	err := db.QueryRowContext(ctx,
@@ -127,9 +126,8 @@ func LoadAdminCredential(ctx context.Context, db Queryer) (models.AdminCredentia
 	return credential, true, nil
 }
 
-// BootstrapAdminCredential inserts the bootstrap credential only when this
-// database has never had one. The caller must publish the returned snapshot
-// only after this function succeeds.
+// BootstrapAdminCredential 只在这个库从没有过管理员凭证时写入初始凭证。调用方
+// 必须等本函数成功后，才能发布返回的快照。
 func BootstrapAdminCredential(ctx context.Context, db *sql.DB, bootstrapHash string) (models.AdminCredential, error) {
 	if credential, ok, err := LoadAdminCredential(ctx, db); err != nil || ok {
 		return credential, err
@@ -152,12 +150,10 @@ func BootstrapAdminCredential(ctx context.Context, db *sql.DB, bootstrapHash str
 	return credential, nil
 }
 
-// RotateAdminCredential atomically replaces the sole credential if it is still
-// at expectedVersion.
+// RotateAdminCredential 在唯一的那条凭证仍是 expectedVersion 时，原子地替换它。
 //
-// ok=false is an expected compare-and-swap miss, not a database error. The
-// single UPDATE statement commits atomically and does not require holding an
-// application lock across the call.
+// ok=false 表示比较并交换没有命中，属于预期情况，不是数据库错误。单条 UPDATE
+// 语句的提交是原子的，调用期间不需要持有应用层的锁。
 func RotateAdminCredential(ctx context.Context, db *sql.DB, replacementHash string, expectedVersion int64) (models.AdminCredential, bool, error) {
 	var credential models.AdminCredential
 	err := db.QueryRowContext(ctx,
@@ -198,7 +194,7 @@ func scanRuntimeSettings(row interface{ Scan(...any) error }) (models.RuntimeSet
 	return settings, err
 }
 
-// LoadRuntimeSettings returns ok=false when the singleton row is missing.
+// LoadRuntimeSettings 在唯一的那行缺失时返回 ok=false。
 func LoadRuntimeSettings(ctx context.Context, db *sql.DB) (models.RuntimeSettings, bool, error) {
 	row := db.QueryRowContext(ctx,
 		"SELECT "+runtimeSettingsColumns+" FROM runtime_settings WHERE id = 1")
@@ -212,8 +208,8 @@ func LoadRuntimeSettings(ctx context.Context, db *sql.DB) (models.RuntimeSetting
 	return settings, true, nil
 }
 
-// UpdateRuntimeSettings applies a revision compare-and-swap, so a console that
-// edited a stale copy is rejected rather than silently overwriting a peer.
+// UpdateRuntimeSettings 按 revision 做比较并交换：控制台改的若是过时的副本就
+// 拒绝，不会悄悄覆盖别人的修改。
 func UpdateRuntimeSettings(ctx context.Context, db *sql.DB, input *models.RuntimeSettingsIn) (models.RuntimeSettings, error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {

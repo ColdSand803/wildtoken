@@ -11,7 +11,7 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/secret"
 )
 
-// HopByHopHeaders must not be forwarded to the upstream.
+// HopByHopHeaders 是不能转发给上游的头。
 var HopByHopHeaders = []string{
 	"connection",
 	"keep-alive",
@@ -24,21 +24,20 @@ var HopByHopHeaders = []string{
 	"proxy-authorization",
 	"proxy-authenticate",
 	"x-wildtoken-upstream",
-	// The client a caller declares to the gateway. The upstream sees only the
-	// user-agent, often a mainstream client's, which the declaration would expose.
+	// 调用方向网关声明的客户端。上游只看到 user-agent，那往往是某个主流
+	// 客户端的，转发这个声明就会暴露实情。
 	"x-real-client",
 }
 
-// DownstreamCredentialHeaders are accepted from downstream clients but never
-// forwarded as-is.
+// DownstreamCredentialHeaders 可以由下游客户端带来，但绝不原样转发。
 //
-// These are kept separate from HopByHopHeaders: the selected channel may
-// legitimately inject or override x-api-key for an Anthropic upstream.
+// 它们与 HopByHopHeaders 分开列，因为选中的渠道可以正当地为 Anthropic 上游注入
+// 或覆盖 x-api-key。
 var DownstreamCredentialHeaders = []string{"authorization", "x-api-key"}
 
-// NonOverridableHeaders carry transport semantics that a channel override must
-// not control. x-wildtoken-upstream is internal routing metadata, and
-// x-real-client is the caller's word to the gateway, not to the upstream.
+// NonOverridableHeaders 带有传输语义，不能由渠道的覆盖配置控制。
+// x-wildtoken-upstream 是内部路由元数据；x-real-client 是调用方告诉网关的，不是
+// 告诉上游的。
 var NonOverridableHeaders = []string{
 	"connection",
 	"keep-alive",
@@ -54,14 +53,14 @@ var NonOverridableHeaders = []string{
 	"x-real-client",
 }
 
-// ClientHeaderPlaceholderPrefix introduces a channel header value that copies a
-// downstream request header.
+// ClientHeaderPlaceholderPrefix 是占位符的开头，渠道的头值用它表示复制某个下游
+// 请求头。
 const ClientHeaderPlaceholderPrefix = "{client_header:"
 
-// LogRedactedHeaders always have their values redacted in logging context.
+// LogRedactedHeaders 列出的头，值写进日志时一律脱敏。
 var LogRedactedHeaders = secret.RedactedHeaders
 
-// IsSensitiveHeaderName reports whether a header's value must be redacted.
+// IsSensitiveHeaderName 判断一个头的值是否必须脱敏。
 func IsSensitiveHeaderName(name string) bool {
 	return secret.IsSensitiveHeaderName(name)
 }
@@ -75,9 +74,8 @@ func containsFold(list []string, name string) bool {
 	return false
 }
 
-// parseClientHeaderPlaceholder reads a `{client_header:name}` override value.
-// A placeholder must occupy the whole value, so a partial one is an error
-// rather than a literal.
+// parseClientHeaderPlaceholder 解析 `{client_header:name}` 形式的覆盖值。占位符
+// 必须占满整个值；只占一部分算错误，不当作字面量。
 func parseClientHeaderPlaceholder(value string) (source string, isPlaceholder bool, err error) {
 	if rest, found := strings.CutPrefix(value, ClientHeaderPlaceholderPrefix); found {
 		inner, closed := strings.CutSuffix(rest, "}")
@@ -92,8 +90,7 @@ func parseClientHeaderPlaceholder(value string) (source string, isPlaceholder bo
 	return "", false, nil
 }
 
-// connectionNominatedHeaders lists the fields the downstream Connection header
-// declared hop-by-hop for this request.
+// connectionNominatedHeaders 列出下游 Connection 头为本次请求声明为逐跳的字段。
 func connectionNominatedHeaders(headers http.Header) map[string]bool {
 	nominated := map[string]bool{}
 	for _, value := range headers.Values("connection") {
@@ -107,13 +104,12 @@ func connectionNominatedHeaders(headers http.Header) map[string]bool {
 	return nominated
 }
 
-// validHeaderName reports whether a name is a valid HTTP field name.
+// validHeaderName 判断名称是否为合法的 HTTP 字段名。
 //
-// Every character is checked against the token set RFC 9110 defines. The check
-// used to be CanonicalMIMEHeaderKey(name) != "", which is true of any non-empty
-// string, so names carrying characters like "(" or "," were accepted and stored
-// — and then rejected wholesale by the transport when the request was written,
-// leaving a channel that fails every request with an error naming none of this.
+// 逐个字符对照 RFC 9110 定义的 token 字符集检查。以前的检查是
+// CanonicalMIMEHeaderKey(name) != ""，任何非空字符串都能通过，含有 "("、"," 等
+// 字符的名称照样存下来；等到写出请求时，传输层整个拒绝，渠道的每个请求都失败，
+// 报错里却看不出是名称的问题。
 func validHeaderName(name string) bool {
 	if name == "" {
 		return false
@@ -126,8 +122,7 @@ func validHeaderName(name string) bool {
 	return true
 }
 
-// isHeaderNameByte reports whether c may appear in a field name, per the tchar
-// production of RFC 9110.
+// isHeaderNameByte 按 RFC 9110 的 tchar 规则，判断 c 能否出现在字段名中。
 func isHeaderNameByte(c byte) bool {
 	switch {
 	case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
@@ -136,13 +131,13 @@ func isHeaderNameByte(c byte) bool {
 	return strings.IndexByte("!#$%&'*+-.^_`|~", c) >= 0
 }
 
-// validHeaderValue rejects values that would let a caller inject a new field.
+// validHeaderValue 拒绝能让调用方注入新字段的值。
 func validHeaderValue(value string) bool {
 	return !strings.ContainsAny(value, "\r\n\x00")
 }
 
-// ValidateHeaderOverrides checks a channel's header override map before it is
-// persisted or used by an admin preview request.
+// ValidateHeaderOverrides 检查渠道的请求头覆盖表，保存之前和管理端用它发预览
+// 请求之前都要调用。
 func ValidateHeaderOverrides(overrides map[string]string) error {
 	normalizedNames := map[string]bool{}
 
@@ -161,8 +156,7 @@ func ValidateHeaderOverrides(overrides map[string]string) error {
 			if !validHeaderName(source) {
 				return fmt.Errorf("invalid client Header placeholder for %s: %s", name, source)
 			}
-			// A placeholder must not be able to copy the caller's credentials
-			// onto the upstream request, nor rewrite transport semantics.
+			// 占位符不能把调用方的凭证复制到上游请求，也不能改写传输语义。
 			if containsFold(DownstreamCredentialHeaders, source) {
 				return fmt.Errorf(
 					"client credential Header %s cannot be used in an override", source)
@@ -188,9 +182,8 @@ func ValidateHeaderOverrides(overrides map[string]string) error {
 	return nil
 }
 
-// ApplyHeaderOverrides applies configured overrides last, using HTTP's
-// case-insensitive name semantics. Callers must validate user input before
-// persisting it.
+// ApplyHeaderOverrides 在最后应用配置的覆盖项，头名按 HTTP 的规则不区分大小写。
+// 用户输入要由调用方校验后再保存。
 func ApplyHeaderOverrides(headers map[string]string, overrides map[string]string,
 	downstreamHeaders http.Header) {
 	var nominated map[string]bool
@@ -199,9 +192,8 @@ func ApplyHeaderOverrides(headers map[string]string, overrides map[string]string
 	}
 
 	for name, value := range overrides {
-		// The gateway reads usage from the body text and its transport does not
-		// decompress: a channel asking for gzip had the compressed body reach the
-		// client with its Content-Encoding stripped.
+		// 网关从响应体文本读取用量，它的传输层又不解压：以前渠道要求 gzip 时，
+		// 压缩的响应体原样到了客户端，Content-Encoding 却已去掉。
 		if strings.EqualFold(name, "accept-encoding") {
 			continue
 		}
@@ -213,8 +205,7 @@ func ApplyHeaderOverrides(headers map[string]string, overrides map[string]string
 
 		resolved := value
 		if isPlaceholder {
-			// A field the downstream Connection header nominated is hop-by-hop
-			// for this request, so it is not available to copy.
+			// 下游 Connection 头点名的字段，对本次请求属于逐跳字段，不能复制。
 			if nominated[strings.ToLower(source)] || downstreamHeaders == nil {
 				continue
 			}
@@ -227,15 +218,13 @@ func ApplyHeaderOverrides(headers map[string]string, overrides map[string]string
 	}
 }
 
-// BuildForwardHeaders filters hop-by-hop fields, injects the channel's API key,
-// and merges its extra headers.
+// BuildForwardHeaders 滤掉逐跳字段，注入渠道的 Key，再合并渠道的额外请求头。
 //
-// Header names are normalized to lowercase so the gateway never emits
-// case-duplicate keys (for example both Authorization and authorization), which
-// many reverse proxies reject with a raw HTTP 400 HTML page.
+// 头名统一转成小写，网关因此不会发出只差大小写的重复键（例如同时有
+// Authorization 和 authorization）。许多反向代理遇到重复键会拒绝请求，直接回
+// 一个 HTTP 400 的 HTML 页面。
 //
-// The downstream client's Authorization is intentionally dropped; the upstream
-// key is injected under a single lowercase authorization name.
+// 下游客户端的 Authorization 有意丢弃；上游 Key 只以小写的 authorization 注入一次。
 func BuildForwardHeaders(downstreamHeaders http.Header, upstream *models.UpstreamRow,
 	path string) (map[string]string, error) {
 	forwarded := map[string]string{}
@@ -246,8 +235,7 @@ func BuildForwardHeaders(downstreamHeaders http.Header, upstream *models.Upstrea
 		if containsFold(HopByHopHeaders, lowered) || nominated[lowered] {
 			continue
 		}
-		// The client's credentials are never forwarded; they are replaced below
-		// from the selected channel configuration.
+		// 客户端的凭证从不转发，下面换成所选渠道配置里的凭证。
 		if containsFold(DownstreamCredentialHeaders, lowered) {
 			continue
 		}
@@ -256,7 +244,7 @@ func BuildForwardHeaders(downstreamHeaders http.Header, upstream *models.Upstrea
 		}
 	}
 
-	// Uncompressed responses are preferred, so usage can be read from body text.
+	// 尽量让上游返回不压缩的响应，这样才能从响应体文本读取用量。
 	forwarded["accept-encoding"] = "identity"
 
 	isAnthropicMessages := models.IsAnthropicMessages(models.ProxyPath(path))
@@ -265,8 +253,8 @@ func BuildForwardHeaders(downstreamHeaders http.Header, upstream *models.Upstrea
 		key := *upstream.APIKey
 		if isAnthropicMessages {
 			forwarded["x-api-key"] = key
-			// All supported Anthropic Messages API versions use this value. A
-			// configured extra header below can explicitly override it.
+			// 受支持的 Anthropic Messages API 版本都用这个值。下面配置的额外
+			// 请求头可以显式覆盖它。
 			if _, exists := forwarded["anthropic-version"]; !exists {
 				forwarded["anthropic-version"] = "2023-06-01"
 			}
@@ -275,7 +263,7 @@ func BuildForwardHeaders(downstreamHeaders http.Header, upstream *models.Upstrea
 		}
 	}
 
-	// Extra headers merge last so they can override, with normalized keys.
+	// 额外请求头最后合并，才能覆盖前面的；键名同样规范化。
 	extra := map[string]string{}
 	if err := json.Unmarshal([]byte(upstream.ExtraHeaders), &extra); err != nil {
 		return nil, apperr.Upstream(fmt.Sprintf(
@@ -287,8 +275,7 @@ func BuildForwardHeaders(downstreamHeaders http.Header, upstream *models.Upstrea
 	}
 	ApplyHeaderOverrides(forwarded, extra, downstreamHeaders)
 
-	// A channel override must not reintroduce a field the downstream Connection
-	// header explicitly nominated as hop-by-hop.
+	// 下游 Connection 头已明确列为逐跳的字段，渠道的覆盖不能再加回来。
 	for name := range nominated {
 		delete(forwarded, name)
 	}

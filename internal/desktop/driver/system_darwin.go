@@ -27,7 +27,7 @@ func OpenLog(path string) error { return command("/usr/bin/open", "", "-a", "Con
 
 func CopyText(text string) error { return command("/usr/bin/pbcopy", text) }
 
-// The message is an argument, not AppleScript source.
+// message 作为参数传入，不拼进 AppleScript 源码。
 func Alert(message string) error {
 	const script = `on run argv
     display alert "WildToken" message (item 1 of argv) as critical buttons {"确定"} default button 1

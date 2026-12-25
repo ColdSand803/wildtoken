@@ -18,7 +18,7 @@ const (
 	Exit
 )
 
-// Run owns AppKit's main loop. The caller must invoke it on the main thread.
+// Run 接管 AppKit 主循环，调用方必须在主线程上调用它。
 func Run(icon []byte, port uint16, onReady func(), onAction func(Action), onExit func()) {
 	stopped := make(chan struct{})
 	defer close(stopped)
@@ -58,5 +58,5 @@ func Run(icon []byte, port uint16, onReady func(), onAction func(Action), onExit
 	}, onExit)
 }
 
-// Quit is called only once the gateway has drained, after onReady.
+// Quit 只在 onReady 之后、网关已经排空时调用。
 func Quit() { systray.Quit() }

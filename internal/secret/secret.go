@@ -1,9 +1,7 @@
-// Package secret seals credentials at rest: channel API keys and the token
-// plaintext the console copies.
+// Package secret 负责加密存储凭证：渠道的 API Key，以及供控制台复制的令牌明文。
 //
-// The scheme is faketoken's, so a value it sealed opens here once the prefix
-// is added: AES-256-GCM under sha256(passphrase), no associated data, stored
-// as base64(nonce ‖ ciphertext).
+// 方案沿用 faketoken 的，它加密的值补上前缀就能在这里解开：AES-256-GCM，密钥为
+// sha256(passphrase)，没有附加数据，存成 base64(nonce ‖ ciphertext)。
 package secret
 
 import (
@@ -16,21 +14,19 @@ import (
 	"strings"
 )
 
-// prefix marks a sealed value. It tells one apart from the plaintext stored
-// before sealing existed, which startup seals in place.
+// prefix 标记已加密的值，借此与加密功能出现之前存下的明文区分；那些明文在启动时
+// 就地加密。
 const prefix = "enc:v1:"
 
-// ErrWrongKey reports a sealed value this key did not seal, or one damaged
-// since.
+// ErrWrongKey 表示加密值不是用这把密钥加密的，或者后来损坏了。
 var ErrWrongKey = errors.New("sealed value does not open with this key")
 
-// Cipher seals and opens values under one key.
+// Cipher 用同一把密钥加密和解密。
 type Cipher struct {
 	aead cipher.AEAD
 }
 
-// New derives the key from a passphrase: an ENCRYPTION_KEY value or a key
-// file's contents, used as given.
+// New 由口令派生密钥。口令是 ENCRYPTION_KEY 的值，或密钥文件的内容，按原样使用。
 func New(passphrase string) (*Cipher, error) {
 	if passphrase == "" {
 		return nil, errors.New("empty passphrase")
@@ -48,8 +44,8 @@ func New(passphrase string) (*Cipher, error) {
 	return &Cipher{aead: aead}, nil
 }
 
-// Seal encrypts a value under a fresh nonce: "sk-abc" becomes "enc:v1:…", a
-// different string each time. An empty value stays empty; it holds nothing.
+// Seal 每次用新的 nonce 加密一个值："sk-abc" 变成 "enc:v1:…"，每次得到的字符串
+// 都不同。空值仍为空，里面没有要保护的东西。
 func (c *Cipher) Seal(plain string) (string, error) {
 	if plain == "" {
 		return "", nil
@@ -63,7 +59,7 @@ func (c *Cipher) Seal(plain string) (string, error) {
 	return prefix + base64.StdEncoding.EncodeToString(sealed), nil
 }
 
-// Open decrypts a value Seal produced.
+// Open 解密 Seal 产生的值。
 func (c *Cipher) Open(stored string) (string, error) {
 	if stored == "" {
 		return "", nil
@@ -86,7 +82,7 @@ func (c *Cipher) Open(stored string) (string, error) {
 	return string(plain), nil
 }
 
-// IsSealed reports whether a stored value came from Seal.
+// IsSealed 判断存下的值是否由 Seal 产生。
 func IsSealed(stored string) bool {
 	return strings.HasPrefix(stored, prefix)
 }

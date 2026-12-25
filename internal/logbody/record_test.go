@@ -13,7 +13,7 @@ func TestRecordRoundTrips(t *testing.T) {
 		SlotUpstreamRequest: {Kind: KindText, Length: 30000, Captured: 20000, Truncated: true,
 			Chunks: []int64{7, 8, 9, 3, 1 << 40}},
 		SlotUpstreamResponse: {Kind: KindOmitted, Length: 512},
-		// SlotDownstreamResponse is absent.
+		// 没有 SlotDownstreamResponse。
 	}
 	encoded := AppendRecord(nil, &record)
 	decoded, err := DecodeRecord(encoded)
@@ -25,8 +25,7 @@ func TestRecordRoundTrips(t *testing.T) {
 	}
 }
 
-// Consecutive chunk ids cost a byte each, and a slot repeating its neighbour's
-// list costs two bytes in all.
+// 连续的块 id 每个占一个字节，与前一个位置列表相同的位置总共只占两个字节。
 func TestRecordsStayCompact(t *testing.T) {
 	ids := make([]int64, 200)
 	for i := range ids {

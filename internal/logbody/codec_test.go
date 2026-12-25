@@ -24,8 +24,7 @@ func TestPackRoundTrips(t *testing.T) {
 	}
 }
 
-// Random bytes do not shrink, so they are stored as they are rather than paid
-// for again on every read.
+// 随机字节压不小，所以原样保存，不必每次读取都再付一次解压的代价。
 func TestIncompressibleBytesAreStoredRaw(t *testing.T) {
 	in := randomBody(MaxChunk, 6)
 	if codec, packed := Pack(in); codec != CodecRaw || !bytes.Equal(packed, in) {

@@ -99,8 +99,7 @@ func TestRecognizesZcodeAndQoderFromOriginator(t *testing.T) {
 }
 
 func TestRecognizesPiFromItsUserAgent(t *testing.T) {
-	// The first is the shape observed in production; the rest guard the
-	// prefixes the matcher also accepts.
+	// 第一个是线上见到的形式，其余的守住匹配器同样接受的前缀。
 	for _, userAgent := range []string{
 		"pi (linux 7.2.2-arch1-1; x64)",
 		"pi (darwin 24.0.0; arm64)",
@@ -115,8 +114,7 @@ func TestRecognizesPiFromItsUserAgent(t *testing.T) {
 	}
 }
 
-// pi speaking the Messages API was being filed as claude, because that branch
-// keys on the protocol rather than on who sent the request.
+// pi 走 Messages API 时曾记成 claude，因为那个分支看的是协议，不看是谁发的请求。
 func TestPiOnTheAnthropicPathIsNotFiledAsClaude(t *testing.T) {
 	request := requestWithHeaders(map[string]string{
 		"user-agent":        "pi (linux 7.2.2-arch1-1; x64)",
@@ -127,8 +125,7 @@ func TestPiOnTheAnthropicPathIsNotFiledAsClaude(t *testing.T) {
 	}
 }
 
-// pi impersonating another client is that client as far as the upstream is
-// concerned, and the log has to agree with what was actually sent.
+// pi 冒充别的客户端时，在上游看来它就是那个客户端，日志必须和实际发出的内容一致。
 func TestPiImpersonatingAnotherClientKeepsThatLabel(t *testing.T) {
 	claudeChannel := requestWithHeaders(map[string]string{
 		"user-agent": "claude-cli/2.1.251 (external, cli)",
@@ -138,7 +135,7 @@ func TestPiImpersonatingAnotherClientKeepsThatLabel(t *testing.T) {
 	}
 }
 
-// The user-agent is the one observed in production.
+// 这个 user-agent 是线上见到的。
 func TestRecognizesDeepseekHarnessOnEitherProtocol(t *testing.T) {
 	const userAgent = "deepseek-harness/0.2.1-rc.5 (+https://github.com/deepseek-ai/deepseek-harness)"
 
@@ -147,7 +144,7 @@ func TestRecognizesDeepseekHarnessOnEitherProtocol(t *testing.T) {
 		t.Errorf("deepseek-harness gave %q, want dsh", got)
 	}
 
-	// The Anthropic branch keys on the protocol, not the sender.
+	// Anthropic 分支看的是协议，不看是谁发的。
 	messages := requestWithHeaders(map[string]string{
 		"user-agent":        userAgent,
 		"anthropic-version": "2023-06-01",
@@ -157,8 +154,7 @@ func TestRecognizesDeepseekHarnessOnEitherProtocol(t *testing.T) {
 	}
 }
 
-// "pi" is two letters, and a substring match would claim every client that
-// happens to contain them.
+// "pi" 只有两个字母，按子串匹配，会把名字里碰巧含有它们的客户端全都算成 pi。
 func TestClientsContainingPiAreNotMistakenForIt(t *testing.T) {
 	for userAgent, want := range map[string]string{
 		"GitHubCopilotChat/0.35.0": "githubcopilotchat",
@@ -174,8 +170,8 @@ func TestClientsContainingPiAreNotMistakenForIt(t *testing.T) {
 	}
 }
 
-// A client no rule knows is named by the first product in its user-agent. The
-// user-agents are ones observed in production.
+// 规则都认不出的客户端，以 user-agent 里的第一个产品名命名。这些 user-agent
+// 都是线上见到的。
 func TestAnUnknownClientIsNamedByItsUserAgent(t *testing.T) {
 	for userAgent, want := range map[string]string{
 		"evo/0.1.0":           "evo",
@@ -183,9 +179,9 @@ func TestAnUnknownClientIsNamedByItsUserAgent(t *testing.T) {
 		"Python-urllib/3.14":  "python-urllib",
 		"undici":              "undici",
 		"pie-cache-check/1.0": "pie-cache-check",
-		// Only the first product counts.
+		// 只看第一个产品。
 		"WorkBuddy/5.9.3 WorkBuddy/5.9.3 CLI/2.165.0": "workbuddy",
-		// A space ends a token, even one the client meant to go on.
+		// 空格就是 token 的结尾，哪怕客户端本意是名字还没完。
 		"DeepSeek Harness/0.1": "deepseek",
 	} {
 		request := requestWithHeaders(map[string]string{"user-agent": userAgent})
@@ -195,8 +191,7 @@ func TestAnUnknownClientIsNamedByItsUserAgent(t *testing.T) {
 	}
 }
 
-// A label is a whole name the client sent: never a version, a comment, or a
-// name cut short.
+// 标签必须是客户端发来的完整名字：不能是版本号、注释，也不能是截断的名字。
 func TestAUserAgentThatNamesNothingStaysUnknown(t *testing.T) {
 	longest := strings.Repeat("a", 32)
 	for _, userAgent := range []string{
@@ -218,8 +213,8 @@ func TestAUserAgentThatNamesNothingStaysUnknown(t *testing.T) {
 	}
 }
 
-// The Anthropic branch keys on the protocol, so it yields to any name the
-// user-agent gives and labels only a caller that names nothing.
+// Anthropic 分支看的是协议，所以 user-agent 给出了任何名字，它都要让位，只给没
+// 报名字的调用方贴标签。
 func TestAUserAgentNameOutranksTheAnthropicProtocol(t *testing.T) {
 	spore := requestWithHeaders(map[string]string{
 		"user-agent":        "spore/0.1.1",
@@ -238,8 +233,8 @@ func TestAUserAgentNameOutranksTheAnthropicProtocol(t *testing.T) {
 	}
 }
 
-// X-Real-Client names the client behind a borrowed user-agent. A value that
-// cannot be stored as sent is dropped whole, never cut.
+// X-Real-Client 报出的，是借用 user-agent 背后真正的客户端。不能原样存下的值
+// 整个丢弃，绝不截断。
 func TestDeclaredClientIsTrimmedAndRejectedWholeWhenUnusable(t *testing.T) {
 	longest := strings.Repeat("甲", 64)
 	for _, tc := range []struct {
@@ -265,8 +260,7 @@ func TestDeclaredClientIsTrimmedAndRejectedWholeWhenUnusable(t *testing.T) {
 	}
 }
 
-// The declaration sits beside the detected label, it does not replace it: the
-// label still says what the upstream was told.
+// 声明和识别出的标签并存，不取代它：标签说的仍是上游得到的说法。
 func TestADeclaredClientLeavesTheDetectedLabelAlone(t *testing.T) {
 	request := requestWithHeaders(map[string]string{
 		"user-agent":    "pi/1.9.0 (linux; node/v24.19.0; x64)",
@@ -292,7 +286,7 @@ func TestMissingOrEmptyCredentialsAreRejectedBeforeLookup(t *testing.T) {
 		requestWithHeaders(map[string]string{"x-api-key": ""}), true); ok {
 		t.Error("an empty x-api-key produced a token")
 	}
-	// x-api-key is only accepted on the Anthropic path.
+	// 只有 Anthropic 路径才接受 x-api-key。
 	if _, ok := extractDownstreamToken(
 		requestWithHeaders(map[string]string{"x-api-key": "value"}), false); ok {
 		t.Error("x-api-key was accepted outside the Anthropic path")
@@ -332,8 +326,7 @@ func insertToken(t *testing.T, database *sql.DB, name, plaintext string, expires
 
 func TestAnEmptyTokenNeverAuthenticates(t *testing.T) {
 	database := authTestDB(t)
-	// A row whose digest is the digest of the empty string must not turn an
-	// absent credential into a valid one.
+	// 即使有一行的摘要正好是空字符串的摘要，没带凭证的请求也不能因此变成有效。
 	insertToken(t, database, "empty", "", nil)
 
 	if _, found, err := LookupEnabledDownstreamToken(
@@ -346,7 +339,7 @@ func TestALapsedExpiryStopsAuthenticatingWithoutTouchingEnabled(t *testing.T) {
 	database := authTestDB(t)
 	ctx := context.Background()
 
-	// Three enabled rows differing only in expiry: none, future, past.
+	// 三行都已启用，只有有效期不同：不设、未来、过去。
 	insertToken(t, database, "never", "token-never-expires", nil)
 	insertToken(t, database, "future", "token-expires-later", "2099-01-01 00:00:00")
 	insertToken(t, database, "lapsed", "token-already-expired", "2000-01-01 00:00:00")
@@ -363,8 +356,7 @@ func TestALapsedExpiryStopsAuthenticatingWithoutTouchingEnabled(t *testing.T) {
 		t.Errorf("an expired token authenticated: found=%v err=%v", found, err)
 	}
 
-	// The row is still there and still enabled — expiry is a separate axis from
-	// the operator's on/off switch, so it can be renewed in place.
+	// 这一行还在，也仍是启用的：有效期和管理员的启停开关是两回事，所以可以原地续期。
 	var enabled int64
 	if err := database.QueryRow(
 		"SELECT enabled FROM api_tokens WHERE name = 'lapsed'").Scan(&enabled); err != nil {
@@ -408,18 +400,16 @@ func TestForwardedAddressesAreParsedAndAlwaysTreatedAsRemote(t *testing.T) {
 		}
 	}
 
-	// A forwarded loopback address must not be classified as loopback, or any
-	// caller could claim it and count against the operator's own gate.
+	// 转发头里的本机地址不能归为本机，否则任何调用方都能这样自称，把失败记到
+	// 管理员自己的闸门上。
 	forgedLoopback := requestWithHeaders(map[string]string{"x-forwarded-for": "127.0.0.1"})
 	forgedLoopback.RemoteAddr = "10.0.0.1:5000"
 	if client := adminClient(forgedLoopback, "x-forwarded-for"); client.Kind != authstate.ClientRemote {
 		t.Error("a forwarded loopback address was not classified as remote")
 	}
 
-	// A peer that reached the port directly off the internet is not a proxy, so
-	// its header is ignored and it is tracked by the address it actually came
-	// from. Otherwise it could rotate the header per request and never build up
-	// the failure streak that blocks it.
+	// 从公网直连端口的对端不是代理，所以不理会它带的头，按它真正的来源地址跟踪。
+	// 否则它每个请求换一个头，就永远攒不出足以拦下它的连续失败。
 	direct := requestWithHeaders(map[string]string{"x-forwarded-for": "198.51.100.4"})
 	direct.RemoteAddr = "203.0.113.9:5000"
 	client := adminClient(direct, "x-forwarded-for")
@@ -430,17 +420,15 @@ func TestForwardedAddressesAreParsedAndAlwaysTreatedAsRemote(t *testing.T) {
 		t.Errorf("client address = %v, want the peer address rather than its own claim", client.Addr)
 	}
 
-	// Only the last entry of a chain is honored: it is the one the proxy wrote.
-	// A proxy that appends leaves the first to the caller, who could name a
-	// fresh address per attempt.
+	// 转发链只认最后一段，那是代理写的。追加式的代理会把第一段留给调用方，它
+	// 每次尝试都可以报一个新地址。
 	chained := requestWithHeaders(map[string]string{"x-forwarded-for": "203.0.113.7, 198.51.100.4"})
 	chained.RemoteAddr = "10.0.0.1:5000"
 	if got := adminClient(chained, "x-forwarded-for").Addr; got != netip.MustParseAddr("198.51.100.4") {
 		t.Errorf("forwarded address = %v, want the last entry of the chain", got)
 	}
 
-	// Without a configured header the peer address decides, so a real loopback
-	// caller is still recognised as one.
+	// 没有配置转发头时以对端地址为准，真正的本机调用方仍要认得出来。
 	unconfigured := requestWithHeaders(map[string]string{"x-forwarded-for": "203.0.113.7"})
 	unconfigured.RemoteAddr = "127.0.0.1:5000"
 	if client := adminClient(unconfigured, ""); client.Kind != authstate.ClientLoopback {

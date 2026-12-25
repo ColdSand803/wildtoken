@@ -18,9 +18,8 @@ const upstreamColumns = `id, name, base_url, api_key, model_names, model_prefixe
     (SELECT COUNT(*) FROM upstream_keys k WHERE k.upstream_id = upstreams.id),
     (SELECT COUNT(*) FROM upstream_keys k WHERE k.upstream_id = upstreams.id AND k.enabled = 1)`
 
-// parseJSONArray decodes a stored list. A stored null reads as empty: decoding
-// it leaves the slice nil, which the API sent on as null and the console's
-// channel page crashed on.
+// parseJSONArray 解码存着的列表，null 读作空列表：直接解码会得到 nil 切片，以前
+// API 照样发成 null，控制台的渠道页因此崩溃。
 func parseJSONArray(value string) ([]string, error) {
 	parsed := []string{}
 	if err := json.Unmarshal([]byte(value), &parsed); err != nil {
@@ -32,7 +31,7 @@ func parseJSONArray(value string) ([]string, error) {
 	return parsed, nil
 }
 
-// parseJSONMap decodes a stored map, reading null as empty for the same reason.
+// parseJSONMap 解码存着的映射，出于同样的原因把 null 读作空映射。
 func parseJSONMap(value string) (map[string]string, error) {
 	parsed := map[string]string{}
 	if err := json.Unmarshal([]byte(value), &parsed); err != nil {
@@ -47,10 +46,9 @@ func parseJSONMap(value string) (map[string]string, error) {
 func scanUpstreamRow(row interface{ Scan(...any) error }) (models.UpstreamRow, error) {
 	var upstream models.UpstreamRow
 	var apiKey, rateLimit sql.NullString
-	// effort_mappings is scanned through a NullString even though the column
-	// carries a NOT NULL default: an UPDATE that predates this field could still
-	// have written a NULL into it, and scanning that straight into a string
-	// fails the whole query rather than the one channel.
+	// effort_mappings 列有 NOT NULL 默认值，仍用 NullString 扫描：早于这个
+	// 字段的 UPDATE 仍可能写入 NULL，直接扫描进 string 会让整条查询失败，而
+	// 不只是那一个渠道。
 	var effortMappings sql.NullString
 	err := row.Scan(&upstream.ID, &upstream.Name, &upstream.BaseURL, &apiKey,
 		&upstream.ModelNames, &upstream.ModelPrefixes, &upstream.ModelMappings,
@@ -82,8 +80,8 @@ func scanUpstreamRow(row interface{ Scan(...any) error }) (models.UpstreamRow, e
 	return upstream, nil
 }
 
-// RowToUpstreamOut converts a row into its API shape, leaving the runtime health
-// fields at their neutral defaults for the caller to fill in.
+// RowToUpstreamOut 把一行转成 API 的形式，运行时健康字段先取中性的默认值，由
+// 调用方填入实际值。
 func RowToUpstreamOut(row *models.UpstreamRow) (models.UpstreamOut, error) {
 	modelNames, err := parseJSONArray(row.ModelNames)
 	if err != nil {
@@ -134,8 +132,7 @@ func RowToUpstreamOut(row *models.UpstreamRow) (models.UpstreamOut, error) {
 	return out, nil
 }
 
-// EnabledBeforeArchive is what unarchiving a row would restore, nil while it
-// is not archived.
+// EnabledBeforeArchive 返回取消归档时会恢复的启用状态，没归档时为 nil。
 func EnabledBeforeArchive(row *models.UpstreamRow) *bool {
 	if row.Archived != 1 {
 		return nil
@@ -192,19 +189,17 @@ func ListUpstreams(ctx context.Context, db *sql.DB) ([]models.UpstreamOut, error
 }
 
 func ListEnabledUpstreams(ctx context.Context, db *sql.DB) ([]models.UpstreamRow, error) {
-	// An archived channel must not route, even if some older code path left
-	// enabled at 1. This is the query the proxy picks candidates from.
+	// 归档的渠道不能参与路由，即使某条旧代码路径把 enabled 留成了 1。代理就从这
+	// 条查询里选候选渠道。
 	return queryUpstreamRows(ctx, db,
 		"SELECT "+upstreamColumns+" FROM upstreams WHERE enabled = 1 AND archived = 0"+
 			routableKeys+" ORDER BY priority DESC, id ASC")
 }
 
-// SetUpstreamArchived parks a channel out of routing, or puts it back.
+// SetUpstreamArchived 让渠道退出路由，或者让它回来。
 //
-// Parking one turns it off and remembers what it was, so a channel that was
-// already disabled comes back disabled when unarchived. Without the memory,
-// unarchiving would switch on every channel it touched, including ones an
-// operator had taken out of service for their own reasons.
+// 归档会停用渠道并记下原来的状态，所以原本就停用的渠道，取消归档后仍是停用。不
+// 记的话，取消归档会启用它碰到的每个渠道，包括管理员另有原因停用的。
 func SetUpstreamArchived(ctx context.Context, db *sql.DB, id int64, archived bool) (models.UpstreamOut, error) {
 	if err := setArchived(ctx, db, id, archived); err != nil {
 		return models.UpstreamOut{}, err
@@ -212,12 +207,10 @@ func SetUpstreamArchived(ctx context.Context, db *sql.DB, id int64, archived boo
 	return reloadUpstreamOut(ctx, db, id)
 }
 
-// setArchived is SetUpstreamArchived's write, for callers inside a transaction.
+// setArchived 是 SetUpstreamArchived 的写入部分，供已在事务里的调用方使用。
 func setArchived(ctx context.Context, db Queryer, id int64, archived bool) error {
-	// Each statement only touches a row not already in the requested state, so
-	// a repeat is a no-op. Without that, archiving twice recorded the parked
-	// channel's enabled=0 as its previous state, and unarchiving a channel that
-	// was never archived switched it off.
+	// 每条语句只改还不在目标状态的行，重复执行什么都不做。否则归档两次会把已
+	// 归档渠道的 enabled=0 记成原来的状态，对从未归档的渠道取消归档会把它停用。
 	var query string
 	if archived {
 		query = `UPDATE upstreams
@@ -237,7 +230,7 @@ func setArchived(ctx context.Context, db Queryer, id int64, archived bool) error
 	return nil
 }
 
-// GetUpstream returns ok=false when no row carries the id.
+// GetUpstream 在没有这个 id 的行时返回 ok=false。
 func GetUpstream(ctx context.Context, db Queryer, id int64) (models.UpstreamRow, bool, error) {
 	row := db.QueryRowContext(ctx, "SELECT "+upstreamColumns+" FROM upstreams WHERE id = ?", id)
 	upstream, err := scanUpstreamRow(row)
@@ -262,11 +255,10 @@ func GetUpstreamByName(ctx context.Context, db *sql.DB, name string) (models.Ups
 	return upstream, true, nil
 }
 
-// encodedCollections holds the JSON-backed columns of one channel, ready to bind.
+// encodedCollections 是一个渠道以 JSON 存储的各列，可直接绑定。
 //
-// They travel as a struct rather than as a run of same-typed return values
-// because every one of them is a string: a pair swapped at a call site would
-// compile, and would quietly store a channel's headers as its model list.
+// 用结构体传递，不用一串同类型的返回值，因为它们全是 string：调用处弄反两个照样
+// 能编译，渠道的请求头就悄悄存成了模型列表。
 type encodedCollections struct {
 	Names          string
 	Prefixes       string
@@ -275,7 +267,7 @@ type encodedCollections struct {
 	Headers        string
 }
 
-// encodeUpstreamCollections serializes the JSON-backed columns.
+// encodeUpstreamCollections 序列化以 JSON 存储的各列。
 func encodeUpstreamCollections(input *models.UpstreamIn) (encodedCollections, error) {
 	encoded := encodedCollections{}
 	encode := func(value any) (string, error) {
@@ -313,9 +305,8 @@ func boolToInt64(value bool) int64 {
 	return 0
 }
 
-// CreateUpstream creates a channel or replaces an existing namesake in place.
-// Configuration, keys and groups all come from input. A missing timeout stores
-// 0, so requests follow the service default when they run.
+// CreateUpstream 新建渠道，已有同名渠道时原地替换。配置、Key 和分组全部取自
+// input。超时缺失时存 0，请求执行时再用服务的默认值。
 func CreateUpstream(ctx context.Context, db *sql.DB, input *models.UpstreamIn) (models.UpstreamOut, error) {
 	var timeout float64
 	if input.TimeoutSeconds != nil {
@@ -359,8 +350,8 @@ func CreateUpstream(ctx context.Context, db *sql.DB, input *models.UpstreamIn) (
 		return models.UpstreamOut{}, apperr.Database(err)
 	}
 
-	// Membership commits with the channel, so a channel can never exist without
-	// belonging to a group and therefore being unreachable.
+	// 分组归属与渠道一起提交，不会出现渠道存在却不属于任何分组、因而谁也
+	// 用不了的情况。
 	if err := ReplaceUpstreamGroups(ctx, tx, id, input.GroupIDs); err != nil {
 		return models.UpstreamOut{}, err
 	}
@@ -368,17 +359,15 @@ func CreateUpstream(ctx context.Context, db *sql.DB, input *models.UpstreamIn) (
 		return models.UpstreamOut{}, err
 	}
 
-	// An imported archived channel is never visible unarchived, so it never
-	// routes between the insert and the archiving.
+	// 导入的已归档渠道从不以未归档的状态出现，所以在插入和归档之间也不会参与路由。
 	if input.Archived != nil && *input.Archived {
 		if err := setArchived(ctx, tx, id, true); err != nil {
 			return models.UpstreamOut{}, err
 		}
 	}
 
-	// Read back inside the transaction, so the response describes the channel
-	// this call created rather than what a concurrent edit had made of it by
-	// the time the read ran.
+	// 在事务里回读，响应描述的就是这次调用建的渠道，而不是读取时已被并发编辑
+	// 改过的样子。
 	row, ok, err := GetUpstream(ctx, tx, id)
 	if err != nil {
 		return models.UpstreamOut{}, err
@@ -400,8 +389,8 @@ func CreateUpstream(ctx context.Context, db *sql.DB, input *models.UpstreamIn) (
 	return out, nil
 }
 
-// createKeys is the key list a new channel starts with: keys as given, or the
-// older single api_key as its one key.
+// createKeys 返回新渠道的初始 Key 列表：给了 keys 就照用，否则把旧的单个
+// api_key 当作唯一的一把。
 func createKeys(input *models.UpstreamIn) []models.UpstreamKeyIn {
 	if input.Keys != nil {
 		return *input.Keys
@@ -428,11 +417,9 @@ func UpdateUpstream(ctx context.Context, db *sql.DB, id int64, input *models.Ups
 	}
 	defer tx.Rollback()
 
-	// The fields this edit does not carry are read inside the transaction that
-	// writes them back. Reading them before it meant a save could carry a value
-	// another edit had already replaced — restoring an API key that had just
-	// been cleared, because the form that did not mention the key still wrote
-	// the one it had loaded.
+	// 这次编辑没带的字段，在写回它们的事务里读取。以前在事务之前读，保存时可能
+	// 带上已被另一次编辑换掉的值：表单没有提到 Key，却把先前读到的那把写了回去，
+	// 刚清掉的 Key 就又回来了。
 	existing, ok, err := GetUpstream(ctx, tx, id)
 	if err != nil {
 		return models.UpstreamOut{}, err
@@ -446,16 +433,15 @@ func UpdateUpstream(ctx context.Context, db *sql.DB, id int64, input *models.Ups
 		timeout = *input.TimeoutSeconds
 	}
 
-	// Unarchived first, so the enabled below is the one that sticks rather than
-	// the one unarchiving restores.
+	// 先取消归档，最终留下的才是下面写的 enabled，而不是取消归档恢复的那个。
 	if input.Archived != nil && !*input.Archived {
 		if err := setArchived(ctx, tx, id, false); err != nil {
 			return models.UpstreamOut{}, err
 		}
 	}
 
-	// An archived channel stays off whatever the edit says, as archiving
-	// guarantees; unarchiving restores what it was.
+	// 归档的渠道不管编辑里怎么写都保持停用，这是归档的保证；取消归档时恢复
+	// 原来的状态。
 	_, err = tx.ExecContext(ctx, `UPDATE upstreams
         SET name = ?, base_url = ?,
             model_names = ?, model_prefixes = ?, model_mappings = ?,
@@ -473,7 +459,7 @@ func UpdateUpstream(ctx context.Context, db *sql.DB, id int64, input *models.Ups
 	if err := ReplaceUpstreamGroups(ctx, tx, id, input.GroupIDs); err != nil {
 		return models.UpstreamOut{}, err
 	}
-	// Keys the edit does not mention stay as they are.
+	// 编辑里没提到 Key 时，Key 保持原样。
 	switch {
 	case input.ClearAPIKey:
 		err = replaceUpstreamKeys(ctx, tx, id, nil)
@@ -486,7 +472,7 @@ func UpdateUpstream(ctx context.Context, db *sql.DB, id int64, input *models.Ups
 		return models.UpstreamOut{}, err
 	}
 
-	// Archived last, so it remembers the enabled this edit wrote.
+	// 归档放在最后，记下的才是这次编辑写的 enabled。
 	if input.Archived != nil && *input.Archived {
 		if err := setArchived(ctx, tx, id, true); err != nil {
 			return models.UpstreamOut{}, err
@@ -536,8 +522,8 @@ func reloadUpstreamOut(ctx context.Context, db *sql.DB, id int64) (models.Upstre
 }
 
 func DeleteUpstream(ctx context.Context, db *sql.DB, id int64) (bool, error) {
-	// Finished even if the caller leaves: stopping between the batches and the
-	// delete left the channel standing with part of its history cut away.
+	// 调用方离开也要做完：以前若停在分批解除日志关联与删除渠道之间，渠道还在，
+	// 历史却已断开一部分。
 	ctx = context.WithoutCancel(ctx)
 	if err := detachLogs(ctx, db, "upstream_id", id); err != nil {
 		return false, err

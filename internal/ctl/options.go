@@ -65,8 +65,8 @@ func parse(args []string, stderr io.Writer) (options, []string, error) {
 	f.BoolVar(&o.apply, "apply", false, "apply the configuration/skill plan")
 	f.BoolVar(&o.replace, "replace", false, "allow replacing conflicting configuration values")
 	f.BoolVar(&o.embedToken, "embed-token", false, "store a downstream key in the client configuration")
-	// Standard flag parsing stops at a positional argument. Collect flags so
-	// both 'ctl --server URL status' and 'ctl status --server URL' work.
+	// 标准库的 flag 解析遇到位置参数就停。先把选项收集出来，
+	// 'ctl --server URL status' 和 'ctl status --server URL' 才都能用。
 	var flags, positionals []string
 	for i := 0; i < len(args); i++ {
 		arg := args[i]

@@ -1,7 +1,7 @@
-// Command wildtoken runs the WildToken gateway.
+// Command wildtoken 运行 WildToken 网关。
 //
-// CLI builds on Linux and macOS run in the foreground. The macOS desktop
-// build runs from an application bundle; Windows defaults to a system tray.
+// Linux 和 macOS 的 CLI 版在前台运行。macOS 桌面版从应用程序包启动，Windows
+// 默认进系统托盘。
 package main
 
 import (
@@ -15,11 +15,10 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/app"
 )
 
-// defaultGCPercent halves Go's default heap headroom. The gateway's garbage is
-// mostly request and response bodies; at 100 the heap held about twice the
-// live bodies, so 8 concurrent 22 MiB uploads peaked at 714 MiB, at 50 at
-// 471 MiB, for the same CPU. 100 concurrent small streams pay about a tenth
-// more GC CPU for a fifth less memory. GOGC in the environment still wins.
+// defaultGCPercent 把 Go 默认的堆余量减半。网关产生的垃圾主要是请求和响应正文：
+// 设为 100 时，堆约为存活正文的两倍，8 个 22 MiB 的上传并发时峰值 714 MiB；设为
+// 50 时峰值 471 MiB，CPU 开销相同。100 个小流并发时，GC 占用的 CPU 多约十分
+// 之一，内存少五分之一。环境变量 GOGC 仍然优先。
 const defaultGCPercent = 50
 
 func main() {
@@ -29,7 +28,7 @@ func main() {
 	if handled, code := desktopMain(); handled {
 		os.Exit(code)
 	}
-	// `wildtoken backup` takes one backup beside a running server and exits.
+	// `wildtoken backup` 做一次备份就退出，正在运行的服务不用停。
 	if len(os.Args) > 1 && os.Args[1] == "backup" {
 		os.Exit(runBackup())
 	}
@@ -50,8 +49,7 @@ func runBackup() int {
 	return 0
 }
 
-// runServer starts the gateway and blocks until it stops. It returns the
-// process exit code.
+// runServer 启动网关，一直阻塞到它停止，返回进程退出码。
 func runServer(logToFile bool) int {
 	initLogging(logToFile)
 
@@ -71,8 +69,7 @@ func runServer(logToFile bool) int {
 	return 0
 }
 
-// initLogging sends output to stdout, or to wildtoken.log when no console is
-// attached.
+// initLogging 把日志写到标准输出；没有终端时写到 wildtoken.log。
 func initLogging(logToFile bool) {
 	level := slog.LevelInfo
 	if value := os.Getenv("WILDTOKEN_LOG"); value != "" {
@@ -89,7 +86,7 @@ func initLogging(logToFile bool) {
 
 	file, err := os.OpenFile("wildtoken.log", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
-		// Fall back to stdout, which may be discarded without a console.
+		// 退回标准输出；没有终端时，写到那里的内容可能会丢掉。
 		slog.SetDefault(slog.New(slog.NewTextHandler(os.Stdout, options)))
 		slog.Error("failed to open wildtoken.log; falling back to stdout", "error", err)
 		return

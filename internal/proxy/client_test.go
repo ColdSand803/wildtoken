@@ -42,8 +42,8 @@ func TestStreamingChatRequestIncludesUsageAndPreservesOptions(t *testing.T) {
 	}
 }
 
-// Some SDKs write every unset option as null. Decoded, that is a nil map, and
-// the write that followed panicked and dropped the connection.
+// 有些 SDK 把没设的选项都写成 null。解码出来是 nil map，以前接着往里写就 panic，
+// 连接也跟着断了。
 func TestANullStreamOptionsStillRequestsUsage(t *testing.T) {
 	prepared := PrepareUpstreamBody([]byte(`{"model":"m","stream":true,"stream_options":null}`),
 		nil, "chat/completions", nil)
@@ -122,14 +122,14 @@ func assertUsage(t *testing.T, usage TokenUsage, want map[string]any) {
 	}
 }
 
-// A buffered stream is read like a live one: the input message_start reported
-// survives a message_delta that only carries the output.
+// 整段缓冲的流和实时流读法相同：message_start 报过的输入，遇到只带输出的
+// message_delta 也要留住。
 func TestBufferedStreamUsageMergesSplitReports(t *testing.T) {
 	body := []byte(`data: {"type":"message_start","message":{"usage":` +
 		`{"input_tokens":40,"cache_read_input_tokens":60,"output_tokens":1}}}` + "\n\n" +
 		`data: {"type":"message_delta","usage":{"output_tokens":9}}` + "\n\n")
 
-	// Anthropic's input is residual, so the cache read adds to it.
+	// Anthropic 的输入只算没命中缓存的部分，所以要加上缓存读取。
 	assertUsage(t, ExtractUsage(body, "text/event-stream"), map[string]any{
 		"prompt": int32(100), "completion": int32(9), "total": int32(109),
 		"prompt_cached": int32(60),
@@ -141,8 +141,8 @@ func TestExtractsUsageFromCodexResponsesCompletionEvent(t *testing.T) {
 
 `)
 
-	// OpenAI Responses and Codex report input/output as already complete, with
-	// the cache and reasoning fields as subsets.
+	// OpenAI Responses 和 Codex 报的输入、输出已经是全量，缓存和思考字段只是
+	// 其中的一部分。
 	assertUsage(t, ExtractUsage(response, "text/event-stream"), map[string]any{
 		"prompt": int32(99424), "completion": int32(440), "total": int32(99864),
 		"prompt_cached": int32(12000), "cache_creation": nil,
@@ -151,11 +151,11 @@ func TestExtractsUsageFromCodexResponsesCompletionEvent(t *testing.T) {
 }
 
 func TestOpenAIChatCompletionsUsageKeepsDetailsAsSubsets(t *testing.T) {
-	// Official OpenAI Chat Completions:
-	//   prompt_tokens includes cached_tokens
-	//   completion_tokens includes reasoning_tokens
-	//   total_tokens = prompt + completion, authoritative when present
-	// Details must never be added into the main columns.
+	// OpenAI 官方的 Chat Completions：
+	//   prompt_tokens 已含 cached_tokens
+	//   completion_tokens 已含 reasoning_tokens
+	//   total_tokens = prompt + completion，给了就以它为准
+	// 明细绝不能再加进主列。
 	body := []byte(`{"usage":{"prompt_tokens":2006,"completion_tokens":300,"total_tokens":2306,
         "prompt_tokens_details":{"cached_tokens":1920,"cache_write_tokens":80},
         "completion_tokens_details":{"reasoning_tokens":128}}}`)
@@ -177,8 +177,8 @@ func TestOpenAIResponsesUsageDoesNotDoubleCountCachedOrReasoning(t *testing.T) {
 	})
 }
 
-// LiteLLM answers in OpenAI's shape and adds Anthropic's cache fields beside
-// it. prompt_tokens already includes the cache, so it is not added again.
+// LiteLLM 按 OpenAI 的格式应答，旁边再附上 Anthropic 的缓存字段。prompt_tokens
+// 已经含缓存，不能再加一遍。
 func TestLiteLLMUsageKeepsOpenAIsInclusivePrompt(t *testing.T) {
 	body := []byte(`{"usage":{"prompt_tokens":12012,"completion_tokens":5,"total_tokens":12017,
         "prompt_tokens_details":{"cached_tokens":12000},
@@ -191,11 +191,11 @@ func TestLiteLLMUsageKeepsOpenAIsInclusivePrompt(t *testing.T) {
 }
 
 func TestAggregatesAnthropicStyleInputWithoutAddingThinking(t *testing.T) {
-	// Official Anthropic:
+	// Anthropic 官方：
 	//   input  = input_tokens + cache_creation + cache_read
-	//   output = output_tokens, with thinking already included
+	//   output = output_tokens，已含思考部分
 	//   total  = input + output
-	// A top-level thinking_tokens, if a proxy emits one, is detail only.
+	// 代理若在顶层给出 thinking_tokens，那也只是明细。
 	body := []byte(`{"usage":{"input_tokens":100,"output_tokens":40,
         "cache_creation_input_tokens":20,"cache_read_input_tokens":30,"thinking_tokens":15}}`)
 
@@ -207,7 +207,7 @@ func TestAggregatesAnthropicStyleInputWithoutAddingThinking(t *testing.T) {
 }
 
 func TestNestedThinkingTokensAreBreakdownNotAddedTwice(t *testing.T) {
-	// output_tokens_details.thinking_tokens is a subset of output_tokens.
+	// output_tokens_details.thinking_tokens 是 output_tokens 的一部分。
 	body := []byte(`{"usage":{"input_tokens":100,"output_tokens":503,
         "cache_creation_input_tokens":50,"cache_read_input_tokens":25,
         "output_tokens_details":{"thinking_tokens":312}}}`)
@@ -312,12 +312,12 @@ func TestChannelHeadersOverrideDownstreamAndGeneratedCredentialsCaseInsensitivel
 			t.Errorf("%s = %q, want %q", name, headers[name], want)
 		}
 	}
-	// A placeholder naming an absent header contributes nothing.
+	// 占位符指向的请求头不存在时，不产生任何头。
 	if _, present := headers["x-missing"]; present {
 		t.Error("an unresolved placeholder produced a header")
 	}
 
-	// Names are normalized, so no case-duplicate key can reach the upstream.
+	// 头名统一成小写，上游不会收到只差大小写的重复头。
 	authorizationKeys := 0
 	for name := range headers {
 		if strings.EqualFold(name, "authorization") {
@@ -329,9 +329,8 @@ func TestChannelHeadersOverrideDownstreamAndGeneratedCredentialsCaseInsensitivel
 	}
 }
 
-// A stored override of Accept-Encoding, or one copying the client's, is
-// ignored: usage is read from the body text, which the transport would not
-// decompress.
+// 渠道里存的 Accept-Encoding 覆盖一律忽略，照抄客户端的也一样：用量要从正文文本
+// 里读，而传输层不会替我们解压。
 func TestAnAcceptEncodingOverrideIsIgnored(t *testing.T) {
 	downstream := http.Header{}
 	downstream.Set("accept-encoding", "gzip, br")
@@ -369,7 +368,7 @@ func TestHeaderOverrideValidationRejectsAmbiguousOrTransportHeaders(t *testing.T
 		}
 	}
 
-	// A well-formed override is still accepted.
+	// 格式正确的覆盖照常接受。
 	if err := ValidateHeaderOverrides(map[string]string{
 		"X-Trace": "value", "X-Copy": "{client_header:X-Request-Id}",
 	}); err != nil {
@@ -377,8 +376,8 @@ func TestHeaderOverrideValidationRejectsAmbiguousOrTransportHeaders(t *testing.T
 	}
 }
 
-// The client a caller declares is for the gateway's log. The upstream sees the
-// user-agent alone, which the declaration usually contradicts.
+// 调用方声明的客户端只供网关记日志。上游只看得到 user-agent，声明的内容往往和
+// 它矛盾。
 func TestADeclaredClientIsNotForwarded(t *testing.T) {
 	downstream := http.Header{}
 	downstream.Set("user-agent", "pi/1.9.0")
@@ -454,7 +453,7 @@ func TestObservationExtractsTerminalMetadataAfterTheSnapshotLimit(t *testing.T) 
 		observation.observeChunk(chunk, measure)
 	}
 
-	// Metadata is still read from events that fall past the snapshot limit.
+	// 落在快照上限之后的事件，元数据照样要读出来。
 	if len(capture.bytes) != 8 {
 		t.Errorf("captured %d bytes, want the 8-byte limit", len(capture.bytes))
 	}
@@ -511,7 +510,7 @@ func TestObservationDiscardsAndRecoversFromAnOversizedEventLine(t *testing.T) {
 		t.Error("an oversized line was buffered")
 	}
 
-	// The next newline ends the discarded line, and observation resumes.
+	// 下一个换行结束这条丢弃的行，之后继续观察。
 	observation.observeChunk([]byte("\ndata: [DONE]\n\n"), measure)
 	if observation.lineOverflow {
 		t.Error("the overflow guard did not reset")
@@ -524,8 +523,7 @@ func TestObservationDiscardsAndRecoversFromAnOversizedEventLine(t *testing.T) {
 	}
 }
 
-// Only data: and event: lines are read, so any other line, a whole JSON body
-// included, passes through without being buffered.
+// 只读 data: 和 event: 行，其他行不缓冲、直接放过，哪怕是一整段 JSON 正文。
 func TestObservationIgnoresLinesThatCannotMatter(t *testing.T) {
 	measure := func() int32 { return 1 }
 	body := []byte(`{"id":"msg","content":"` + strings.Repeat("x", 1<<20) + `"}`)
@@ -538,8 +536,8 @@ func TestObservationIgnoresLinesThatCannotMatter(t *testing.T) {
 		}
 	}
 
-	// A data: line split before its colon, or after leading space Unicode
-	// counts, is still read; a comment and an id: line are not.
+	// data: 行在冒号之前切开，或者切在开头的 Unicode 空白之后，都照样读得到；
+	// 注释行和 id: 行不读。
 	for _, chunks := range [][]string{
 		{"da", "ta: {\"type\":\"message_stop\"}\n\n"},
 		{"\u00a0", "data: {\"type\":\"message_stop\"}\n\n"},
@@ -568,9 +566,8 @@ func TestBufferedSSEBodiesAreWalkedWithoutCopyingThem(t *testing.T) {
 		`{"input_tokens":11,"output_tokens":7,"total_tokens":18}}}`
 	tokenEvent := `data: {"type":"response.output_text.delta","delta":"hi"}`
 
-	// The body is walked in place now, so the line boundaries themselves are
-	// what a rewrite could get wrong: a trailing newline, none at all, and the
-	// CRLF an upstream behind a proxy tends to emit.
+	// 现在就地遍历正文，重写时容易弄错的就是行边界：末尾有换行、没有换行，以及
+	// 代理后面的上游常发的 CRLF。
 	for name, body := range map[string]string{
 		"trailing newline":    tokenEvent + "\n\n" + usageEvent + "\n\n",
 		"no trailing newline": tokenEvent + "\n\n" + usageEvent,
@@ -587,7 +584,7 @@ func TestBufferedSSEBodiesAreWalkedWithoutCopyingThem(t *testing.T) {
 		})
 	}
 
-	// An empty body must not be mistaken for a line.
+	// 空正文不能当成一行。
 	if usage := ExtractUsage(nil, "text/event-stream"); usage.TotalTokens != nil {
 		t.Errorf("an empty body reported usage %v", usage.TotalTokens)
 	}
@@ -597,10 +594,9 @@ func TestBufferedSSEBodiesAreWalkedWithoutCopyingThem(t *testing.T) {
 }
 
 func TestAnUnusableUsageFigureIsReportedAbsentRatherThanSubstituted(t *testing.T) {
-	// The quota counter reads whatever lands here. A negative total is skipped
-	// as "no usage" and buys free tokens; saturating to the maximum instead
-	// would spend a token's entire budget on one malformed report and persist
-	// it. Neither is a count anyone asked for.
+	// 额度计数器照着这里的数扣。总数为负会当成「没有用量」跳过，token 就白用了；
+	// 改成截到最大值，一份坏报告就能花光令牌的全部额度，还会写进库里。两种数
+	// 都不该记。
 	for name, body := range map[string]string{
 		"beyond int32": `{"usage":{"prompt_tokens":1e30,"completion_tokens":5}}`,
 		"negative":     `{"usage":{"prompt_tokens":-1,"completion_tokens":5}}`,
@@ -616,7 +612,7 @@ func TestAnUnusableUsageFigureIsReportedAbsentRatherThanSubstituted(t *testing.T
 		})
 	}
 
-	// A figure that does fit is still read normally.
+	// 不越界的数照常读取。
 	usage := ExtractUsage([]byte(`{"usage":{"prompt_tokens":11,"completion_tokens":7}}`),
 		"application/json")
 	if usage.PromptTokens == nil || *usage.PromptTokens != 11 {
@@ -674,9 +670,8 @@ func TestEffortMappingLeavesUnmappedAndUnconfiguredRequestsAlone(t *testing.T) {
 	}
 }
 
-// A rewrite must not cost the request the rest of the object it was found in:
-// dropping thinking or budget_tokens would change what the upstream is asked to
-// do, for the sake of translating one field beside them.
+// 改写思考强度时，所在对象的其余字段不能丢：只为翻译一个字段，就丢掉旁边的
+// thinking 或 budget_tokens，等于改了交给上游的任务。
 func TestEffortMappingKeepsTheSiblingsOfTheEffortItRewrites(t *testing.T) {
 	body := []byte(`{"model":"m","thinking":{"type":"adaptive"},` +
 		`"output_config":{"effort":"max","verbosity":"low"}}`)
@@ -703,8 +698,7 @@ func TestEffortMappingKeepsTheSiblingsOfTheEffortItRewrites(t *testing.T) {
 	}
 }
 
-// A client that states its effort twice must not reach the upstream with the two
-// disagreeing, because which one the upstream reads is its own business.
+// 客户端在两处写了思考强度，转给上游时两处必须一致：上游读哪一处是它自己的事。
 func TestEffortMappingRewritesEveryEffortARequestStates(t *testing.T) {
 	body := []byte(`{"reasoning_effort":"max","output_config":{"effort":"max"}}`)
 
@@ -735,9 +729,8 @@ func TestEffortMappingsFromRowSkipsTheEmptyColumn(t *testing.T) {
 	}
 }
 
-// The log has to be able to say what the upstream was actually asked for, or a
-// channel that rewrites max into xhigh leaves behind a record claiming the
-// request ran at max — the one effort that never reached anyone.
+// 日志要能说清实际向上游要的是什么强度。否则渠道把 max 改写成 xhigh，留下的记录
+// 却说按 max 跑的，而 max 恰恰是谁也没收到的那个。
 func TestPrepareRequestRecordsBothTheRequestedAndTheForwardedEffort(t *testing.T) {
 	body := []byte(`{"model":"m","output_config":{"effort":"max"}}`)
 
@@ -787,8 +780,7 @@ func TestPrepareRequestRecordsBothTheRequestedAndTheForwardedEffort(t *testing.T
 	}
 }
 
-// A request that names no effort must not gain one in the log just because the
-// channel carries a mapping table.
+// 请求没写思考强度，就不能只因渠道配了映射表，让日志里凭空多出一个。
 func TestPrepareRequestLeavesBothEffortsUnsetWhenTheRequestNamesNone(t *testing.T) {
 	upstream := models.UpstreamRow{
 		ID: 1, Name: "channel", BaseURL: "https://api.example.test",
@@ -960,8 +952,8 @@ func TestPrepareRequestSnapshotsKeepDownstreamAndUpstreamHeadersSeparate(t *test
 	}
 }
 
-// A generated image and its usage share one event. A large image pushed the
-// line past the buffer and the usage was discarded with it.
+// 生成的图片和它的用量在同一个事件里。图片一大，这一行就超出缓冲，以前用量也
+// 跟着丢了。
 func TestTheUsageOfAnOversizedEventIsStillRead(t *testing.T) {
 	image := strings.Repeat("A", maxSSEEventBytes+1024)
 	stream := []byte(`data: {"type":"image_generation.completed","b64_json":"` + image +

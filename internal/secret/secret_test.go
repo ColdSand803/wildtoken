@@ -57,8 +57,8 @@ func TestAnEmptyValueStaysEmpty(t *testing.T) {
 	}
 }
 
-// faketoken stores base64(nonce ‖ ciphertext) under sha256(ENCRYPTION_KEY)
-// with no associated data; with the prefix added it opens here unchanged.
+// faketoken 以 sha256(ENCRYPTION_KEY) 为密钥、没有附加数据，存的是 base64(nonce
+// ‖ ciphertext)；补上前缀，原样就能在这里解开。
 func TestAFaketokenValueOpensWithThePrefixAdded(t *testing.T) {
 	key := sha256.Sum256([]byte("shared passphrase"))
 	block, _ := aes.NewCipher(key[:])
@@ -99,8 +99,7 @@ func TestAKeyFileIsCreatedOnceAndReadBack(t *testing.T) {
 	}
 }
 
-// An empty file is refused rather than read as missing, which would let a new
-// key replace the one that sealed the stored values.
+// 空文件要拒绝，不能当成缺失：那样会让新密钥顶替加密过现有数据的那把。
 func TestAnEmptyKeyFileIsRefused(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "wildtoken.key")
 	os.WriteFile(path, []byte("\n"), 0o600)

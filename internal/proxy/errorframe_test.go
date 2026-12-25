@@ -12,10 +12,10 @@ import (
 	"time"
 )
 
-// bareError is what a relay wrote into a stream it had kept alive.
+// bareError 是中转往自己一直保活的流里直接写的错误。
 const bareError = `{"error":{"message":"upstream error: do request failed","type":"new_api_error","param":"","code":"do_request_failed"}}`
 
-// framed reads a stream through an errorFramer, chunk bytes at a time.
+// framed 通过 errorFramer 读一个流，每次读 chunk 字节。
 func framed(t *testing.T, path, stream string, chunk int) (string, *sseObservation) {
 	t.Helper()
 	observation := &sseObservation{}
@@ -36,8 +36,8 @@ func framed(t *testing.T, path, stream string, chunk int) (string, *sseObservati
 	}
 }
 
-// Each protocol's clients read errors from an event of their own, however the
-// bytes of the bare one were split.
+// 协议不同，客户端读错误的事件也不同；裸错误的字节不管怎么切开，都要变成对应
+// 协议的那个事件。
 func TestABareErrorBecomesAnEventOfTheProtocol(t *testing.T) {
 	cases := []struct {
 		name, path, body, want string
@@ -77,7 +77,7 @@ func TestABareErrorBecomesAnEventOfTheProtocol(t *testing.T) {
 	}
 }
 
-// Whatever is not an error on a line of its own arrives as it was sent.
+// 只有独占一行的错误才改写，其余内容原样送达。
 func TestAnythingButABareErrorPassesUnchanged(t *testing.T) {
 	streams := map[string]string{
 		"braces in events":  "data: {\"a\":\"{\"}\n\n: {\"error\":{}}\n\nevent: x\ndata: {\"error\":{\"message\":\"framed\"}}\n\n",
@@ -97,7 +97,7 @@ func TestAnythingButABareErrorPassesUnchanged(t *testing.T) {
 			}
 		})
 	}
-	// Only so much is held back waiting for the rest of a body.
+	// 等正文剩余部分时，扣住的字节有上限。
 	endless := `{"error":"` + strings.Repeat("x", 2*bareErrorMaxBytes) + `"}`
 	if got, _ := framed(t, "chat/completions", endless, 4<<10); got != endless {
 		t.Errorf("a body past the cap came back changed, %d bytes of %d", len(got), len(endless))
@@ -122,7 +122,7 @@ func TestStreamsPassUnchangedHoweverTheyAreSplit(t *testing.T) {
 	}
 }
 
-// The upstream breaking off is reported after what it sent.
+// 上游中途断开，要在它已发来的内容之后再报告。
 func TestAFailedReadIsReportedAfterTheBytesBeforeIt(t *testing.T) {
 	for _, sent := range []string{"data: 1\n\n", bareError, bareError[:20]} {
 		framer := &errorFramer{
@@ -136,8 +136,8 @@ func TestAFailedReadIsReportedAfterTheBytesBeforeIt(t *testing.T) {
 	}
 }
 
-// Undelivered or not held back at all, a stream ending on a bare error is
-// logged as the failure it is. It was logged as a 200, and its channel credited.
+// 流以裸错误结尾就如实记成失败，不管它没交付出去，还是根本没扣住过。以前记成
+// 200，还给渠道加了健康分。
 func TestABareErrorIsLoggedAsAFailure(t *testing.T) {
 	harness := newProxyHarness(t)
 	server := sseUpstream(t, 0, ": PING\n\n", `{"type":"error",`+bareError[1:])
@@ -173,8 +173,7 @@ func TestABareErrorIsLoggedAsAFailure(t *testing.T) {
 	}
 }
 
-// Too long for the model is the request's own doing: the client is told, and
-// the channel stays in routing.
+// 请求太长、模型装不下，是请求自己的问题：把原因告诉客户端，渠道继续参与路由。
 func TestABareErrorOfTheRequestIsNotCharged(t *testing.T) {
 	harness := newProxyHarness(t)
 	server := sseUpstream(t, time.Millisecond, ": PING\n\n",

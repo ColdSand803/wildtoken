@@ -21,8 +21,8 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/ratelimit"
 )
 
-// proxyRateLimitState extends the shared handler state with the pieces a
-// forwarded request needs: an HTTP client, a log writer, and both limiters.
+// proxyRateLimitState 在共用的处理函数状态上补齐转发请求要用的部件：HTTP
+// 客户端、日志写入器和两个限速器。
 func proxyRateLimitState(t *testing.T) *appstate.State {
 	t.Helper()
 	state := upstreamTestState(t)
@@ -42,8 +42,8 @@ func proxyRateLimitState(t *testing.T) *appstate.State {
 	return state
 }
 
-// proxyRateLimitRouter wires ProxyHandler behind the real downstream auth, so a
-// request travels the same path production traffic does.
+// proxyRateLimitRouter 把 ProxyHandler 接在真正的下游认证后面，请求走的路径和
+// 线上流量一样。
 func proxyRateLimitRouter(state *appstate.State) http.Handler {
 	router := chi.NewRouter()
 	router.Use(middleware.RequireDownstream(state.DB, state.TokenRateLimiter, state.Quotas))
@@ -76,7 +76,7 @@ func createChannel(t *testing.T, state *appstate.State, name, baseURL string,
 	}
 }
 
-// countingUpstream serves a fixed 200 response and counts how often it is hit.
+// countingUpstream 固定回 200，并统计收到几次请求。
 func countingUpstream(t *testing.T) (*httptest.Server, *atomic.Int64) {
 	t.Helper()
 	var hits atomic.Int64
@@ -154,8 +154,7 @@ func TestARateLimitedChannelFailsOverToTheNextCandidate(t *testing.T) {
 	createChannel(t, state, "fallback", fallback.URL, 100, nil)
 	router := proxyRateLimitRouter(state)
 
-	// The first request routes to the higher-priority channel and consumes its
-	// one-request window.
+	// 第一个请求走优先级更高的渠道，用掉它窗口里仅有的一次。
 	if first := sendProxyRequest(router, "caller-token"); first.Code != http.StatusOK {
 		t.Fatalf("first request returned %d: %s", first.Code, first.Body.String())
 	}
@@ -163,7 +162,7 @@ func TestARateLimitedChannelFailsOverToTheNextCandidate(t *testing.T) {
 		t.Fatalf("primary hits = %d, want 1", primaryHits.Load())
 	}
 
-	// The second finds the primary rate-limited and fails over instead of 429ing.
+	// 第二个请求碰上主渠道限速，应当故障切换，而不是回 429。
 	if second := sendProxyRequest(router, "caller-token"); second.Code != http.StatusOK {
 		t.Fatalf("second request returned %d: %s", second.Code, second.Body.String())
 	}
@@ -196,8 +195,8 @@ func TestAllChannelsRateLimitedReturns429(t *testing.T) {
 		t.Errorf("upstream hits = %d, want the refused request never forwarded", hits.Load())
 	}
 
-	// The refusal carries the proxy's own code at the top level and the OpenAI
-	// rate-limit shape inside `error`, mirroring the token-side rejections.
+	// 拒绝响应的顶层是网关自己的错误码，`error` 里是 OpenAI 的限速格式，和令牌
+	// 一侧的拒绝相同。
 	var body struct {
 		Code  string `json:"code"`
 		Error struct {

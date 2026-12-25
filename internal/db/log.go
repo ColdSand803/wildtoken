@@ -15,45 +15,41 @@ import (
 )
 
 const (
-	// logBodyCleanupBatchSize is how many rows one batch clears.
+	// logBodyCleanupBatchSize 是一批清理多少行。
 	//
-	// Clearing deletes a range of body records and flips a flag; no JSON is
-	// parsed. A batch has to outpace a gateway that keeps writing: at eight rows
-	// per 25ms an earlier version cleared about 320 a second, and a busier
-	// gateway then grew the stored bodies without the keep-count policy ever
-	// catching up.
+	// 清理只是按范围删除正文记录，再改一个标志，不解析 JSON。批要够大，才跑得过
+	// 不停写入的网关：旧版本每 25ms 清 8 行，一秒约 320 行，网关再忙一点，存
+	// 下的正文就一直涨，保留条数策略永远追不上。
 	logBodyCleanupBatchSize  int64 = 1000
 	logBodyCleanupBatchPause       = 25 * time.Millisecond
-	// logDeleteBatchSize is how many expired log rows one delete removes.
+	// logDeleteBatchSize 是一次删除多少行过期日志。
 	//
-	// Larger than the body batch because the work per row is a delete rather
-	// than a JSON rewrite, and retention has a whole window to get through.
+	// 比正文那边的批大，因为这里每行只是删除，不用重写 JSON，而且保留期清理要
+	// 处理整整一个窗口。
 	logDeleteBatchSize  int64 = 500
 	logDeleteBatchPause       = 25 * time.Millisecond
-	// actualModelExpression prefers the model actually sent to the upstream.
-	// `model` is retained as a compatibility fallback for logs written before
-	// `upstream_model` was added.
+	// actualModelExpression 优先取实际发给上游的模型。`model` 留作兼容兜底，给
+	// 加入 `upstream_model` 之前写下的日志用。
 	actualModelExpression = "COALESCE(NULLIF(TRIM(upstream_model), ''), NULLIF(TRIM(model), ''))"
 )
 
-// failedRows is a failed request: no status, or one outside 2xx. 499 is the
-// client hanging up, which is its own doing and not counted as a failure.
+// failedRows 是失败的请求：没有状态码，或状态码不是 2xx。499 是客户端自己挂断，
+// 不算失败。
 const failedRows = "(status_code IS NULL OR ((status_code < 200 OR status_code >= 300) AND status_code <> 499))"
 
-// cancelledRows is a request the client hung up on.
+// cancelledRows 是客户端挂断的请求。
 const cancelledRows = "status_code = 499"
 
-// failedStatus is failedRows for one status.
+// failedStatus 按 failedRows 的标准判断单个状态码。
 func failedStatus(status *int32) bool {
 	return status == nil || ((*status < 200 || *status >= 300) && *status != 499)
 }
 
-// countedRows keeps the rows that are requests. A retried row is a failed
-// attempt of a request whose outcome another row records: counted, it made one
-// request with a retry look like two, one of them failed.
+// countedRows 只留下代表请求的行。retried 的行是请求中途失败的一次尝试，请求的
+// 结果记在另一行：把它也计入，重试过一次的请求就像是两个，其中一个还失败了。
 const countedRows = "retried = 0"
 
-// logListColumns is the projection backing RequestLogOut.
+// logListColumns 是 RequestLogOut 对应的查询列。
 const logListColumns = `id, created_at, method, path,
                 downstream_token_id, downstream_token_name,
                 client_ip, client_type, declared_client,
@@ -66,7 +62,7 @@ const logListColumns = `id, created_at, method, path,
                 duration_ms, first_token_ms,
                 error, request_id, retried`
 
-// LogTopWindow is a ranking window accepted by the top-stats endpoint.
+// LogTopWindow 是排行接口接受的统计窗口。
 type LogTopWindow int
 
 const (
@@ -79,7 +75,7 @@ const (
 	LogTopWindowCustom
 )
 
-// ParseLogTopWindow maps a query value onto a window.
+// ParseLogTopWindow 把查询参数的值对应到窗口。
 func ParseLogTopWindow(value string) (LogTopWindow, bool) {
 	switch value {
 	case "today":
@@ -153,8 +149,8 @@ func appendLogTimePredicate(query *strings.Builder, args []any, window LogTopWin
 		query.WriteString("created_at >= ? AND created_at < ?")
 		args = append(args, startAt, endAt)
 	case LogTopWindowToday:
-		// A caller that knows the operator's zone passes the start of their day;
-		// without one, "today" is the server's.
+		// 知道管理员时区的调用方会传入当地今天的起点；没传时，「今天」按
+		// 服务器的时区算。
 		if startAt == "" {
 			fmt.Fprintf(query, "created_at >= %s", window.cutoffExpression())
 		} else {
@@ -171,19 +167,17 @@ func appendLogTimePredicate(query *strings.Builder, args []any, window LogTopWin
 	return args, nil
 }
 
-// detachLogBatch bounds one pass of detachLogs.
+// detachLogBatch 限定 detachLogs 一轮最多处理多少行。
 const detachLogBatch = 5000
 
-// detachLogs clears one row's references from request_logs in short
-// transactions, ahead of deleting that row.
+// detachLogs 在删除某一行之前，先用一串短事务清掉 request_logs 里指向它的引用。
 //
-// ON DELETE SET NULL does the same inside the DELETE, as one statement holding
-// the write lock throughout: 0.9s per 300k logs on a desktop. Past the
-// five-second busy timeout an edit made meanwhile fails as "database is
-// locked"; past the log writer's fifteen-second deadline a batch of logs is
-// lost. The DELETE afterwards only has what arrived in between left to clear.
+// ON DELETE SET NULL 也会做这件事，但它在 DELETE 里用一条语句做完，全程占着
+// 写锁：桌面机上每 30 万条日志要 0.9 秒。超过 5 秒的 busy_timeout，期间的编辑会
+// 以 "database is locked" 失败；超过日志写入器的 15 秒期限，就丢掉一批日志。先
+// 清过一遍，随后的 DELETE 只剩这期间新到的要清。
 //
-// column is one of this package's own column names, never caller input.
+// column 是本包自己的列名，绝不来自调用方的输入。
 func detachLogs(ctx context.Context, database *sql.DB, column string, id int64) error {
 	query := fmt.Sprintf(`UPDATE request_logs SET %[1]s = NULL
         WHERE id IN (SELECT id FROM request_logs WHERE %[1]s = ? LIMIT ?)`, column)
@@ -202,7 +196,7 @@ func detachLogs(ctx context.Context, database *sql.DB, column string, id int64) 
 	}
 }
 
-// LogFilter narrows a log listing. A nil field means the filter is not applied.
+// LogFilter 缩小日志列表的范围，字段为 nil 表示不用这项筛选。
 type LogFilter struct {
 	UpstreamID   *int64
 	UpstreamName *string
@@ -214,7 +208,7 @@ type LogFilter struct {
 	ClientType   *string
 }
 
-// appendFilters adds the WHERE fragments and their bind values.
+// appendFilters 追加 WHERE 片段和对应的绑定值。
 func (f LogFilter) appendFilters(query *strings.Builder, args []any) []any {
 	if f.UpstreamID != nil {
 		query.WriteString(" AND upstream_id = ?")
@@ -262,8 +256,8 @@ func (f LogFilter) appendFilters(query *strings.Builder, args []any) []any {
 	return args
 }
 
-// logClientTypesQuery reads one index entry per client type: each step seeks
-// the first type after the last one found, instead of reading every row.
+// logClientTypesQuery 每种客户端类型只读一条索引项：每一步直接定位到上一个类型
+// 之后的第一个类型，不用读每一行。
 const logClientTypesQuery = `WITH RECURSIVE seen(client_type) AS (
         SELECT MIN(client_type) FROM request_logs
         UNION ALL
@@ -271,8 +265,8 @@ const logClientTypesQuery = `WITH RECURSIVE seen(client_type) AS (
         FROM seen WHERE seen.client_type IS NOT NULL)
     SELECT client_type FROM seen WHERE client_type IS NOT NULL`
 
-// LogClientTypes lists the client types the logs hold, in name order: what the
-// log page's client filter offers, e.g. ["axonhub", "claude", "pi"].
+// LogClientTypes 按名称顺序列出日志里有过的客户端类型，也就是日志页客户端筛选的
+// 选项，如 ["axonhub", "claude", "pi"]。
 func LogClientTypes(ctx context.Context, database *sql.DB) ([]string, error) {
 	rows, err := database.QueryContext(ctx, logClientTypesQuery)
 	if err != nil {
@@ -294,7 +288,7 @@ func LogClientTypes(ctx context.Context, database *sql.DB) ([]string, error) {
 	return types, nil
 }
 
-// LogCursor is the keyset position a page continues from.
+// LogCursor 是键集（keyset）分页的位置，下一页从这里接着取。
 type LogCursor struct {
 	CreatedAt string
 	ID        int64
@@ -349,18 +343,16 @@ func scanLogListRow(row interface{ Scan(...any) error }) (models.RequestLogOut, 
 	return entry, nil
 }
 
-// LogQueryTimeout bounds how long one log listing may run.
+// LogQueryTimeout 限制一次日志列表查询最长能跑多久。
 //
-// The status and search filters cannot use an index: status_code has none, and
-// the search matches substrings anywhere in the field. LIMIT bounds the
-// rows returned, not the rows examined, so a filter matching little or nothing
-// reads the whole table — holding one of the few pooled connections while the
-// proxy path waits for one. The deadline turns that into an error the operator
-// sees rather than a stall the gateway absorbs.
+// 状态筛选和搜索用不了索引：status_code 没有索引，搜索则在字段的任意位置匹配
+// 子串。LIMIT 限的是返回的行数，不是检查的行数，所以命中极少或没有命中的筛选会
+// 读完整张表。连接池里本来就没几个连接，它占住一个，代理路径就得等。有了期限，
+// 管理员看到的是报错，而不是网关跟着停顿。
 const LogQueryTimeout = 10 * time.Second
 
-// ListLogs returns one page, newest first. A cursor takes precedence over the
-// offset, so a page boundary stays stable while new rows arrive.
+// ListLogs 返回一页日志，最新的在前。游标优先于 offset，新日志不断写入时，页的
+// 边界也不会变。
 func ListLogs(ctx context.Context, database *sql.DB, limit, offset int32,
 	cursor *LogCursor, filter LogFilter) ([]models.RequestLogOut, error) {
 	ctx, cancel := context.WithTimeout(ctx, LogQueryTimeout)
@@ -401,8 +393,8 @@ func ListLogs(ctx context.Context, database *sql.DB, limit, offset int32,
 	return entries, nil
 }
 
-// GetLogDetail returns one log with its captured payloads, or ok=false. A row
-// that belongs to a request with several attempts lists them all.
+// GetLogDetail 返回一条日志和采集到的载荷，找不到时 ok=false。所属请求有多次
+// 尝试时，把它们全部列出。
 func GetLogDetail(ctx context.Context, database *sql.DB, logID int64) (models.RequestLogDetailOut, bool, error) {
 	var detail models.RequestLogDetailOut
 	row := database.QueryRowContext(ctx,
@@ -421,7 +413,7 @@ func GetLogDetail(ctx context.Context, database *sql.DB, logID int64) (models.Re
 		if err != nil {
 			return detail, false, err
 		}
-		// One row is the whole request; there is no chain to show.
+		// 只有一行时它就是整个请求，没有尝试链可展示。
 		if len(attempts) > 1 {
 			detail.Attempts = attempts
 		}
@@ -431,7 +423,7 @@ func GetLogDetail(ctx context.Context, database *sql.DB, logID int64) (models.Re
 		logbody.SlotDownstreamRequest, logbody.SlotUpstreamRequest,
 		logbody.SlotUpstreamResponse, logbody.SlotDownstreamResponse)
 	if err != nil || !found {
-		// Not found here means the log was deleted between the two reads.
+		// 走到这里才找不到，说明日志在两次读取之间删掉了。
 		return detail, false, err
 	}
 	detail.DownstreamRequest = snapshots[logbody.SlotDownstreamRequest]
@@ -441,7 +433,7 @@ func GetLogDetail(ctx context.Context, database *sql.DB, logID int64) (models.Re
 	return detail, true, nil
 }
 
-// LogSnapshotField names one of the four captured payloads.
+// LogSnapshotField 指明采集到的四份载荷中的哪一份。
 type LogSnapshotField string
 
 const (
@@ -451,7 +443,7 @@ const (
 	LogSnapshotDownstreamResponse LogSnapshotField = "downstream_response"
 )
 
-// ParseLogSnapshotField maps a URL segment onto a field, or ok=false.
+// ParseLogSnapshotField 把 URL 里的一段对应到字段，认不出时 ok=false。
 func ParseLogSnapshotField(name string) (LogSnapshotField, bool) {
 	switch field := LogSnapshotField(name); field {
 	case LogSnapshotDownstreamRequest, LogSnapshotUpstreamRequest,
@@ -461,7 +453,7 @@ func ParseLogSnapshotField(name string) (LogSnapshotField, bool) {
 	return "", false
 }
 
-// snapshotSlots places each field in a stored body record.
+// snapshotSlots 给出每个字段在正文记录里的位置。
 var snapshotSlots = map[LogSnapshotField]int{
 	LogSnapshotDownstreamRequest:  logbody.SlotDownstreamRequest,
 	LogSnapshotUpstreamRequest:    logbody.SlotUpstreamRequest,
@@ -469,12 +461,11 @@ var snapshotSlots = map[LogSnapshotField]int{
 	LogSnapshotDownstreamResponse: logbody.SlotDownstreamResponse,
 }
 
-// GetLogSnapshot returns one captured payload, or ok=false when the log is
-// missing. A log without that payload is found with a nil snapshot.
+// GetLogSnapshot 返回一份采集到的载荷，日志不存在时 ok=false。日志在、但没有这
+// 份载荷时，算找到，快照为 nil。
 //
-// The console opens a log with its metadata already in hand and fetches each
-// payload as the reader asks for it, so this reads only the chunks that
-// payload needs instead of all four bodies.
+// 控制台打开一条日志时已经有了元数据，载荷是看到哪份才取哪份，所以这里只读那
+// 一份需要的块，不读全部四份正文。
 func GetLogSnapshot(ctx context.Context, database *sql.DB, logID int64, field LogSnapshotField) (json.RawMessage, bool, error) {
 	slot, ok := snapshotSlots[field]
 	if !ok {
@@ -487,24 +478,23 @@ func GetLogSnapshot(ctx context.Context, database *sql.DB, logID int64, field Lo
 	return snapshots[slot], true, nil
 }
 
-// topRanking is one ranking of a window's facts: grouped by key, ordered by
-// metric. Channels group by upstream_id so renamed or same-named channels stay
-// apart; models by the name that went upstream.
+// topRanking 是对窗口内统计数据的一种排行：按 key 分组，按 metric 排序。渠道按
+// upstream_id 分组，改过名或重名的渠道不会混在一起；模型按发往上游的名称分组。
 type topRanking struct {
-	// key is the facts column ranked by; empty values are left out.
+	// key 是排行所依据的统计列，空值不计。
 	key, keyEmpty string
-	// name is the label shown; metric what the ranking counts.
+	// name 是显示的名称；metric 是排行所计的量。
 	name, metric string
-	// latency adds average duration and error rate (the request ranking of
-	// models). exposeID surfaces upstream_id as id (channel rankings).
+	// latency 附加平均耗时和错误率（模型的请求数排行用）。exposeID 把
+	// upstream_id 作为 id 返回（渠道排行用）。
 	latency, exposeID bool
 }
 
-// channelNameAggregate prefers a channel's stored name, else "#<id>".
+// channelNameAggregate 优先用渠道存下的名称，没有则用 "#<id>"。
 const channelNameAggregate = "MAX(CASE WHEN upstream_name <> '' THEN upstream_name ELSE '#' || upstream_id END)"
 
-// topRankings: models count requests, channels every attempt they took, and
-// token rankings every token spent.
+// topRankings：模型按请求数排，渠道按接到的全部尝试排，token 排行则按花掉的全部
+// token 排。
 var topRankings = [4]topRanking{
 	{key: "model", keyEmpty: "''", name: "MAX(model)", metric: "SUM(requests)", latency: true},
 	{key: "upstream_id", keyEmpty: "0", name: channelNameAggregate, metric: "SUM(attempts)", exposeID: true},
@@ -512,26 +502,25 @@ var topRankings = [4]topRanking{
 	{key: "upstream_id", keyEmpty: "0", name: channelNameAggregate, metric: "SUM(total_tokens)", exposeID: true},
 }
 
-// TopLogStats ranks models and channels by request count and token usage.
+// TopLogStats 按请求数和 token 用量给模型和渠道排行。
 func TopLogStats(ctx context.Context, database *sql.DB, window LogTopWindow, limit int64) (models.RequestLogTopStatsOut, error) {
 	return topLogStats(ctx, database, window, "", "", limit)
 }
 
-// TopLogStatsRange ranks logs in a window the caller resolved: a custom
-// interval, or "today" from the operator's own midnight.
+// TopLogStatsRange 在调用方算好的窗口内给日志排行：自定义区间，或者从管理员当地
+// 零点开始的「今天」。
 func TopLogStatsRange(ctx context.Context, database *sql.DB, window LogTopWindow,
 	startAt, endAt string, limit int64) (models.RequestLogTopStatsOut, error) {
 	return topLogStats(ctx, database, window, startAt, endAt, limit)
 }
 
-// TopLogStatsCustom ranks logs in the half-open UTC interval [startAt, endAt).
+// TopLogStatsCustom 在 UTC 半开区间 [startAt, endAt) 内给日志排行。
 func TopLogStatsCustom(ctx context.Context, database *sql.DB, startAt, endAt string,
 	limit int64) (models.RequestLogTopStatsOut, error) {
 	return topLogStats(ctx, database, LogTopWindowCustom, startAt, endAt, limit)
 }
 
-// topLogStats reads stats_hourly for the window's whole hours and the logs for
-// the part hours at its edges.
+// topLogStats 对窗口里的整小时读 stats_hourly，两端不足一小时的部分读日志。
 func topLogStats(ctx context.Context, database *sql.DB, window LogTopWindow,
 	startAt, endAt string, limit int64) (models.RequestLogTopStatsOut, error) {
 	limit = min(max(limit, 1), 20)
@@ -614,14 +603,14 @@ func topItems(ctx context.Context, database *sql.DB, span statsSpan, ranking top
 	return items, nil
 }
 
-// CleanupMetricsRecorder is the metrics subset log cleanup reports to.
+// CleanupMetricsRecorder 是日志清理要用到的那部分指标上报接口。
 type CleanupMetricsRecorder interface {
 	RecordSlowDBOperation()
 	RecordCleanupBatch(rowsCleared uint64)
 }
 
-// ClearOldLogBodies drops stored bodies beyond the newest keepCount rows,
-// working in bounded batches so the write lock is never held for long.
+// ClearOldLogBodies 清掉最新 keepCount 行之外的正文，分成有上限的小批执行，写锁
+// 不会占太久。
 func ClearOldLogBodies(ctx context.Context, database *sql.DB, keepCount int64,
 	recorder CleanupMetricsRecorder) (uint64, error) {
 	var totalAffected uint64
@@ -645,21 +634,19 @@ func ClearOldLogBodies(ctx context.Context, database *sql.DB, keepCount int64,
 
 		select {
 		case <-ctx.Done():
-			// Shutdown, not completion. Reported as such so the cleanup pass
-			// does not record a successful run it did not finish.
+			// 这是关停，不是做完。照实上报，清理流程才不会把没做完的一次记为成功。
 			return totalAffected, ctx.Err()
 		case <-time.After(logBodyCleanupBatchPause):
 		}
 	}
 }
 
-// clearOldLogBodiesBatch drops the bodies of up to batchSize of the oldest rows
-// outside the newest keepCount that still have them.
+// clearOldLogBodiesBatch 在最新的 keepCount 行之外，从最旧的开始，清掉最多
+// batchSize 行还留着的正文。
 //
-// The window is counted on the partial index of rows with bodies, by id: the
-// keepCount-th newest of them is the threshold, and everything below it goes.
-// Dropping a row's bodies deletes its body record, which frees the space once
-// CollectLogChunks takes the chunks only it listed; the metadata stays.
+// 窗口按 id 在部分索引上数，这个索引只含仍有正文的行：其中第 keepCount 新的
+// 那一行是阈值，比它旧的都要清。清掉一行的正文就是删除它的正文记录，等
+// CollectLogChunks 回收了只有它列过的块，空间才释放；元数据保留。
 func clearOldLogBodiesBatch(ctx context.Context, database *sql.DB, keepCount, batchSize int64) (uint64, error) {
 	tx, err := database.BeginTx(ctx, nil)
 	if err != nil {
@@ -673,7 +660,7 @@ func clearOldLogBodiesBatch(ctx context.Context, database *sql.DB, keepCount, ba
        ORDER BY request_log_id DESC
        LIMIT 1 OFFSET ?`, keepCount-1).Scan(&threshold)
 	if errors.Is(err, sql.ErrNoRows) {
-		// Fewer rows than the window holds.
+		// 行数还不到窗口的大小。
 		return 0, nil
 	}
 	if err != nil {
@@ -694,7 +681,7 @@ func clearOldLogBodiesBatch(ctx context.Context, database *sql.DB, keepCount, ba
 		return 0, nil
 	}
 
-	// Every row in [first, last] is below the threshold, so a range is exact.
+	// [first, last] 里的每一行都低于阈值，按范围删除不多不少。
 	if _, err := tx.ExecContext(ctx,
 		"DELETE FROM request_log_bodies WHERE request_log_id BETWEEN ? AND ?", first, last); err != nil {
 		return 0, apperr.Database(err)
@@ -709,11 +696,10 @@ func clearOldLogBodiesBatch(ctx context.Context, database *sql.DB, keepCount, ba
 	return uint64(count), nil
 }
 
-// ReclaimFreePages returns free SQLite pages to the filesystem when incremental
-// auto-vacuum is enabled.
+// ReclaimFreePages 在启用增量 auto-vacuum 时，把 SQLite 的空闲页还给文件系统。
 //
-// Existing databases need one full VACUUM after switching from NONE to
-// INCREMENTAL; until then this safely acts as a no-op.
+// 已有的库从 NONE 改成 INCREMENTAL 之后，要做一次完整的 VACUUM 才生效；在那之前
+// 这里什么都不做，可以放心调用。
 func ReclaimFreePages(ctx context.Context, database *sql.DB, maxPages uint32) (uint64, error) {
 	if maxPages == 0 {
 		return 0, nil
@@ -749,18 +735,14 @@ func ReclaimFreePages(ctx context.Context, database *sql.DB, maxPages uint32) (u
 	return uint64(before - after), nil
 }
 
-// DeleteOldLogs drops logs past the retention window in bounded batches.
+// DeleteOldLogs 分批删除超过保留期的日志，每批有上限。
 //
-// Deleting the whole window in one statement held the write lock for as long as
-// that took, and the amount waiting is not bounded by anything the gateway
-// controls: enabling retention for the first time, or shortening it from ten
-// years to a week, presents every row at once. Meanwhile every proxied request's
-// log write — and the quota increment it carries — queues behind it. Batching
-// puts an upper bound on how long any one transaction can block them, at the
-// cost of taking several to finish, which nothing depends on.
+// 原先用一条语句删完所有过期日志，删多久就占多久写锁，而积压多少行不由网关控制：
+// 第一次启用保留期，或者从十年缩到一周，所有行会一次涌来。这期间每个代理请求的
+// 日志写入，连同它带的额度累加，都排在后面等。分批之后，单个事务挡住它们的时间
+// 有了上限；代价是要好几个事务才删完，但没有什么依赖一次删完。
 //
-// The payload rows go with their parent through ON DELETE CASCADE, so only the
-// parents are named here.
+// 载荷行通过 ON DELETE CASCADE 随父行一起删除，所以这里只写父表。
 func DeleteOldLogs(ctx context.Context, database *sql.DB, retentionDays int64) error {
 	for {
 		affected, err := deleteOldLogsBatch(ctx, database, retentionDays, logDeleteBatchSize)
@@ -771,10 +753,9 @@ func DeleteOldLogs(ctx context.Context, database *sql.DB, retentionDays int64) e
 			return nil
 		}
 
-		// Yield the write lock between batches so a proxied request's log does
-		// not wait out the whole cleanup. A cancellation is reported: taken as
-		// done, the caller went on to queries the cancellation failed, and a
-		// shutdown was logged as a cleanup error.
+		// 两批之间让出写锁，代理请求的日志就不用等整个清理结束。取消要上报：
+		// 原先当成做完了，调用方接着跑后面的查询，查询又因取消而失败，关停就
+		// 记成了清理错误。
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -783,8 +764,7 @@ func DeleteOldLogs(ctx context.Context, database *sql.DB, retentionDays int64) e
 	}
 }
 
-// deleteOldLogsBatch removes up to batchSize expired rows and reports how many
-// it deleted.
+// deleteOldLogsBatch 删除最多 batchSize 行过期日志，返回删了几行。
 func deleteOldLogsBatch(ctx context.Context, database *sql.DB,
 	retentionDays, batchSize int64) (int64, error) {
 	result, err := database.ExecContext(ctx, `DELETE FROM request_logs
@@ -803,9 +783,8 @@ func deleteOldLogsBatch(ctx context.Context, database *sql.DB,
 	return affected, nil
 }
 
-// LogAttempts lists the rows of the request logID belongs to, oldest first,
-// itself included. A request that took one attempt, and a row from outside the
-// proxy path, have nothing to list.
+// LogAttempts 列出 logID 所属请求的各行，从旧到新，包括它自己。只尝试过一次的
+// 请求，以及不经代理路径写入的行，没有可列的。
 func LogAttempts(ctx context.Context, database *sql.DB, logID int64) ([]models.RequestLogOut, error) {
 	var requestID sql.NullInt64
 	err := database.QueryRowContext(ctx,
@@ -824,8 +803,8 @@ func LogAttempts(ctx context.Context, database *sql.DB, logID int64) ([]models.R
 	return []models.RequestLogOut{}, nil
 }
 
-// requestAttempts lists the rows of one request in the order they were written:
-// its failed attempts, then the row that records how it ended.
+// requestAttempts 按写入顺序列出一个请求的各行：先是失败的尝试，最后是记录请求
+// 结局的那一行。
 func requestAttempts(ctx context.Context, database *sql.DB, requestID int64) ([]models.RequestLogOut, error) {
 	rows, err := database.QueryContext(ctx, "SELECT "+logListColumns+
 		" FROM request_logs WHERE request_id = ? ORDER BY id LIMIT 50", requestID)

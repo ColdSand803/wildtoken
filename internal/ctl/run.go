@@ -1,4 +1,4 @@
-// Package ctl implements the wildtokenctl command line.
+// Package ctl 实现 wildtokenctl 命令行。
 package ctl
 
 import (
@@ -14,7 +14,7 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/client"
 )
 
-// Version is injected by release builds.
+// Version 由发布构建注入。
 var Version = "dev"
 
 func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {

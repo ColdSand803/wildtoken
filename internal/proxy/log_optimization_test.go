@@ -38,7 +38,7 @@ func TestLiveRateSeedsAndKeepsTheInclusiveCutoff(t *testing.T) {
 	add(now-60, 200, 13)
 	add(now, 200, 17)
 	check(now, []persistedLogRecord{record(now, 200, 17)}, 2, 30)
-	// Only the incoming batch, not the database, is consulted on advance.
+	// 窗口往前推进时只看传入的这一批，不再查数据库。
 	add(now+1, 201, 19)
 	add(now+1, 502, 99)
 	add(now+1, 200, 23)

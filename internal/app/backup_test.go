@@ -21,8 +21,8 @@ func touch(t *testing.T, path string, age time.Duration) {
 	os.Chtimes(path, when, when)
 }
 
-// A new backup lands under its stamped name and the oldest go, past keep; the
-// directory's other files, a stray .db among them, are left alone.
+// 新备份以带时间戳的名字落盘，超出 keep 的最旧几份删掉；目录里的其他文件不动，
+// 包括一个无关的 .db。
 func TestABackupIsKeptAndTheOldestPruned(t *testing.T) {
 	database, _, _ := legacyDatabase(t)
 	dir := t.TempDir()

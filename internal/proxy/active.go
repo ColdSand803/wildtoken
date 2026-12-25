@@ -9,26 +9,23 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/models"
 )
 
-// ActiveSnapshotLimit bounds one snapshot of the in-flight set.
+// ActiveSnapshotLimit 限制一次在途请求快照的条数。
 //
-// The console shows the newest requests first, and a page of them is already
-// more than an operator reads. A gateway under load can hold far more open at
-// once, and serializing all of them once a second per viewer is work nobody
-// asked for.
+// 控制台先显示最新的请求，一页就已超出管理员会看的量。负载高时网关同时在途的
+// 请求可能远多于此，每秒为每个查看者全部序列化一遍，是没人需要的开销。
 const ActiveSnapshotLimit = 200
 
-// ActiveRegistry holds the requests currently being proxied.
+// ActiveRegistry 保存正在代理的请求。
 //
-// It is the only view of a request between arrival and its committed log row,
-// which for a streaming answer is the whole time anyone cares about it. Nothing
-// here is persisted: a restart loses the set, which is correct, because a
-// restart also ends every request in it.
+// 请求从到达到日志行提交，这段时间只能在这里看到它；流式回答值得关注的时间全在
+// 这一段。这里什么都不持久化，重启会丢掉整个集合。这样没有问题，因为重启也会
+// 结束其中的所有请求。
 type ActiveRegistry struct {
 	mu      sync.Mutex
 	nextID  int64
 	entries map[int64]*ActiveRequest
-	// version advances on every mutation, so a subscriber can tell "nothing
-	// changed" from "everything changed" without diffing snapshots.
+	// version 每次改动都递增，订阅者不用比对快照，就能分清「什么都没变」和
+	// 「全都变了」。
 	version uint64
 }
 
@@ -36,9 +33,8 @@ func NewActiveRegistry() *ActiveRegistry {
 	return &ActiveRegistry{entries: map[int64]*ActiveRequest{}}
 }
 
-// ActiveRequest is one registered request. Every field is read under the
-// registry's lock, because the proxy goroutine writes them while a console
-// connection reads them.
+// ActiveRequest 是一个已登记的请求。所有字段都在登记表的锁内读取：代理
+// goroutine 写它们的同时，控制台连接在读。
 type ActiveRequest struct {
 	registry  *ActiveRegistry
 	id        int64
@@ -65,16 +61,16 @@ type ActiveRequest struct {
 	released                bool
 }
 
-// Begin registers a request and returns the handle its proxying updates.
+// Begin 登记一个请求，返回代理过程中用来更新它的句柄。
 //
-// A nil registry returns a nil handle, and every handle method tolerates one,
-// so a caller assembled without a registry needs no branch of its own.
+// 登记表为 nil 时返回 nil 句柄，句柄的所有方法都容忍 nil，所以没装登记表的
+// 调用方不必另写分支。
 func (r *ActiveRegistry) Begin(method, path string) *ActiveRequest {
 	return r.BeginCancelable(method, path, nil)
 }
 
-// BeginCancelable registers a request with the function that interrupts it.
-// A nil registry returns a nil handle, and every handle method tolerates one.
+// BeginCancelable 登记一个请求，并附上用来中断它的函数。登记表为 nil 时返回 nil
+// 句柄，句柄的所有方法都容忍 nil。
 func (r *ActiveRegistry) BeginCancelable(method, path string, cancel context.CancelFunc) *ActiveRequest {
 	if r == nil {
 		return nil
@@ -98,20 +94,17 @@ func (r *ActiveRegistry) BeginCancelable(method, path string, cancel context.Can
 	return request
 }
 
-// ActiveSnapshot is one reading of the in-flight set.
+// ActiveSnapshot 是在途请求集合的一次读数。
 //
-// Total counts everything in flight, while Requests is capped at
-// ActiveSnapshotLimit. A console reporting concurrency has to read the count
-// rather than the length of the list, or a gateway busy enough to overflow the
-// cap would report exactly the cap and stop moving.
+// Total 统计全部在途请求，Requests 最多 ActiveSnapshotLimit 条。控制台显示并发数
+// 要读这个计数，不能数列表长度，否则网关忙到超过上限时，数字会恰好停在上限不动。
 type ActiveSnapshot struct {
 	Version  uint64
 	Total    int
 	Requests []models.ActiveRequestOut
 }
 
-// Snapshot returns the current set, newest first, with the version it was taken
-// at and the true count behind it.
+// Snapshot 返回当前集合，最新的在前，并附上取快照时的版本号和实际总数。
 func (r *ActiveRegistry) Snapshot() ActiveSnapshot {
 	if r == nil {
 		return ActiveSnapshot{}
@@ -125,8 +118,8 @@ func (r *ActiveRegistry) Snapshot() ActiveSnapshot {
 	for _, entry := range r.entries {
 		requests = append(requests, entry.snapshotLocked(now))
 	}
-	// Ties break on the id, which is assigned in arrival order, so two requests
-	// that started in the same second keep a stable order between snapshots.
+	// 时间相同时再按 id 排。id 按到达顺序分配，所以同一秒开始的两个请求，在各次
+	// 快照里顺序保持不变。
 	sort.Slice(requests, func(i, j int) bool {
 		if requests[i].ElapsedMs != requests[j].ElapsedMs {
 			return requests[i].ElapsedMs < requests[j].ElapsedMs
@@ -140,8 +133,7 @@ func (r *ActiveRegistry) Snapshot() ActiveSnapshot {
 	return ActiveSnapshot{Version: r.version, Total: total, Requests: requests}
 }
 
-// Version reports the current mutation counter, for a subscriber deciding
-// whether a resend is warranted.
+// Version 返回当前的改动计数，供订阅者判断有没有必要重发。
 func (r *ActiveRegistry) Version() uint64 {
 	if r == nil {
 		return 0
@@ -151,7 +143,7 @@ func (r *ActiveRegistry) Version() uint64 {
 	return r.version
 }
 
-// Len reports how many requests are in flight.
+// Len 返回在途请求数。
 func (r *ActiveRegistry) Len() int {
 	if r == nil {
 		return 0
@@ -161,7 +153,7 @@ func (r *ActiveRegistry) Len() int {
 	return len(r.entries)
 }
 
-// Cancel interrupts a request that is still registered.
+// Cancel 中断一个仍在登记表里的请求。
 func (r *ActiveRegistry) Cancel(id int64) bool {
 	if r == nil {
 		return false
@@ -205,10 +197,9 @@ func (a *ActiveRequest) snapshotLocked(now time.Time) models.ActiveRequestOut {
 	}
 }
 
-// update applies one mutation under the registry lock and bumps the version.
+// update 在登记表的锁内执行一次改动，并递增版本号。
 //
-// A released handle ignores its late updates rather than resurrecting an entry
-// the console has already been told is gone.
+// 句柄释放后，迟到的更新一律忽略：控制台已得知该条目消失，不能让它重新出现。
 func (a *ActiveRequest) update(mutate func()) {
 	if a == nil {
 		return
@@ -224,7 +215,7 @@ func (a *ActiveRequest) update(mutate func()) {
 	a.registry.version++
 }
 
-// SetDownstreamToken records the caller the request authenticated as.
+// SetDownstreamToken 记录请求通过认证后的调用方。
 func (a *ActiveRequest) SetDownstreamToken(tokenID int64, tokenName string) {
 	a.update(func() {
 		a.downstreamTokenID = &tokenID
@@ -232,7 +223,7 @@ func (a *ActiveRequest) SetDownstreamToken(tokenID int64, tokenName string) {
 	})
 }
 
-// SetClientIP records the caller's address.
+// SetClientIP 记录调用方的地址。
 func (a *ActiveRequest) SetClientIP(address string) {
 	if address == "" {
 		return
@@ -240,12 +231,12 @@ func (a *ActiveRequest) SetClientIP(address string) {
 	a.update(func() { a.clientIP = &address })
 }
 
-// SetClientType records the detected downstream client.
+// SetClientType 记录识别出的下游客户端类型。
 func (a *ActiveRequest) SetClientType(clientType string) {
 	a.update(func() { a.clientType = clientType })
 }
 
-// SetDeclaredClient records the client the caller named in X-Real-Client.
+// SetDeclaredClient 记录调用方在 X-Real-Client 里声明的客户端。
 func (a *ActiveRequest) SetDeclaredClient(name string) {
 	if name == "" {
 		return
@@ -253,7 +244,7 @@ func (a *ActiveRequest) SetDeclaredClient(name string) {
 	a.update(func() { a.declaredClient = &name })
 }
 
-// SetModel records the model the caller asked for.
+// SetModel 记录调用方请求的模型。
 func (a *ActiveRequest) SetModel(model *string) {
 	a.update(func() {
 		a.model = model
@@ -261,13 +252,12 @@ func (a *ActiveRequest) SetModel(model *string) {
 	})
 }
 
-// SetUpstream records the channel this attempt was handed to, counting it.
+// SetUpstream 记录本次尝试交给了哪个渠道，并把尝试次数加一。
 //
-// The count is what makes a retry visible while it is happening: a request that
-// has moved to its third channel looks the same as a slow first attempt without
-// it.
+// 有了次数，重试才能在发生时就看得见：没有它，已经换到第三个渠道的请求，和首次
+// 尝试就很慢的请求看不出区别。
 //
-// The previous attempt's key goes with its channel; SetKey names the new one.
+// 上次尝试的 Key 随渠道一起清掉，新的由 SetKey 写入。
 func (a *ActiveRequest) SetUpstream(upstreamID int64, upstreamName string, forwardModel *string) {
 	a.update(func() {
 		a.upstreamID = &upstreamID
@@ -282,8 +272,7 @@ func (a *ActiveRequest) SetUpstream(upstreamID int64, upstreamName string, forwa
 	})
 }
 
-// SetKey records the channel key this attempt uses: 0 and "" for a channel
-// without keys.
+// SetKey 记录本次尝试使用的渠道 Key；渠道没有 Key 时为 0 和 ""。
 func (a *ActiveRequest) SetKey(keyID int64, keyName string) {
 	a.update(func() {
 		a.upstreamKeyID = keyID
@@ -291,12 +280,10 @@ func (a *ActiveRequest) SetKey(keyID int64, keyName string) {
 	})
 }
 
-// SetReasoningEffort records the effort the caller asked for and the one the
-// channel's mapping rewrote it into.
+// SetReasoningEffort 记录调用方请求的思考强度，以及渠道映射改写后的强度。
 //
-// Both are known once the upstream request has been prepared, which is before
-// the upstream is called — so a request that spends minutes thinking shows the
-// effort it is spending them at, rather than only revealing it afterwards.
+// 上游请求准备好时两者就已确定，那时还没调用上游。所以思考几分钟的请求，在途时
+// 就能看到所用的强度，不必等结束后才知道。
 func (a *ActiveRequest) SetReasoningEffort(request, upstream *string) {
 	a.update(func() {
 		a.reasoningEffort = request
@@ -304,11 +291,10 @@ func (a *ActiveRequest) SetReasoningEffort(request, upstream *string) {
 	})
 }
 
-// Release removes the request from the set. It is safe to call more than once.
+// Release 把请求移出集合，可以重复调用。
 //
-// It must happen after the response has been delivered, not when the upstream
-// answered: a streamed answer is still in flight for as long as it is being
-// written downstream, and that is the part worth watching.
+// 必须在响应送达之后调用，不能在上游应答时就调用：流式回答只要还在写给下游，就
+// 仍然在途，而这一段正是值得看的。
 func (a *ActiveRequest) Release() {
 	if a == nil {
 		return

@@ -39,7 +39,7 @@ func TestRelayRedirectsRemainInsideTheAllowedEndpoints(t *testing.T) {
 				t.Fatal(err)
 			}
 			client := newHTTPClient(models.DefaultRuntimeSettings)
-			// ProxyRequest supplies the relay context consumed by the real client.
+			// ProxyRequest 会带上中转上下文，真实客户端要用到它。
 			_, err = proxy.ProxyRequest(context.Background(), proxy.Deps{
 				HTTPClient:     client,
 				AutoWeight:     proxy.NewAutoWeightManager(),

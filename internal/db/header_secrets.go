@@ -7,8 +7,8 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/secret"
 )
 
-// A map containing a static credential is sealed as a whole. Placeholders
-// contain no credential; damaged JSON remains available for console diagnosis.
+// 只要含有静态凭证，整个 map 就一起加密。占位符里没有凭证；损坏的 JSON 照原样
+// 留着，供控制台排查。
 func hasHeaderSecrets(stored string) bool {
 	var headers map[string]string
 	if json.Unmarshal([]byte(stored), &headers) != nil {

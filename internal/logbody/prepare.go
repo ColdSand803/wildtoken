@@ -2,42 +2,40 @@ package logbody
 
 import "bytes"
 
-// Chunk is a piece of a body on its way to storage.
+// Chunk 是正文切出的一块，正要存入库里。
 type Chunk struct {
 	Hash Hash
-	// Data aliases the body it was cut from.
+	// Data 与切出它的正文共用内存。
 	Data []byte
-	// Codec and Packed hold the stored form. They are filled in only for a
-	// chunk that turned out to be new: most of a resent conversation is stored
-	// already and never needs compressing.
+	// Codec 和 Packed 是入库时的形式，只有确认是新块才填：重发的对话大部分早已
+	// 入库，根本不用压缩。
 	Codec  Codec
 	Packed []byte
 }
 
-// Pack compresses the chunk unless that was already done.
+// Pack 压缩这个块，已经压缩过就跳过。
 func (c *Chunk) Pack() {
 	if c.Packed == nil {
 		c.Codec, c.Packed = Pack(c.Data)
 	}
 }
 
-// PreparedSlot is one snapshot, hashed and cut.
+// PreparedSlot 是算好哈希、切好块的一份快照。
 type PreparedSlot struct {
-	// Snapshot is nil when the row has no such snapshot.
+	// Snapshot 为 nil 表示这一行没有这份快照。
 	Snapshot *Snapshot
 	MetaHash Hash
-	// Chunks hold the captured body bytes, in order.
+	// Chunks 按顺序存放采集到的正文字节。
 	Chunks []*Chunk
 }
 
-// Prepared is a log row's snapshots, ready to store.
+// Prepared 是一行日志的全部快照，可以直接入库。
 type Prepared [SlotCount]PreparedSlot
 
-// Batch cuts the snapshots of one write.
+// Batch 切分一次写入里的各份快照。
 //
-// Rows in a batch often share chunks — consecutive turns of one conversation, a
-// request and its retry — so the batch keeps one *Chunk per distinct hash, and
-// each is compressed at most once.
+// 同一批的行常有相同的块，比如一段对话的相邻几轮、一个请求和它的重试。所以每个
+// 不同的哈希只留一个 *Chunk，最多压缩一次。
 type Batch struct {
 	chunks map[Hash]*Chunk
 	order  []*Chunk
@@ -47,15 +45,14 @@ func NewBatch() *Batch {
 	return &Batch{chunks: map[Hash]*Chunk{}}
 }
 
-// Chunks lists the batch's distinct chunks in the order they were first cut.
+// Chunks 按首次切出的顺序列出这一批里不重复的块。
 func (b *Batch) Chunks() []*Chunk { return b.order }
 
-// Prepare hashes and cuts one row's snapshots.
+// Prepare 为一行日志的快照算哈希并切块。
 //
-// The request pair and the response pair are usually the same snapshot, or
-// the same bytes: an upstream request nothing rewrote, the one response both
-// sides saw. Such a slot reuses its neighbour's hash and chunks instead of
-// hashing the body a second time.
+// 两份请求之间、两份响应之间，往往就是同一份快照，或者字节相同：上游请求没有
+// 改写过，两侧看到的是同一个响应。这样的位置直接用前一个位置的哈希和块，不再对
+// 正文算第二遍哈希。
 func (b *Batch) Prepare(snapshots [SlotCount]*Snapshot) *Prepared {
 	var p Prepared
 	for i, s := range snapshots {
@@ -100,7 +97,7 @@ func (b *Batch) Prepare(snapshots [SlotCount]*Snapshot) *Prepared {
 	return &p
 }
 
-// Record lists the row's bodies with the chunk ids storage assigned.
+// Record 列出这一行的各段正文，块用入库后分到的 id 表示。
 func (p *Prepared) Record(idOf func(*Chunk) int64) Record {
 	var r Record
 	for i := range p {
@@ -123,7 +120,7 @@ func (p *Prepared) Record(idOf func(*Chunk) int64) Record {
 	return r
 }
 
-// hasBytes reports a body with captured bytes to store.
+// hasBytes 判断正文有没有采集到需要存储的字节。
 func hasBytes(body *Body) bool {
 	return body != nil && (body.Kind == KindText || body.Kind == KindBinary) && body.capturedBytes() > 0
 }
@@ -132,7 +129,7 @@ func sameBodyBytes(a, b *Body) bool {
 	return a == b || (a.parts == nil && b.parts == nil && sameBytes(a.Data, b.Data))
 }
 
-// sameBytes compares two bodies, cheaply when they share a buffer.
+// sameBytes 比较两段正文，共用缓冲区时开销很小。
 func sameBytes(a, b []byte) bool {
 	if len(a) != len(b) {
 		return false

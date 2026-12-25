@@ -88,7 +88,7 @@ func TestParseRateLimit(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			// 106752 days overflows a Duration and would wrap the window negative.
+			// 106752 天超出 Duration 的范围，窗口会溢出成负数。
 			name:    "invalid format - window overflows",
 			expr:    "1/106752d",
 			wantErr: true,

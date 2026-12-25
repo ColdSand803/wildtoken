@@ -64,7 +64,7 @@ func redact(value any, headers bool) any {
 }
 
 func encoded(value any, o options) ([]byte, error) {
-	// Normalize structs and RawMessage before applying the same redaction policy.
+	// 先把结构体和 RawMessage 统一成普通的 JSON 值，再套用同一套脱敏规则。
 	raw, err := json.Marshal(value)
 	if err != nil {
 		return nil, err

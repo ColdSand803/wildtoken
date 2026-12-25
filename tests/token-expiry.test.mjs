@@ -40,12 +40,12 @@ test("a blank expiry means never expires, not zero", () => {
 
 test("ambiguous or malformed durations are refused rather than guessed", () => {
   for (const input of [
-    "30", // no unit — 30 days or 30 minutes has no unambiguous answer
-    "1d2d", // the same unit twice
-    "1d3x", // unknown unit
-    "d3", // unit before its number
+    "30", // 没有单位：30 天还是 30 分钟，说不准
+    "1d2d", // 同一单位出现两次
+    "1d3x", // 未知单位
+    "d3", // 单位写在数字前面
     "1d3h junk",
-    "0d", // a zero-length validity is never what anyone means
+    "0d", // 有效期为零，没人会是这个意思
     "tomorrow",
     "-1d",
   ]) {

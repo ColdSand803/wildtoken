@@ -1,4 +1,4 @@
-// Package proxy routes downstream requests onto upstream providers.
+// Package proxy 把下游请求路由到上游提供商。
 package proxy
 
 import (
@@ -9,10 +9,10 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/models"
 )
 
-// MaxHealthScore is the score an upstream holds while it has no recent failures.
+// MaxHealthScore 是上游近期没有失败时的健康分。
 const MaxHealthScore int64 = 100
 
-// AutoWeightPolicy is the runtime-configurable health adjustment policy.
+// AutoWeightPolicy 是可在运行时配置的健康分调整策略。
 type AutoWeightPolicy struct {
 	FailurePenalty    int64
 	SuccessIncrement  int64
@@ -20,7 +20,7 @@ type AutoWeightPolicy struct {
 	RecoveryInterval  time.Duration
 }
 
-// NewAutoWeightPolicy derives the policy from the operator-editable settings.
+// NewAutoWeightPolicy 根据管理员可修改的设置生成策略。
 func NewAutoWeightPolicy(settings *models.RuntimeSettings) AutoWeightPolicy {
 	interval := settings.AutoWeightRecoveryIntervalSeconds
 	if interval < 1 {
@@ -39,7 +39,7 @@ type healthState struct {
 	lastAdjustedAt time.Time
 }
 
-// HealthSnapshot is the routing view of one upstream's health.
+// HealthSnapshot 是路由看到的单个上游的健康状况。
 type HealthSnapshot struct {
 	Score                    int64
 	RoutingWeight            uint64
@@ -47,14 +47,13 @@ type HealthSnapshot struct {
 	RecoveryRemainingSeconds *int64
 }
 
-// AutoWeightManager tracks per-upstream health scores in memory.
+// AutoWeightManager 在内存里记录每个上游的健康分。
 //
-// A missing entry means full health, so an upstream that never fails costs
-// nothing to track and recovered entries are dropped again.
+// 没有条目就是满分，所以从不失败的上游没有任何跟踪开销，恢复到满分的条目也会删掉。
 type AutoWeightManager struct {
 	mu     sync.Mutex
 	states map[int64]*healthState
-	// now is swappable so tests can advance time without sleeping.
+	// now 可以替换，测试不必真的等待就能推进时间。
 	now func() time.Time
 }
 
@@ -65,7 +64,7 @@ func NewAutoWeightManager() *AutoWeightManager {
 	}
 }
 
-// recover credits whole elapsed recovery intervals to the score.
+// recoverHealth 按已经过去的完整恢复周期数给健康分加分。
 func recoverHealth(state *healthState, policy AutoWeightPolicy, now time.Time) {
 	if state.score >= MaxHealthScore || policy.RecoveryIncrement == 0 {
 		return
@@ -104,7 +103,7 @@ func (m *AutoWeightManager) RecordFailure(upstreamID int64, autoWeightEnabled bo
 	recoverHealth(state, policy, now)
 	state.score = max(state.score-policy.FailurePenalty, 0)
 	if policy.FailurePenalty > 0 {
-		// A failure at zero restarts the full recovery interval.
+		// 健康分已为零时再失败，恢复周期从头计起。
 		state.lastAdjustedAt = now
 	}
 	if state.score == MaxHealthScore {
@@ -136,7 +135,7 @@ func (m *AutoWeightManager) RecordSuccess(upstreamID int64, autoWeightEnabled bo
 	}
 }
 
-// Snapshot reports the routing weight an upstream currently earns.
+// Snapshot 返回上游当前应得的路由权重。
 func (m *AutoWeightManager) Snapshot(upstreamID, weight int64, autoWeightEnabled bool, policy AutoWeightPolicy) HealthSnapshot {
 	baseWeight := uint64(max(weight, 0))
 	if !autoWeightEnabled {
@@ -179,14 +178,14 @@ func (m *AutoWeightManager) Snapshot(upstreamID, weight int64, autoWeightEnabled
 	}
 }
 
-// Reset drops an upstream's tracked health, restoring it to full.
+// Reset 丢弃上游的健康记录，恢复为满分。
 func (m *AutoWeightManager) Reset(upstreamID int64) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.states, upstreamID)
 }
 
-// setLastAdjustedAt backdates an entry so tests can exercise time recovery.
+// setLastAdjustedAt 把条目的调整时间改早，供测试检验随时间恢复的逻辑。
 func (m *AutoWeightManager) setLastAdjustedAt(upstreamID int64, lastAdjustedAt time.Time) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

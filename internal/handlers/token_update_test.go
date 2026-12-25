@@ -13,7 +13,7 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/models"
 )
 
-// fullTokenUpdate is a complete token edit, as the console sends one.
+// fullTokenUpdate 是一次完整的令牌编辑，和控制台发出的一样。
 func fullTokenUpdate() map[string]any {
 	return map[string]any{
 		"name": "caller", "description": "", "expires_at": nil, "group_id": 1,
@@ -36,9 +36,8 @@ func putToken(t *testing.T, state *appstate.State, id int64,
 	return response.Code, out
 }
 
-// A token edit that leaves a field out is refused. Absent, each read as its
-// most permissive value: a rename lifted the quota and the model allowlist.
-// The switch the edit form shows is honoured, and absent keeps the state.
+// 令牌编辑缺了字段就拒绝。原先缺的字段一律按最宽松的值处理，改个名就解除了额度
+// 和模型白名单。编辑表单上的开关要照提交的值生效，没带就保持原状。
 func TestATokenEditIsCompleteAndCarriesItsSwitch(t *testing.T) {
 	state := upstreamTestState(t)
 	created, err := db.CreateToken(context.Background(), state.DB, &models.APITokenIn{

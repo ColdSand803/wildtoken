@@ -2,7 +2,7 @@ package models
 
 import "strings"
 
-// ValidResponseID accepts one opaque path segment.
+// ValidResponseID 只接受单个不透明的路径段。
 func ValidResponseID(id string) bool {
 	return id != "" && len(id) <= 512 && id != "." && id != ".." &&
 		!strings.ContainsAny(id, "/\\%?#") && !strings.ContainsFunc(id, func(r rune) bool {
@@ -10,7 +10,7 @@ func ValidResponseID(id string) bool {
 	})
 }
 
-// ResponseRoute binds provider state to the token and account that created it.
+// ResponseRoute 把提供商侧的状态绑定到创建它的令牌和账号。
 type ResponseRoute struct {
 	ResponseID       string
 	TokenID          int64

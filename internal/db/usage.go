@@ -9,7 +9,7 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/apperr"
 )
 
-// UsageTally sums a batch's log rows by UTC hour, for AddUsage.
+// UsageTally 按 UTC 小时汇总一批日志行，供 AddUsage 使用。
 type UsageTally map[int64]*usageHour
 
 type usageHour struct {
@@ -19,10 +19,8 @@ type usageHour struct {
 	tokens    int64
 }
 
-// Add counts one log row written at createdAt. Failure is the overview's
-// test (failedStatus); a 499 counts as cancelled instead. A retried attempt
-// adds its tokens but not a request: the row that ends the request counts
-// that.
+// Add 计入一个写于 createdAt 的日志行。失败的口径与概览相同（failedStatus）；499 则
+// 计为取消。被重试取代的尝试只加 token，不加请求数：请求由结束它的那一行来计。
 func (t UsageTally) Add(createdAt time.Time, status, totalTokens *int32, retried bool) {
 	if retried && (totalTokens == nil || *totalTokens == 0) {
 		return
@@ -49,8 +47,8 @@ func (t UsageTally) Add(createdAt time.Time, status, totalTokens *int32, retried
 	}
 }
 
-// AddUsage folds a tally into usage_hourly. Run it in the transaction that
-// inserts the rows, so the totals move only when the rows commit.
+// AddUsage 把汇总累加进 usage_hourly。要在插入这些行的事务里执行，总数才只在
+// 它们提交时变。
 func AddUsage(ctx context.Context, q Queryer, tally UsageTally) error {
 	for hour, sum := range tally {
 		if _, err := q.ExecContext(ctx, `INSERT INTO usage_hourly
@@ -67,7 +65,7 @@ func AddUsage(ctx context.Context, q Queryer, tally UsageTally) error {
 	return nil
 }
 
-// DailyUsageOut is one day of usage in the reader's zone.
+// DailyUsageOut 是查看者时区里一天的用量。
 type DailyUsageOut struct {
 	Day         string `json:"day"`
 	Requests    int64  `json:"requests"`
@@ -76,12 +74,11 @@ type DailyUsageOut struct {
 	TotalTokens int64  `json:"total_tokens"`
 }
 
-// DailyUsage folds the hours from since onwards into days of a zone offset
-// seconds east of UTC, oldest first. Days without requests are left out.
+// DailyUsage 把 since 起的各小时合并成天，日期按 UTC 以东 offset 秒的时区划分，
+// 从旧到新。没有请求的日子不列出。
 //
-// An hour goes to the day its start falls on, which is exact for whole-hour
-// zones. In a half-hour zone such as +05:30 the hour that straddles midnight
-// lands on the earlier day.
+// 一个小时算在它起点所在的那天，对整小时偏移的时区完全准确。在 +05:30 这类带半
+// 小时的时区，跨午夜的那个小时算在前一天。
 func DailyUsage(ctx context.Context, q Queryer, since, offset int64) ([]DailyUsageOut, error) {
 	rows, err := q.QueryContext(ctx, `SELECT (hour_start + ?) / 86400 AS day,
            SUM(requests), SUM(errors), SUM(cancelled), SUM(total_tokens)
@@ -99,7 +96,7 @@ func DailyUsage(ctx context.Context, q Queryer, since, offset int64) ([]DailyUsa
 		if err := rows.Scan(&day, &out.Requests, &out.Errors, &out.Cancelled, &out.TotalTokens); err != nil {
 			return nil, apperr.Database(err)
 		}
-		// Day 20396 is 2025-11-04.
+		// 第 20396 天是 2025-11-04。
 		out.Day = time.Unix(day*86400, 0).UTC().Format("2006-01-02")
 		days = append(days, out)
 	}
@@ -109,10 +106,9 @@ func DailyUsage(ctx context.Context, q Queryer, since, offset int64) ([]DailyUsa
 	return days, nil
 }
 
-// splitCancelled gives an older usage_hourly its cancelled column, and moves
-// the 499s it had counted as errors there. Adding the column is what marks the
-// move done, so it runs once. Hours whose logs retention already removed keep
-// the errors they had: there is nothing left to recount them from.
+// splitCancelled 给旧的 usage_hourly 加上 cancelled 列，并把原先算作错误的
+// 499 移过去。加上这一列就标志着已经移完，所以只跑一次。日志已按保留期清掉的
+// 小时，错误数保持原样：没有可以重新统计的依据了。
 func splitCancelled(ctx context.Context, database *sql.DB) error {
 	tx, err := database.BeginTx(ctx, nil)
 	if err != nil {
@@ -146,10 +142,9 @@ func splitCancelled(ctx context.Context, database *sql.DB) error {
 	return tx.Commit()
 }
 
-// ensureUsageHourly makes usage_hourly and fills it from the logs on disk, in
-// one transaction so a failed fill leaves no half-counted table behind. It
-// does nothing once the table exists: the fill would count every row again.
-// Logs pruned before the upgrade are gone and stay uncounted.
+// ensureUsageHourly 建 usage_hourly 表，并用磁盘上的日志填充，放在一个事务里，
+// 填充失败不会留下只统计了一半的表。表已存在就什么都不做，再填一次会把每行重复
+// 计入。升级前已清理的日志不在了，不补算。
 func ensureUsageHourly(ctx context.Context, database *sql.DB) error {
 	tx, err := database.BeginTx(ctx, nil)
 	if err != nil {

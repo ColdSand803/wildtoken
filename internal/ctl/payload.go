@@ -17,8 +17,8 @@ var updateFields = map[string]string{
 	"settings update":  "log_body_keep_count log_retention_days log_body_max_bytes max_retries same_upstream_retry_interval_ms auto_weight_failure_penalty auto_weight_success_increment auto_weight_recovery_increment auto_weight_recovery_interval_seconds proxy_enabled proxy_url default_upstream_timeout_seconds image_storage_max_mb dashboard_multiplier revision",
 }
 
-// PUT APIs require complete payloads. Project only writable fields from a fresh
-// read, then apply the caller's patch; omission must not clear a key or group.
+// PUT 接口要求完整的载荷。先重新读一次，只取可写字段，再套上调用方的改动；没
+// 提到的 Key 或分组不能因此清掉。
 func updateBody(ctx context.Context, c *client.Client, command Command, path string, body []byte) ([]byte, error) {
 	fields, updates := updateFields[command.Name]
 	if !updates {

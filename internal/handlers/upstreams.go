@@ -23,16 +23,13 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/proxy"
 )
 
-// Client types for requests the console makes on an operator's behalf.
+// 控制台代管理员发出的请求所用的客户端类型。
 //
-// These share the column with real downstream clients rather than getting a
-// column of their own: the log page's client filter then picks them up for
-// free. A null downstream_token_id would also mark them, but that column is
-// cleared when a token is deleted (ON DELETE SET NULL), so it cannot be trusted
-// as the marker.
+// 它们和真实的下游客户端共用一列，没有单独设列，日志页的客户端筛选因此直接就能
+// 用。downstream_token_id 为空也能标出它们，但删除令牌时这一列会清空（ON DELETE
+// SET NULL），当不了可靠的标记。
 //
-// The log page's filter is a hardcoded list; tests/console-probe-logging.test.mjs
-// holds it to this set.
+// 日志页的筛选是写死的清单，由 tests/console-probe-logging.test.mjs 保证和这里一致。
 const (
 	probeModelTest   = "model-test"
 	probeChannelTest = "channel-test"
@@ -40,7 +37,7 @@ const (
 	probeBalance     = "balance"
 )
 
-// buildProbeURL mirrors the upstream URL rules used by proxied traffic.
+// buildProbeURL 拼接上游 URL 的规则和转发流量一致。
 func buildProbeURL(baseURL, path, query string) string {
 	base := strings.TrimRight(baseURL, "/")
 	suffix := strings.TrimLeft(path, "/")
@@ -54,7 +51,7 @@ func buildProbeURL(baseURL, path, query string) string {
 	return target
 }
 
-// applyRuntimeHealth fills the live health fields of a listed upstream.
+// applyRuntimeHealth 为列表里的渠道填上实时健康字段。
 func applyRuntimeHealth(state *appstate.State, policy proxy.AutoWeightPolicy, item *models.UpstreamOut) {
 	health := state.AutoWeight.Snapshot(item.ID, item.Weight, item.AutoWeightEnabled, policy)
 	item.RuntimeHealthScore = health.Score
@@ -62,7 +59,7 @@ func applyRuntimeHealth(state *appstate.State, policy proxy.AutoWeightPolicy, it
 	item.HealthRecoveryRemainingSeconds = health.RecoveryRemainingSeconds
 }
 
-// parseExtraHeaders decodes a channel's stored header override map.
+// parseExtraHeaders 解码渠道存下的请求头覆盖表。
 func parseExtraHeaders(stored string) (map[string]string, error) {
 	overrides := map[string]string{}
 	if err := json.Unmarshal([]byte(stored), &overrides); err != nil {
@@ -71,8 +68,8 @@ func parseExtraHeaders(stored string) (map[string]string, error) {
 	return overrides, nil
 }
 
-// parseJSONArray decodes a stored list column, naming it in the failure so the
-// operator learns which one is damaged rather than that "something" is.
+// parseJSONArray 解码存着列表的列。失败时写明列名，管理员才知道坏的是哪一列，而
+// 不只是「有东西坏了」。
 func parseJSONArray(stored, column string) ([]string, error) {
 	values := []string{}
 	if err := json.Unmarshal([]byte(stored), &values); err != nil {
@@ -81,7 +78,7 @@ func parseJSONArray(stored, column string) ([]string, error) {
 	return values, nil
 }
 
-// parseJSONMap decodes a stored mapping column.
+// parseJSONMap 解码存着映射的列。
 func parseJSONMap(stored, column string) (map[string]string, error) {
 	values := map[string]string{}
 	if err := json.Unmarshal([]byte(stored), &values); err != nil {
@@ -94,9 +91,8 @@ func validateOverrides(overrides map[string]string) error {
 	if err := proxy.ValidateHeaderOverrides(overrides); err != nil {
 		return apperr.BadRequest(err.Error())
 	}
-	// Refused when saved rather than in ValidateHeaderOverrides, which also runs
-	// per request: a channel already storing one keeps working, the override
-	// ignored.
+	// 放在保存时拒绝，不放进 ValidateHeaderOverrides，因为后者每次请求也会跑：
+	// 已经存了这一项的渠道照常工作，只是忽略这条覆盖。
 	for name := range overrides {
 		if strings.EqualFold(name, "accept-encoding") {
 			return apperr.BadRequest("Header accept-encoding cannot be overridden: " +
@@ -106,9 +102,8 @@ func validateOverrides(overrides map[string]string) error {
 	return nil
 }
 
-// buildChannelRequestHeaders composes headers for channel-related admin
-// requests using the same precedence as normal proxy traffic: the generated
-// channel credential first, configured overrides last.
+// buildChannelRequestHeaders 为渠道相关的管理请求组装请求头，优先级和正常转发
+// 一致：先放生成的渠道凭证，最后应用配置的覆盖。
 func buildChannelRequestHeaders(headers map[string]string, apiKey *string,
 	overrides map[string]string) map[string]string {
 	if headers == nil {
@@ -117,17 +112,16 @@ func buildChannelRequestHeaders(headers map[string]string, apiKey *string,
 	if apiKey != nil && *apiKey != "" {
 		headers["authorization"] = "Bearer " + *apiKey
 	}
-	// Admin-side probes have no downstream request context, so client header
-	// placeholders are skipped while static overrides still apply.
+	// 管理端的探测没有下游请求可参照，所以跳过引用客户端请求头的占位符，固定
+	// 值的覆盖照常应用。
 	proxy.ApplyHeaderOverrides(headers, overrides, nil)
 	return headers
 }
 
-// buildProtocolRequestHeaders composes an inference probe's headers the way the
-// proxy would send them for the same protocol.
+// buildProtocolRequestHeaders 组装推理探测的请求头，和转发同一协议时发出的一致。
 //
-// The Messages API takes the key as x-api-key. Sending it as a Bearer token made
-// a native Anthropic channel fail its test while serving traffic fine.
+// Messages API 用 x-api-key 接收 Key。以前按 Bearer 令牌发送，原生 Anthropic
+// 渠道转发正常，测试却会失败。
 func buildProtocolRequestHeaders(protocol, model string, apiKey *string,
 	overrides map[string]string) map[string]string {
 	headers := protocolHeaders(protocol, model)
@@ -149,8 +143,8 @@ func randomProbeID() string {
 	return base64.RawURLEncoding.EncodeToString(bytes)
 }
 
-// codexModelTestHeaders reproduces what the Codex TUI sends, so a channel that
-// gates on client fingerprinting behaves the same under test as in use.
+// codexModelTestHeaders 复现 Codex TUI 发送的请求头，让按客户端指纹放行的渠道在
+// 测试和实际使用时表现一致。
 func codexModelTestHeaders() map[string]string {
 	requestID := randomProbeID()
 	turnMetadata, err := json.Marshal(map[string]string{
@@ -175,11 +169,10 @@ func codexModelTestHeaders() map[string]string {
 	}
 }
 
-// claudeCLIModelTestHeaders reproduces what the Claude Code CLI sends.
+// claudeCLIModelTestHeaders 复现 Claude Code CLI 发送的请求头。
 //
-// A model name carrying the [1m] suffix is a relay-side alias for the 1M context
-// window, which providers only honor alongside the matching beta header — the
-// CLI itself sends it via ANTHROPIC_BETAS, so the test does the same.
+// 模型名带 [1m] 后缀，是中转侧给 1M 上下文窗口起的别名，提供商只有同时收到
+// 对应的 beta 头才认。CLI 自己通过 ANTHROPIC_BETAS 带上这个头，所以测试也照做。
 func claudeCLIModelTestHeaders(model string) map[string]string {
 	betas := "claude-code-20250219,interleaved-thinking-2025-05-14," +
 		"mid-conversation-system-2026-04-07,effort-2025-11-24"
@@ -207,8 +200,8 @@ func claudeCLIModelTestHeaders(model string) map[string]string {
 	}
 }
 
-// protocolHeaders are the headers a protocol's reference client sends, so a
-// channel that keys off client headers behaves as it would in practice.
+// protocolHeaders 是某个协议的参考客户端发送的请求头，让按客户端请求头区别
+// 对待的渠道表现得和实际使用时一样。
 func protocolHeaders(protocol, model string) map[string]string {
 	switch protocol {
 	case "responses":
@@ -220,9 +213,9 @@ func protocolHeaders(protocol, model string) map[string]string {
 	}
 }
 
-// stripContext1MSuffix removes a trailing [1m] alias from a model id. The
-// beta-header decision in claudeCLIModelTestHeaders still reads the model as
-// typed, so the alias keeps its effect while the id goes upstream clean.
+// stripContext1MSuffix 去掉模型 id 末尾的 [1m] 别名。claudeCLIModelTestHeaders
+// 决定带不带 beta 头时，看的仍是填写时的模型名，所以别名照样生效，发给上游的 id
+// 则不带后缀。
 func stripContext1MSuffix(model string) string {
 	if suffix := strings.ToLower(model[max(0, len(model)-4):]); suffix == "[1m]" {
 		return model[:len(model)-4]
@@ -230,7 +223,7 @@ func stripContext1MSuffix(model string) string {
 	return model
 }
 
-// extractModelIDs reads model ids from the several shapes providers return.
+// extractModelIDs 从各家提供商返回的几种格式里读取模型 id。
 func extractModelIDs(payload json.RawMessage) []string {
 	var source []json.RawMessage
 
@@ -269,42 +262,39 @@ func extractModelIDs(payload json.RawMessage) []string {
 	return ids
 }
 
-// consoleProbe is one outbound request the console makes for an operator.
+// consoleProbe 是控制台代管理员向外发出的一个请求。
 type consoleProbe struct {
 	clientType string
 	method     string
 	url        string
 	headers    map[string]string
 	body       json.RawMessage
-	// upstreamID and upstreamName are absent for the channel form's preview,
-	// which probes a typed-in base URL with no channel row behind it.
+	// upstreamID 和 upstreamName 在渠道表单的预览里为空：预览探测的是手工填写的
+	// base URL，背后没有渠道行。
 	upstreamID   *int64
 	upstreamName *string
-	// keyID and keyName name the channel key the probe signs in with, for the
-	// log row: 0 and "" when there is none to name.
+	// keyID 和 keyName 指明探测用哪把渠道 Key 鉴权，供日志行使用；没有可写的
+	// Key 时为 0 和 ""。
 	keyID   int64
 	keyName string
-	// model is carried only by the model test.
+	// model 只有模型测试才带。
 	model *string
-	// onResponse and onChunk, when set, see the response as it arrives: the
-	// debug page forwards a streamed answer chunk by chunk instead of waiting
-	// for the whole body. Neither changes what is logged.
+	// onResponse 和 onChunk 若有设置，响应一到就会收到：调试页靠它们逐块转发
+	// 流式答复，不必等整个正文到齐。两者都不影响日志记录的内容。
 	onResponse func(status int, headers map[string]string)
 	onChunk    func(chunk []byte)
 }
 
 type probeOutcome struct {
 	status int
-	// headers are unredacted, for callers that build their own preview. The copy
-	// written to the log is redacted by the response snapshot.
+	// headers 没有脱敏，供自己拼预览的调用方使用。写进日志的那份由响应快照脱敏。
 	headers map[string]string
 	body    string
 }
 
-// probeLogPath is the path component of a probe URL, for the log's path column.
+// probeLogPath 取出探测 URL 的路径部分，用于日志的路径列。
 //
-// It falls back to the whole URL when that does not parse: a log row with an
-// odd path beats one with none.
+// URL 解析不了时退回用整个 URL：日志行里的路径古怪一点，也好过没有。
 func probeLogPath(rawURL string) string {
 	parsed, err := url.Parse(rawURL)
 	if err != nil || parsed.Path == "" {
@@ -313,11 +303,10 @@ func probeLogPath(rawURL string) string {
 	return parsed.Path
 }
 
-// sendAndLogProbe performs a console probe and records it in the request log.
+// sendAndLogProbe 执行一次控制台探测，并记入请求日志。
 //
-// Transport failures are logged too, with no status code and the error
-// attached. Leaving those out would drop exactly the case most worth having a
-// record of: the channel that could not be reached at all.
+// 传输失败也记，没有状态码，附上错误。不记的话，漏掉的恰恰是最值得留下记录的
+// 情况：渠道根本连不上。
 func sendAndLogProbe(ctx context.Context, state *appstate.State, probe consoleProbe,
 	timeout time.Duration) (probeOutcome, error) {
 	logBodyMaxBytes := int(state.Runtime.Get().LogBodyMaxBytes)
@@ -341,9 +330,8 @@ func sendAndLogProbe(ctx context.Context, state *appstate.State, probe consolePr
 		}
 	}
 
-	// The bound is on silence, as it is for proxied traffic: every chunk
-	// restarts it. A deadline over the whole exchange cut the debug page's
-	// streams off for running long, where the proxy would have let them finish.
+	// 限制的是没有数据的时长，和转发流量一样：每来一个数据块就重新计时。以前给
+	// 整次交互设截止时间，调试页的流跑得久就会中断，而转发时同样的流能跑完。
 	requestCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	idle := time.AfterFunc(timeout, func() {
@@ -407,16 +395,14 @@ func sendAndLogProbe(ctx context.Context, state *appstate.State, probe consolePr
 		return probeOutcome{}, err
 	}
 
-	// Only an inference probe can have token usage. Running the extractor over a
-	// model list or a billing payload could read unrelated numbers as usage, and
-	// these rows count toward the dashboard's token totals.
+	// 只有推理探测才会有 token 用量。对模型列表或账单载荷做提取，可能把不相干的
+	// 数字当成用量，而这些行会计入看板的 token 总量。
 	var usage proxy.TokenUsage
 	if probe.model != nil {
 		usage = proxy.ExtractUsage(body, headers["content-type"])
 	}
-	// Generated images go to files; the log keeps their paths. The model test
-	// and the debug page are where images get tried out, so this path needs it
-	// as much as the proxy does.
+	// 生成的图像存成文件，日志只留路径。图像生成正是在模型测试和调试页里试用的，
+	// 所以这条路径和转发一样需要这样处理。
 	responseSnapshot := proxy.SnapshotResponse(status, headers, state.Images.Rewrite(body), logBodyMaxBytes)
 
 	entry := newEntry()
@@ -435,7 +421,7 @@ func sendAndLogProbe(ctx context.Context, state *appstate.State, probe consolePr
 	return probeOutcome{status: status, headers: headers, body: string(body)}, nil
 }
 
-// progressReader reports every read that returned data.
+// progressReader 每读到数据就通知一次。
 type progressReader struct {
 	io.Reader
 	onRead func()
@@ -449,8 +435,8 @@ func (r progressReader) Read(buffer []byte) (int, error) {
 	return count, err
 }
 
-// probeError names the idle timeout when it is what ended a probe. The client
-// only reports the cancellation, which reads like the operator gave up.
+// probeError 在探测因空闲超时而结束时点明原因。HTTP 客户端只会说请求已取消，
+// 看上去像是管理员自己放弃了。
 func probeError(parent, request context.Context, err error) error {
 	if parent.Err() != nil {
 		return err
@@ -461,10 +447,9 @@ func probeError(parent, request context.Context, err error) error {
 	return err
 }
 
-// readProbeChunks hands every chunk to onChunk as it arrives and keeps the
-// first maxProbeResponseBytes for the log. Past that the caller still gets the
-// rest: cutting a debug stream short to protect a log snapshot would hide the
-// very answer being debugged.
+// readProbeChunks 每收到一个数据块就交给 onChunk，并留下前
+// maxProbeResponseBytes 字节供日志使用。超出之后，调用方照样收到余下的内容：
+// 为了保护日志快照而截断调试流，反而会藏起正在调试的答复。
 func readProbeChunks(body io.Reader, onChunk func([]byte)) ([]byte, error) {
 	var kept []byte
 	buffer := make([]byte, 32<<10)
@@ -491,12 +476,10 @@ func durationMs(startedAt time.Time) *int32 {
 	return &measured
 }
 
-// probeTimeout bounds a probe by a channel's timeout, never dropping below one
-// second.
+// probeTimeout 用渠道的超时限制探测，最短不低于一秒。
 //
-// Zero means "the service default", as it does to the proxy. Reading it as the
-// one-second floor gave an imported channel's tests a second to answer in while
-// its traffic had five minutes.
+// 零表示「用服务默认值」，和转发时的含义一致。以前把它当成一秒的下限，导入的
+// 渠道测试时只有一秒的答复时间，转发流量却有五分钟。
 func probeTimeout(state *appstate.State, seconds float64) time.Duration {
 	if seconds <= 0 {
 		seconds = state.EffectiveUpstreamTimeoutSeconds()
@@ -504,20 +487,18 @@ func probeTimeout(state *appstate.State, seconds float64) time.Duration {
 	return time.Duration(max(seconds, 1.0) * float64(time.Second))
 }
 
-// billingUsageRange is the window the usage probe asks a provider for.
+// billingUsageRange 是用量探测向提供商查询的时间范围。
 //
-// The intent is "everything", which the endpoint expresses as a date range. It
-// was written as a literal pair ending in 2099, which reads as a date someone
-// chose rather than as the absence of one, and would quietly start excluding
-// usage if this outlived the guess. Anchoring the end to today says what it
-// means and cannot expire.
+// 本意是查「全部」，而接口只能用日期范围表达。以前写死了一对日期，终点在
+// 2099 年，看上去像有人选定的日期，而不是没有终点；如果程序活过了猜测的这一年，
+// 还会悄悄开始漏掉用量。让终点跟着今天走，含义清楚，也不会过期。
 func billingUsageRange() string {
 	const billingEpoch = "2020-01-01"
 	return "start_date=" + billingEpoch +
 		"&end_date=" + time.Now().AddDate(0, 0, 1).Format(time.DateOnly)
 }
 
-// redactHeaderPreview hides credential values in a preview shown to the console.
+// redactHeaderPreview 在给控制台看的预览里隐去凭证的值。
 func redactHeaderPreview(headers map[string]string) map[string]string {
 	preview := make(map[string]string, len(headers))
 	for name, value := range headers {
@@ -530,20 +511,17 @@ func redactHeaderPreview(headers map[string]string) map[string]string {
 	return preview
 }
 
-// maxProbeResponseBytes bounds what a probe reads back from an upstream.
+// maxProbeResponseBytes 限制一次探测从上游读回多少内容。
 //
-// A probe answers a click in the console, and everything done with the body
-// afterwards is a preview measured in hundreds of characters. Reading it without
-// a limit let one click pull an entire upstream response into memory. The
-// preview endpoint takes a base URL straight from the form, so triggering it did
-// not even require a stored channel.
+// 探测由控制台上的一次点击触发，读回的正文之后只用来做几百个字符的预览。以前不
+// 设上限，点一下就可能把上游的整个响应读进内存。预览接口的 base URL 直接来自
+// 表单，触发它甚至不需要先保存渠道。
 const maxProbeResponseBytes = 8 << 20
 
-// truncateRunes bounds a preview string without splitting a rune.
+// truncateRunes 截短预览字符串，不会把一个字符切成两半。
 //
-// It walks the string rather than converting it, because a rune slice of the
-// whole value is a second copy of it — four times its size — paid for before
-// discovering the value is too long to show.
+// 它逐个字符遍历，不先转换：把整个值转成 rune 切片等于多出一份四倍大的副本，而
+// 这时还没发现它长得显示不下。
 func truncateRunes(value string, limit int) string {
 	if limit <= 0 {
 		return ""
@@ -558,7 +536,7 @@ func truncateRunes(value string, limit int) string {
 	return value
 }
 
-// AdminListUpstreams returns every channel with its live health.
+// AdminListUpstreams 返回所有渠道及其实时健康状况。
 func AdminListUpstreams(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		items, err := db.ListUpstreams(r.Context(), state.DB)
@@ -574,7 +552,7 @@ func AdminListUpstreams(state *appstate.State) http.HandlerFunc {
 	}
 }
 
-// AdminGetUpstream returns one channel, including its API key.
+// AdminGetUpstream 返回一个渠道，包括它的 API Key。
 func AdminGetUpstream(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := pathID(r)
@@ -595,11 +573,9 @@ func AdminGetUpstream(state *appstate.State) http.HandlerFunc {
 		health := state.AutoWeight.Snapshot(row.ID, row.Weight,
 			row.AutoWeightEnabled == 1, state.AutoWeightPolicy())
 
-		// A parse failure is reported rather than swallowed. The console fills
-		// the edit form from this response, so decoding a damaged column to an
-		// empty list showed the channel as having no models — and saving that
-		// form wrote the emptiness back, destroying the routing configuration
-		// the operator came to look at.
+		// 解析失败要报错，不能吞掉。控制台用这个响应填充编辑表单，以前把损坏的
+		// 列解码成空列表，渠道看上去就没有模型；保存这张表单又把空值写了回去，
+		// 管理员本来要查看的路由配置就这样毁了。
 		modelNames, err := parseJSONArray(row.ModelNames, "model_names")
 		if err != nil {
 			apperr.WriteError(w, err)
@@ -631,9 +607,8 @@ func AdminGetUpstream(state *appstate.State) http.HandlerFunc {
 			return
 		}
 
-		// The console fills the edit form from this response, so an absent
-		// membership list reads as "no groups" and the form falls back to
-		// default -- silently dropping the channel's real groups on save.
+		// 控制台用这个响应填充编辑表单。缺了所属分组的列表，会读成「没有分组」，
+		// 表单退回默认分组，保存时就悄悄丢掉渠道真正的分组。
 		groupIDs, err := db.ListUpstreamGroupIDs(r.Context(), state.DB, id)
 		if err != nil {
 			apperr.WriteError(w, err)
@@ -674,7 +649,7 @@ func AdminGetUpstream(state *appstate.State) http.HandlerFunc {
 	}
 }
 
-// AdminCreateUpstream adds a channel or overwrites one with the same name.
+// AdminCreateUpstream 新建渠道，已有同名渠道时覆盖它。
 func AdminCreateUpstream(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		input := models.DefaultUpstreamIn()
@@ -706,7 +681,7 @@ func AdminCreateUpstream(state *appstate.State) http.HandlerFunc {
 	}
 }
 
-// AdminUpdateUpstream replaces a channel's configuration.
+// AdminUpdateUpstream 整体替换渠道的配置。
 func AdminUpdateUpstream(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := pathID(r)
@@ -714,7 +689,7 @@ func AdminUpdateUpstream(state *appstate.State) http.HandlerFunc {
 			apperr.WriteError(w, err)
 			return
 		}
-		// Read once, decoded twice: the keys it names, then their values.
+		// 读一次，解码两次：先看写了哪些键，再取它们的值。
 		var body json.RawMessage
 		if err := decodeJSON(w, r, &body); err != nil {
 			apperr.WriteError(w, err)
@@ -725,8 +700,7 @@ func AdminUpdateUpstream(state *appstate.State) http.HandlerFunc {
 			apperr.WriteError(w, apperr.BadRequest("invalid request body: "+err.Error()))
 			return
 		}
-		// A PUT replaces the channel, so a field it leaves out has no value to
-		// keep; it is refused rather than filled with a default.
+		// PUT 会替换整个渠道，缺的字段没有可沿用的值，所以直接拒绝，不用默认值填补。
 		if missing := models.MissingUpstreamFields(fields); len(missing) > 0 {
 			apperr.WriteError(w, apperr.BadRequest("missing fields: "+strings.Join(missing, ", ")))
 			return
@@ -758,7 +732,7 @@ func AdminUpdateUpstream(state *appstate.State) http.HandlerFunc {
 
 		updated, err := db.UpdateUpstream(r.Context(), state.DB, id, &input)
 		if err != nil {
-			// A rename onto another channel's name conflicts with that channel.
+			// 改名撞上别的渠道，和它冲突。
 			if isUniqueViolation(err) {
 				apperr.WriteError(w, apperr.BadRequest("upstream name already exists"))
 				return
@@ -769,8 +743,7 @@ func AdminUpdateUpstream(state *appstate.State) http.HandlerFunc {
 
 		state.ModelsCache.Invalidate()
 		state.Routing.Invalidate()
-		// Toggling automatic weighting, or re-enabling a channel, clears the
-		// health it accumulated while it was configured differently.
+		// 开关自动权重或重新启用渠道时，清掉它在原先配置下积累的健康状况。
 		enabledInput := int64(0)
 		if input.AutoWeightEnabled {
 			enabledInput = 1
@@ -783,7 +756,7 @@ func AdminUpdateUpstream(state *appstate.State) http.HandlerFunc {
 	}
 }
 
-// AdminSetUpstreamEnabled turns a channel on or off.
+// AdminSetUpstreamEnabled 启用或停用渠道。
 func AdminSetUpstreamEnabled(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := pathID(r)
@@ -810,8 +783,8 @@ func AdminSetUpstreamEnabled(state *appstate.State) http.HandlerFunc {
 			apperr.WriteError(w, apperr.NotFound("upstream not found"))
 			return
 		}
-		// Written through, the switch produced a channel both archived and
-		// enabled, which unarchiving then overwrote with the state from before.
+		// 以前直接写入，渠道会变成既归档又启用，等取消归档时，又用归档前的状态
+		// 把它覆盖掉。
 		if existing.Archived == 1 {
 			apperr.WriteError(w, apperr.BadRequest("an archived channel cannot be switched; restore it first"))
 			return
@@ -825,8 +798,7 @@ func AdminSetUpstreamEnabled(state *appstate.State) http.HandlerFunc {
 
 		state.ModelsCache.Invalidate()
 		state.Routing.Invalidate()
-		// Re-enabling gives a channel a clean slate rather than the health it
-		// had when the operator turned it off.
+		// 重新启用的渠道从头积累健康状况，不沿用管理员停用它时的。
 		if enabled {
 			state.AutoWeight.Reset(id)
 		}
@@ -835,11 +807,10 @@ func AdminSetUpstreamEnabled(state *appstate.State) http.HandlerFunc {
 	}
 }
 
-// AdminSetUpstreamArchived parks a channel out of routing, or restores it.
+// AdminSetUpstreamArchived 把渠道归档，使它不参与路由，或者恢复它。
 //
-// It shares SetUpstreamEnabled's invalidation work because it changes who can
-// route. The health reset is unconditional: a channel parked for a week should
-// not come back carrying the failures it accumulated before it went away.
+// 它会改变哪些渠道可以路由，所以要像 SetUpstreamEnabled 那样让缓存失效。健康
+// 状况则无条件重置：搁置了一周的渠道，回来时不该还带着离开前积累的失败。
 func AdminSetUpstreamArchived(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := pathID(r)
@@ -880,7 +851,7 @@ func AdminSetUpstreamArchived(state *appstate.State) http.HandlerFunc {
 	}
 }
 
-// AdminSetUpstreamPriority changes a channel's routing priority.
+// AdminSetUpstreamPriority 修改渠道的路由优先级。
 func AdminSetUpstreamPriority(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := pathID(r)
@@ -920,7 +891,7 @@ func AdminSetUpstreamPriority(state *appstate.State) http.HandlerFunc {
 	}
 }
 
-// AdminDeleteUpstream removes a channel.
+// AdminDeleteUpstream 删除渠道。
 func AdminDeleteUpstream(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := pathID(r)
@@ -945,7 +916,7 @@ func AdminDeleteUpstream(state *appstate.State) http.HandlerFunc {
 	}
 }
 
-// AdminTestUpstream probes a channel with a plain GET.
+// AdminTestUpstream 用普通的 GET 请求探测渠道。
 func AdminTestUpstream(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := pathID(r)
@@ -1031,7 +1002,7 @@ func optionalHeader(headers map[string]string, name string) any {
 	return nil
 }
 
-// AdminTestUpstreamModel sends one inference request through a channel.
+// AdminTestUpstreamModel 通过渠道发送一次推理请求。
 func AdminTestUpstreamModel(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := pathID(r)
@@ -1072,8 +1043,7 @@ func AdminTestUpstreamModel(state *appstate.State) http.HandlerFunc {
 			return
 		}
 
-		// The Claude Code CLI appends this query parameter on every
-		// /v1/messages call.
+		// Claude Code CLI 每次调用 /v1/messages 都会带上这个查询参数。
 		targetQuery := ""
 		if input.Protocol == "messages" {
 			targetQuery = "beta=true"
@@ -1150,7 +1120,7 @@ func resolveModelTestPrompt(ctx context.Context, state *appstate.State,
 	return "", apperr.NotFound("model test prompt template not found")
 }
 
-// modelTestRequest builds the path and payload for one template kind.
+// modelTestRequest 按模板类型构造路径和载荷。
 func modelTestRequest(requestKind, model, prompt string) (string, json.RawMessage, error) {
 	var path string
 	var payload any
@@ -1168,9 +1138,8 @@ func modelTestRequest(requestKind, model, prompt string) (string, json.RawMessag
 			"max_tokens": 1000,
 		}
 	case "messages":
-		// The [1m] suffix is the CLI's alias for the 1M context window, resolved
-		// client-side into the context-1m beta header; providers list only the
-		// plain id, so the suffix must not reach the model field.
+		// [1m] 后缀是 CLI 给 1M 上下文窗口起的别名，由客户端解析成 context-1m
+		// 的 beta 头。提供商只列出不带后缀的 id，所以后缀不能进入 model 字段。
 		path = "messages"
 		payload = map[string]any{
 			"model":      stripContext1MSuffix(model),
@@ -1201,7 +1170,7 @@ func redactModelTestResponseHeaders(headers map[string]string) map[string]string
 	return redacted
 }
 
-// extractModelTestReply pulls the assistant's text out of a provider response.
+// extractModelTestReply 从提供商的响应里取出助手的文本。
 func extractModelTestReply(body []byte) any {
 	var payload map[string]any
 	if err := json.Unmarshal(body, &payload); err != nil {
@@ -1266,7 +1235,7 @@ func extractModelTestReply(body []byte) any {
 	return nil
 }
 
-// fetchModelsForTarget lists the models a base URL advertises.
+// fetchModelsForTarget 列出一个 base URL 公布的模型。
 func fetchModelsForTarget(ctx context.Context, state *appstate.State, upstreamID *int64,
 	upstreamName *string, baseURL string, credential probeCredential, extraHeaders map[string]string,
 	timeoutSeconds float64) (models.ModelListOut, error) {
@@ -1307,7 +1276,7 @@ func fetchModelsForTarget(ctx context.Context, state *appstate.State, upstreamID
 	return models.ModelListOut{Models: ids}, nil
 }
 
-// AdminFetchUpstreamModels lists the models a saved channel advertises.
+// AdminFetchUpstreamModels 列出已保存渠道公布的模型。
 func AdminFetchUpstreamModels(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := pathID(r)
@@ -1345,7 +1314,7 @@ func AdminFetchUpstreamModels(state *appstate.State) http.HandlerFunc {
 	}
 }
 
-// AdminFetchModelsPreview lists models for a base URL the operator typed in.
+// AdminFetchModelsPreview 列出管理员手工填写的 base URL 有哪些模型。
 func AdminFetchModelsPreview(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var input models.ModelFetchIn
@@ -1354,8 +1323,8 @@ func AdminFetchModelsPreview(state *appstate.State) http.HandlerFunc {
 			return
 		}
 
-		// The preview dials whatever the form holds, so the URL is checked here
-		// too rather than only on the path that saves a channel.
+		// 预览会直接连接表单里填的地址，所以这里也要校验 URL，不能只靠保存渠道
+		// 时的校验。
 		baseURL, err := models.ValidateBaseURL(input.BaseURL)
 		if err != nil {
 			apperr.WriteError(w, apperr.BadRequest(err.Error()))
@@ -1373,8 +1342,7 @@ func AdminFetchModelsPreview(state *appstate.State) http.HandlerFunc {
 
 		timeout := state.EffectiveUpstreamTimeoutSeconds()
 		if input.TimeoutSeconds != nil {
-			// Bounded as a saved channel's is: a huge value overflows the
-			// Duration and times the probe out at once.
+			// 上限和已保存的渠道相同：值太大会让 Duration 溢出，探测立刻就超时。
 			if seconds := *input.TimeoutSeconds; seconds < 0 || seconds > models.UpstreamMaxTimeoutSeconds {
 				apperr.WriteError(w, apperr.BadRequest("timeout_seconds must be between 0 and 3600"))
 				return
@@ -1382,8 +1350,7 @@ func AdminFetchModelsPreview(state *appstate.State) http.HandlerFunc {
 			timeout = *input.TimeoutSeconds
 		}
 
-		// A blank key on a saved channel's form means one of its stored keys,
-		// which the form holds only by name.
+		// 已保存渠道的表单里，Key 空白表示用存着的某一把，因为表单只拿得到它的名称。
 		apiKey := input.APIKey
 		if (apiKey == nil || strings.TrimSpace(*apiKey) == "") && input.UpstreamID != 0 {
 			row, found, err := db.GetUpstream(r.Context(), state.DB, input.UpstreamID)
@@ -1403,8 +1370,8 @@ func AdminFetchModelsPreview(state *appstate.State) http.HandlerFunc {
 			apiKey = credential.apiKey
 		}
 
-		// The channel form's preview probes a typed-in base URL, so there is no
-		// channel row to attribute the log row to, nor a key.
+		// 渠道表单的预览探测的是手工填写的 base URL，所以日志行没有渠道可归属，
+		// 也没有 Key。
 		list, err := fetchModelsForTarget(r.Context(), state, nil, nil,
 			baseURL, probeCredential{apiKey: apiKey}, extra, timeout)
 		if err != nil {
@@ -1415,23 +1382,22 @@ func AdminFetchModelsPreview(state *appstate.State) http.HandlerFunc {
 	}
 }
 
-// balanceProbeLimit bounds how many of a channel's keys a balance check reads
-// at once.
+// balanceProbeLimit 限制查余额时同时读取一个渠道的几把 Key。
 const balanceProbeLimit = 4
 
-// balanceReader reads one key's balance into the shape the console renders:
-// "ok", then the amounts or a "message". probe arrives signed and attributed;
-// the reader picks its URLs.
+// balanceReader 读取一把 Key 的余额，整理成控制台显示用的结构：先是 "ok"，再是
+// 各项金额或 "message"。传入的 probe 已带好凭证和归属，URL 由 balanceReader
+// 自己选。
 type balanceReader func(ctx context.Context, state *appstate.State, baseURL string,
 	probe consoleProbe, timeout time.Duration) map[string]any
 
-// serveBalances reads a channel's balance once per enabled key, in key order.
-// A key that fails leaves the others' results standing, e.g.
+// serveBalances 对渠道每把启用的 Key 各查一次余额，结果按 Key 的顺序排列。某一
+// 把失败不影响其他 Key 的结果，例如：
 //
 //	{"keys": [{"key_id": 3, "key_name": "a", "ok": true, "remaining_usd": 4.2},
 //	          {"key_id": 5, "key_name": "", "ok": false, "message": "渠道返回 HTTP 401"}]}
 //
-// A channel without keys gives one result, key_id 0.
+// 没有 Key 的渠道只有一条结果，key_id 为 0。
 func serveBalances(state *appstate.State, read balanceReader) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := pathID(r)
@@ -1464,8 +1430,8 @@ func serveBalances(state *appstate.State, read balanceReader) http.HandlerFunc {
 			return
 		}
 
-		// Side by side, a few at a time: one after another, a channel of slow
-		// keys would hold the dialog for the sum of their timeouts.
+		// 并行查询，每次只查几把。一把接一把地查，Key 都很慢的渠道会让对话框等
+		// 上所有超时加起来那么久。
 		timeout := probeTimeout(state, row.TimeoutSeconds)
 		results := make([]map[string]any, len(credentials))
 		slots := make(chan struct{}, balanceProbeLimit)
@@ -1495,13 +1461,13 @@ func serveBalances(state *appstate.State, read balanceReader) http.HandlerFunc {
 	}
 }
 
-// AdminFetchUpstreamBalance reads a new-api style billing endpoint.
+// AdminFetchUpstreamBalance 读取 new-api 风格的账单接口。
 func AdminFetchUpstreamBalance(state *appstate.State) http.HandlerFunc {
 	return serveBalances(state, readNewAPIBalance)
 }
 
-// readNewAPIBalance reads one key's new-api billing: the subscription for the
-// limit, the usage for what is spent.
+// readNewAPIBalance 读取一把 Key 的 new-api 账单：上限看 subscription，已花的看
+// usage。
 func readNewAPIBalance(ctx context.Context, state *appstate.State, baseURL string,
 	probe consoleProbe, timeout time.Duration) map[string]any {
 	probe.url = buildProbeURL(baseURL, "dashboard/billing/subscription", "")
@@ -1521,8 +1487,7 @@ func readNewAPIBalance(ctx context.Context, state *appstate.State, baseURL strin
 		return map[string]any{"ok": false, "message": "渠道未返回 JSON"}
 	}
 
-	// The usage endpoint is best-effort: a channel that only reports a
-	// remaining balance is still useful.
+	// 用量接口查不到不算失败：渠道只报告剩余余额，也照样有用。
 	var usedUSD *float64
 	probe.url = buildProbeURL(baseURL, "dashboard/billing/usage", billingUsageRange())
 	usage, err := sendAndLogProbe(ctx, state, probe, timeout)
@@ -1530,7 +1495,7 @@ func readNewAPIBalance(ctx context.Context, state *appstate.State, baseURL strin
 		var usagePayload map[string]any
 		if json.Unmarshal([]byte(usage.body), &usagePayload) == nil {
 			if total, ok := usagePayload["total_usage"].(float64); ok {
-				// new-api reports usage in cents.
+				// new-api 报告的用量以美分为单位。
 				converted := total / 100.0
 				usedUSD = &converted
 			}
@@ -1570,12 +1535,12 @@ func readNewAPIBalance(ctx context.Context, state *appstate.State, baseURL strin
 	}
 }
 
-// AdminFetchUpstreamSub2APIBalance reads a sub2api style usage endpoint.
+// AdminFetchUpstreamSub2APIBalance 读取 sub2api 风格的用量接口。
 func AdminFetchUpstreamSub2APIBalance(state *appstate.State) http.HandlerFunc {
 	return serveBalances(state, readSub2APIBalance)
 }
 
-// readSub2APIBalance reads one key's sub2api usage, which carries its balance.
+// readSub2APIBalance 读取一把 Key 的 sub2api 用量，余额就在其中。
 func readSub2APIBalance(ctx context.Context, state *appstate.State, baseURL string,
 	probe consoleProbe, timeout time.Duration) map[string]any {
 	probe.url = buildProbeURL(baseURL, "usage", "")
@@ -1609,8 +1574,8 @@ func readSub2APIBalance(ctx context.Context, state *appstate.State, baseURL stri
 	return parsed
 }
 
-// jsonNumberAt reads the first pointer that holds a number, accepting a numeric
-// string too, because providers disagree on the encoding.
+// jsonNumberAt 返回第一条能取到数字的路径上的值，数字写成字符串也接受，因为各家
+// 提供商的编码不一致。
 func jsonNumberAt(payload map[string]any, pointers [][]string) *float64 {
 	for _, pointer := range pointers {
 		value := valueAtPath(payload, pointer)
@@ -1693,7 +1658,7 @@ func parseSub2APIBalancePayload(payload map[string]any) (map[string]any, bool) {
 	}, true
 }
 
-// AdminExportUpstreams exports channels as a JSON document.
+// AdminExportUpstreams 把渠道导出为 JSON 文档。
 func AdminExportUpstreams(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req models.ExportUpstreamsRequest
@@ -1709,7 +1674,7 @@ func AdminExportUpstreams(state *appstate.State) http.HandlerFunc {
 			return
 		}
 
-		// Filter by IDs if provided
+		// 指定了 ID 就按 ID 过滤
 		filtered := rows
 		if len(req.IDs) > 0 {
 			idSet := make(map[int64]bool)
@@ -1734,7 +1699,7 @@ func AdminExportUpstreams(state *appstate.State) http.HandlerFunc {
 			groupNames[group.ID] = group.Name
 		}
 
-		// Build export items
+		// 构造导出项
 		channels := make([]models.ChannelExportItem, 0, len(filtered))
 		for _, out := range filtered {
 			timeout := out.TimeoutSeconds
@@ -1765,7 +1730,7 @@ func AdminExportUpstreams(state *appstate.State) http.HandlerFunc {
 
 				EnabledBeforeArchive: out.EnabledBeforeArchive,
 			}
-			// Include API key if requested and present
+			// 要求带 API Key 且渠道有 Key 时才写入
 			if req.IncludeAPIKeys {
 				keys, err := db.ListUpstreamKeyValues(ctx, state.DB, out.ID)
 				if err != nil {
@@ -1778,7 +1743,7 @@ func AdminExportUpstreams(state *appstate.State) http.HandlerFunc {
 					})
 				}
 			} else {
-				// A key moved into a header is still a key.
+				// Key 挪到请求头里，仍然是 Key。
 				item.ExtraHeaders = withoutSensitiveHeaders(out.ExtraHeaders)
 			}
 			channels = append(channels, item)
@@ -1794,7 +1759,7 @@ func AdminExportUpstreams(state *appstate.State) http.HandlerFunc {
 	}
 }
 
-// withoutSensitiveHeaders drops the overrides that carry credentials.
+// withoutSensitiveHeaders 去掉带有凭证的请求头覆盖。
 func withoutSensitiveHeaders(headers map[string]string) map[string]string {
 	kept := make(map[string]string, len(headers))
 	for name, value := range headers {
@@ -1805,7 +1770,7 @@ func withoutSensitiveHeaders(headers map[string]string) map[string]string {
 	return kept
 }
 
-// validateGroupNames judges each name as creating the group would.
+// validateGroupNames 按新建分组时的规则检查每个名称。
 func validateGroupNames(names []string) error {
 	for _, name := range names {
 		group := models.GroupIn{Name: name}
@@ -1816,8 +1781,8 @@ func validateGroupNames(names []string) error {
 	return nil
 }
 
-// keepSensitiveHeaders adds a channel's stored credential headers that an
-// imported map does not name. A name the import does carry wins.
+// keepSensitiveHeaders 在导入的请求头里补上渠道已存的凭证类请求头，只补导入里没
+// 写的；写了的以导入为准。
 func keepSensitiveHeaders(stored string, imported map[string]string) map[string]string {
 	existing := map[string]string{}
 	if err := json.Unmarshal([]byte(stored), &existing); err != nil {
@@ -1838,9 +1803,8 @@ func keepSensitiveHeaders(stored string, imported map[string]string) map[string]
 	return merged
 }
 
-// importedKeys turns a document's keys into a key list, nil when it carries
-// none: then its older api_key, if any, is the one key, and an overwrite
-// keeps the keys the channel has.
+// importedKeys 把文档里的 keys 转成 Key 列表，一把都没有时返回 nil：这时旧的
+// api_key 字段若有值，它就是唯一的 Key；覆盖导入则保留渠道原有的 Key。
 func importedKeys(keys []models.ChannelExportKey) *[]models.UpstreamKeyIn {
 	if len(keys) == 0 {
 		return nil
@@ -1853,7 +1817,7 @@ func importedKeys(keys []models.ChannelExportKey) *[]models.UpstreamKeyIn {
 	return &listed
 }
 
-// AdminImportUpstreams imports channels from a JSON document.
+// AdminImportUpstreams 从 JSON 文档导入渠道。
 func AdminImportUpstreams(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req models.ImportUpstreamsRequest
@@ -1873,7 +1837,7 @@ func AdminImportUpstreams(state *appstate.State) http.HandlerFunc {
 		}
 
 		for _, item := range req.Channels {
-			// Convert to UpstreamIn
+			// 转换为 UpstreamIn
 			input := models.UpstreamIn{
 				Name:              item.Name,
 				BaseURL:           item.BaseURL,
@@ -1893,16 +1857,14 @@ func AdminImportUpstreams(state *appstate.State) http.HandlerFunc {
 				GroupIDs:          item.GroupIDs,
 				Archived:          item.Archived,
 			}
-			// Archived in the same transaction as the write, the channel
-			// remembers this as what unarchiving restores.
+			// 归档和写入在同一个事务里，渠道会记下这个值，取消归档时恢复的就是它。
 			if item.Archived != nil && *item.Archived && item.EnabledBeforeArchive != nil {
 				input.Enabled = *item.EnabledBeforeArchive
 			}
-			// A document may still spell a collection as null; stored as such,
-			// the console cannot render the channel.
+			// 文档里仍可能把集合写成 null；原样存下来，控制台就显示不了这个渠道。
 			input.Normalize()
 
-			// Validate
+			// 校验
 			if err := input.Validate(); err != nil {
 				msg := err.Error()
 				result.Items = append(result.Items, models.ImportResultItem{
@@ -1925,7 +1887,7 @@ func AdminImportUpstreams(state *appstate.State) http.HandlerFunc {
 				continue
 			}
 
-			// Checked with the channel, before a missing group is created for it.
+			// 和渠道一起检查，赶在为它新建缺失的分组之前。
 			if err := validateGroupNames(item.GroupNames); err != nil {
 				msg := err.Error()
 				result.Items = append(result.Items, models.ImportResultItem{
@@ -1937,9 +1899,8 @@ func AdminImportUpstreams(state *appstate.State) http.HandlerFunc {
 				continue
 			}
 
-			// Check if exists. By the trimmed name Validate left in input, which
-			// is the one stored: " foo " missed an existing "foo" and then
-			// collided with it on insert.
+			// 检查是否已存在。用的是 Validate 去掉首尾空白后留在 input 里的名称，
+			// 存库的也是它：以前 " foo " 查不到已有的 "foo"，插入时又和它冲突。
 			existing, found, err := db.GetUpstreamByName(ctx, state.DB, input.Name)
 			if err != nil {
 				msg := "database error: " + err.Error()
@@ -1961,9 +1922,8 @@ func AdminImportUpstreams(state *appstate.State) http.HandlerFunc {
 				continue
 			}
 
-			// Names over ids: the ids number the groups where the document was
-			// made. A group missing here is created, rather than the channel
-			// landing in another group that happens to hold the id.
+			// 名称优先于 id：id 是导出文档那一方的分组编号。这里缺失的分组会
+			// 新建，免得渠道落进碰巧占用同一个 id 的别的分组。
 			if len(item.GroupNames) > 0 {
 				ids, err := db.EnsureGroups(ctx, state.DB, item.GroupNames)
 				if err != nil {
@@ -1980,9 +1940,8 @@ func AdminImportUpstreams(state *appstate.State) http.HandlerFunc {
 			}
 
 			if found {
-				// A document naming no group keeps the channel's, as one without
-				// archived keeps its archive. Read as an empty selection, it moved
-				// the channel to the default group alone.
+				// 文档没写分组就保留渠道原来的，和没写 archived 就保留归档状态
+				// 一样。以前当成空的选择，渠道会移到默认分组，而且只剩这一个。
 				if item.GroupIDs == nil && len(item.GroupNames) == 0 {
 					ids, err := db.ListUpstreamGroupIDs(ctx, state.DB, existing.ID)
 					if err != nil {
@@ -1998,12 +1957,12 @@ func AdminImportUpstreams(state *appstate.State) http.HandlerFunc {
 					input.GroupIDs = ids
 				}
 
-				// Overwrite. Credential headers the document leaves out stay, as
-				// the API key does: an export without keys omits both.
+				// 覆盖。文档没写的凭证类请求头保留下来，和 API Key 一样：不带
+				// Key 的导出会把两者都略去。
 				input.ExtraHeaders = keepSensitiveHeaders(existing.ExtraHeaders, input.ExtraHeaders)
 				update := models.UpstreamUpdate{
 					UpstreamIn:  input,
-					ClearAPIKey: false, // Keep existing key if import has none
+					ClearAPIKey: false, // 导入里没有 Key 时保留原有的
 				}
 				_, err := db.UpdateUpstream(ctx, state.DB, existing.ID, &update)
 				if err != nil {
@@ -2024,7 +1983,7 @@ func AdminImportUpstreams(state *appstate.State) http.HandlerFunc {
 				})
 				result.Updated++
 			} else {
-				// Create new
+				// 新建
 				_, err := db.CreateUpstream(ctx, state.DB, &input)
 				if err != nil {
 					msg := "create failed: " + err.Error()
@@ -2045,7 +2004,7 @@ func AdminImportUpstreams(state *appstate.State) http.HandlerFunc {
 			}
 		}
 
-		// Invalidate caches after all changes
+		// 全部改完后让缓存失效
 		state.ModelsCache.Invalidate()
 		state.Routing.Invalidate()
 

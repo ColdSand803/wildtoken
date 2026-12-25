@@ -9,8 +9,8 @@ import (
 )
 
 func TestAWrappedAppErrorKeepsItsOwnStatus(t *testing.T) {
-	// A bare type assertion missed anything a layer had wrapped with %w, so a
-	// not-found that passed through one turned into a 500.
+	// 以前直接做类型断言，认不出用 %w 包装过的错误，「未找到」经过这样一层就
+	// 变成 500。
 	wrapped := fmt.Errorf("loading the channel: %w", NotFound("upstream not found"))
 
 	recorder := httptest.NewRecorder()

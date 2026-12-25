@@ -19,7 +19,7 @@ func mustCipher(t *testing.T, passphrase string) *secret.Cipher {
 	return c
 }
 
-// useTestSecrets installs a cipher for one test, restoring the previous after.
+// useTestSecrets 为一个测试装上加密器，测完换回原来的。
 func useTestSecrets(t *testing.T, c *secret.Cipher) {
 	t.Helper()
 	previous := secrets.Load()
@@ -63,7 +63,7 @@ func TestCredentialsAreSealedAtRestAndReadBackInTheClear(t *testing.T) {
 	}
 	assertSealed(t, rawColumn(t, db, storedAPIKey, created.ID), key)
 
-	// An edit that does not carry the key keeps it.
+	// 编辑时没带 Key，就保留原来的。
 	update := models.UpstreamUpdate{UpstreamIn: input}
 	update.APIKey = nil
 	if _, err := UpdateUpstream(ctx, db, created.ID, &update); err != nil {
@@ -92,14 +92,14 @@ func TestCredentialsAreSealedAtRestAndReadBackInTheClear(t *testing.T) {
 	assertSealed(t, rawColumn(t, db, storedToken, token.ID), replacement)
 }
 
-// Startup seals what was stored in the clear and moves values off the key file
-// ENCRYPTION_KEY replaced. A key that cannot open a sealed value changes nothing.
+// 启动时，明文存着的凭证会加密；ENCRYPTION_KEY 取代密钥文件后，原来用密钥文件
+// 加密的值也会改用它。已加密的值里有密钥解不开的，就什么都不改。
 func TestSealingBringsEveryCredentialUnderTheKey(t *testing.T) {
 	db := memoryDB(t)
 	ctx := context.Background()
 
-	// A database from before sealing: plaintext in every column, the channel's
-	// key both in upstream_keys and in the copy upstreams keeps.
+	// 加密功能出现之前的库：各列都是明文，渠道 Key 在 upstream_keys 里有一份，
+	// upstreams 的副本里也有一份。
 	legacyKey := "sk-legacy"
 	input := models.DefaultUpstreamIn()
 	input.Name, input.BaseURL, input.APIKey = "legacy", "https://api.example.com", &legacyKey
@@ -115,7 +115,7 @@ func TestSealingBringsEveryCredentialUnderTheKey(t *testing.T) {
 		t.Fatal("plaintext reported as sealed")
 	}
 
-	// One more, sealed under the key file.
+	// 再加一个渠道，它的 Key 用密钥文件加密。
 	keyFile := mustCipher(t, "key file")
 	movedKey := "sk-moved"
 	input.Name, input.APIKey = "moved", &movedKey

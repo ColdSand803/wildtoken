@@ -9,7 +9,7 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/models"
 )
 
-// AdminListGroups returns every group with its channel and token counts.
+// AdminListGroups 返回所有分组，以及各自的渠道数和令牌数。
 func AdminListGroups(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		groups, err := db.ListGroups(r.Context(), state.DB)
@@ -66,8 +66,8 @@ func AdminCreateGroup(state *appstate.State) http.HandlerFunc {
 	}
 }
 
-// AdminUpdateGroup renames a group. The default group keeps its name, because
-// operators and documentation refer to it by that name.
+// AdminUpdateGroup 给分组改名。默认分组不能改名，因为管理员和文档都用这个名称
+// 指代它。
 func AdminUpdateGroup(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := pathID(r)
@@ -103,14 +103,13 @@ func AdminUpdateGroup(state *appstate.State) http.HandlerFunc {
 			return
 		}
 
-		// A rename does not change routing, but the console shows group names
-		// alongside channels, so its cached view is dropped.
+		// 改名不影响路由，但控制台会在渠道旁显示分组名，所以清掉它的缓存视图。
 		state.ModelsCache.Invalidate()
 		apperr.WriteJSON(w, http.StatusOK, group)
 	}
 }
 
-// AdminDeleteGroup removes a group, moving its tokens to the default group.
+// AdminDeleteGroup 删除分组，并把其中的令牌移到默认分组。
 func AdminDeleteGroup(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := pathID(r)
@@ -128,8 +127,8 @@ func AdminDeleteGroup(state *appstate.State) http.HandlerFunc {
 			return
 		}
 
-		// Tokens moved and channel membership was cascaded, so both routing and
-		// the advertised model list change.
+		// 令牌移走了，渠道的分组关系也级联删除，所以路由和对外公布的模型列表
+		// 都会变。
 		state.ModelsCache.Invalidate()
 		state.Routing.Invalidate()
 		w.WriteHeader(http.StatusNoContent)

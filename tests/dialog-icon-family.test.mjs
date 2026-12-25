@@ -14,7 +14,7 @@ function stylesheets() {
   return files.sort();
 }
 
-/** Selector lists of every rule in a stylesheet, whitespace collapsed. */
+/** 样式表里每条规则的选择器列表，空白已合并。 */
 function selectorLists(css) {
   const lists = [];
   for (const match of css.matchAll(/([^{}]+)\{/g)) {
@@ -23,14 +23,11 @@ function selectorLists(css) {
   return lists;
 }
 
-// The dialog head icons are one family: refresh, maximize/restore, close. A
-// theme that treats two of them as a set and misses the third leaves that
-// button with whatever the pack does to a plain button, which in several packs
-// is an opaque fill the icon then disappears into. This holds for `:not()`
-// lists too — there the omission is worse, since being left out of the
-// exclusion is what applies the primary-button chrome in the first place.
-// Rules naming a single icon are the deliberate exceptions: close owns its
-// danger hue, maximize owns its own fill and its restore-glyph swap.
+// 弹窗标题栏的图标是一组：刷新、最大化/还原、关闭。主题把其中两个当一组处理、漏了
+// 第三个，那个按钮就会套上主题给普通按钮的样式，好几个主题包里那是不透明的填充，图标
+// 随之看不见。`:not()` 列表同理，而且更糟：没列进排除项，正是套上主按钮样式的原因。
+// 只写单个图标的规则是有意的例外：关闭有自己的危险色，最大化有自己的填充，还要切换
+// 还原图形。
 test("every rule styling the whole dialog icon family covers refresh too", () => {
   const offenders = [];
 
@@ -55,7 +52,7 @@ test("the refresh button reuses the shared dialog icon chrome", () => {
 
   assert.match(css, /\.icon-refresh \.dialog-icon/);
   assert.match(css, /\.icon-refresh\.is-busy \.dialog-icon \{[^}]*animation:/);
-  // The base rule marks disabled buttons not-allowed; busy is progress.
+  // 基础规则把禁用的按钮标成 not-allowed；忙碌时用 progress。
   assert.match(css, /\.icon-refresh:disabled \{[^}]*cursor: default/);
 });
 

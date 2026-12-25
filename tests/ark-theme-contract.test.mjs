@@ -78,10 +78,9 @@ test("pre-paint boot gives Endfield the same complex family contract", () => {
   assert.equal(attributes.get("data-ark-depth"), "complex");
 });
 
-/* applyTheme lives in TypeScript, which this runner cannot execute, so the
-   runtime half is pinned at the source level: the two attributes must be set
-   for the complex family and removed for everything else. Dropping the else
-   branch would leave a stale data-ark-depth behind after switching away. */
+/* applyTheme 是 TypeScript，这个运行器执行不了，所以运行时那一半只在源码层面
+   固定：复杂主题必须设上这两个属性，其余主题必须移除。少了 else 分支，切走之后
+   会留下过时的 data-ark-depth。 */
 test("runtime selection keeps the Ark root contract in both directions", () => {
   const source = read("web/src/theme.ts");
   const applyTheme = source.slice(source.indexOf("export function applyTheme"));

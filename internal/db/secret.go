@@ -12,17 +12,15 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/secret"
 )
 
-// secrets seals channel API keys and token plaintext on the way into the
-// database and opens them on the way out. Nil stores them as given, which only
-// tests rely on: the server installs a cipher before it serves.
+// secrets 在渠道 Key 和令牌明文写入数据库时加密，读出时解密。为 nil 时原样存，
+// 只有测试依赖这一点：服务开始处理请求前就会装好加密器。
 var secrets atomic.Pointer[secret.Cipher]
 
-// UseSecrets installs the cipher every credential read and write goes through.
+// UseSecrets 装入加密器，所有凭证的读写都经过它。
 func UseSecrets(c *secret.Cipher) { secrets.Store(c) }
 
-// errSecretUnreadable fails the read of a credential no installed key opens.
-// Startup proves every stored one opens, so only a value written behind the
-// service's back gets here.
+// errSecretUnreadable 在读到现有密钥都解不开的凭证时返回。启动时已验证存着的
+// 凭证都能解开，只有绕过服务写进来的值才会走到这里。
 var errSecretUnreadable = errors.New("a stored credential does not open with the configured key")
 
 func sealSecret(plain string) (string, error) {
@@ -33,8 +31,7 @@ func sealSecret(plain string) (string, error) {
 	return c.Seal(plain)
 }
 
-// openSecret reads a stored credential. Plaintext stored before sealing
-// existed passes through until startup seals it.
+// openSecret 读取存着的凭证。加密上线前存的明文原样返回，等启动时再加密。
 func openSecret(stored string) (string, error) {
 	if !secret.IsSealed(stored) {
 		return stored, nil
@@ -50,7 +47,7 @@ func openSecret(stored string) (string, error) {
 	return plain, nil
 }
 
-// secretColumns are the columns holding a credential.
+// secretColumns 是存放凭证的各列。
 var secretColumns = []struct{ table, column string }{
 	{"upstreams", "api_key"},
 	{"upstream_keys", "api_key"},
@@ -58,7 +55,7 @@ var secretColumns = []struct{ table, column string }{
 	{"upstreams", "extra_headers"},
 }
 
-// storedSecret is one credential as the database holds it.
+// storedSecret 是一条凭证，值与库里存的一样。
 type storedSecret struct {
 	table, column string
 	id            int64
@@ -93,8 +90,7 @@ func loadStoredSecrets(ctx context.Context, db Queryer) ([]storedSecret, error) 
 	return stored, nil
 }
 
-// HasSealedSecrets reports whether any stored credential is sealed, which a
-// newly made key could not open.
+// HasSealedSecrets 判断库里是否有已加密的凭证，新生成的密钥解不开它们。
 func HasSealedSecrets(ctx context.Context, db *sql.DB) (bool, error) {
 	stored, err := loadStoredSecrets(ctx, db)
 	if err != nil {
@@ -108,20 +104,20 @@ func HasSealedSecrets(ctx context.Context, db *sql.DB) (bool, error) {
 	return false, nil
 }
 
-// SealReport counts what SealSecrets rewrote.
+// SealReport 统计 SealSecrets 改写的条数。
 type SealReport struct {
-	// Sealed were plaintext, stored before sealing existed.
+	// Sealed 是加密上线前存的明文条数。
 	Sealed int
-	// Resealed opened only with the previous key.
+	// Resealed 是只有之前的密钥才能解开的条数。
 	Resealed int
 }
 
-// SealSecrets brings every stored credential under key: plaintext stored
-// before sealing existed, and values sealed under previous — the key file once
-// ENCRYPTION_KEY has taken its place. previous may be nil.
+// SealSecrets 让存着的凭证全部改用 key 加密，包括加密上线前存的明文，以及用
+// previous 加密的值。ENCRYPTION_KEY 取代密钥文件之后，previous 就是密钥文件里的
+// 那把。previous 可以为 nil。
 //
-// Nothing is written unless every sealed value opens with one of the two, so a
-// wrong key cannot strand what is stored.
+// 只有每个已加密的值都能用两者之一解开，才会写入，所以密钥配错不会让存着的内容
+// 再也解不开。
 func SealSecrets(ctx context.Context, db *sql.DB, key, previous *secret.Cipher) (SealReport, error) {
 	stored, err := loadStoredSecrets(ctx, db)
 	if err != nil {
@@ -184,13 +180,12 @@ func SealSecrets(ctx context.Context, db *sql.DB, key, previous *secret.Cipher) 
 	return report, nil
 }
 
-// scrubPlaintext rewrites the database file so plaintext from before sealing
-// is gone from the bytes on disk, not only from the columns.
+// scrubPlaintext 重写数据库文件，让加密上线前的明文从磁盘字节里消失，而不只是从
+// 列里消失。
 //
-// An UPDATE leaves the old bytes in free space and the WAL: of 120 channels'
-// keys, 33 survived on disk, and 25 with secure_delete on. VACUUM builds every
-// page afresh. It runs once, needs free space about the database's size, and a
-// failure only leaves the old copies where they were.
+// UPDATE 会把旧字节留在空闲空间和 WAL 里：120 个渠道的 Key，磁盘上还能找到
+// 33 个，开了 secure_delete 也还有 25 个。VACUUM 会重新写出每一页。它只跑一次，
+// 需要约等于数据库大小的空闲空间，失败了也只是旧副本还留在原处。
 func scrubPlaintext(ctx context.Context, db *sql.DB) {
 	started := time.Now()
 	if err := vacuum(ctx, db, "VACUUM"); err != nil {
@@ -198,7 +193,7 @@ func scrubPlaintext(ctx context.Context, db *sql.DB) {
 		return
 	}
 
-	// The pages VACUUM replaced stay in the WAL until it is truncated.
+	// VACUUM 换下来的页会留在 WAL 里，直到 WAL 截断。
 	var busy, frames, done int
 	if err := db.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").
 		Scan(&busy, &frames, &done); err != nil || busy != 0 {

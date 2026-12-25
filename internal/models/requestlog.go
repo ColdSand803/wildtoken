@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// RequestLogOut is the list representation of a proxied request.
+// RequestLogOut 是代理请求在列表里的形式。
 type RequestLogOut struct {
 	ID                  int64   `json:"id"`
 	CreatedAt           string  `json:"created_at"`
@@ -13,16 +13,16 @@ type RequestLogOut struct {
 	Path                string  `json:"path"`
 	DownstreamTokenID   *int64  `json:"downstream_token_id"`
 	DownstreamTokenName *string `json:"downstream_token_name"`
-	// ClientIP is null on rows written before the column existed.
+	// ClientIP 在加这一列之前写入的行里为 null。
 	ClientIP   *string `json:"client_ip"`
 	ClientType string  `json:"client_type"`
-	// DeclaredClient is the client named in X-Real-Client; null when the caller
-	// named none, and on rows from before the column existed.
+	// DeclaredClient 是调用方在 X-Real-Client 里声明的客户端；没有声明的，以及
+	// 加这一列之前的行，为 null。
 	DeclaredClient *string `json:"declared_client"`
 	UpstreamID     *int64  `json:"upstream_id"`
 	UpstreamName   *string `json:"upstream_name"`
-	// UpstreamKeyID and UpstreamKeyName name the channel key the request used:
-	// 0 and "" for a channel without keys, or a row from before them.
+	// UpstreamKeyID 和 UpstreamKeyName 指明请求用了渠道的哪个 Key；渠道没有
+	// Key，或者是加这两个字段之前的行，则为 0 和 ""。
 	UpstreamKeyID             int64   `json:"upstream_key_id"`
 	UpstreamKeyName           string  `json:"upstream_key_name"`
 	Model                     *string `json:"model"`
@@ -42,19 +42,18 @@ type RequestLogOut struct {
 	DurationMs                *int32  `json:"duration_ms"`
 	FirstTokenMs              *int32  `json:"first_token_ms"`
 	Error                     *string `json:"error"`
-	// RequestID is shared by the rows of one downstream request; null outside
-	// the proxy path and on rows from before it existed.
+	// RequestID 由同一个下游请求的各行共用；不经代理路径的行，以及加这个字段
+	// 之前的行，为 null。
 	RequestID *int64 `json:"request_id"`
-	// Retried marks a failed attempt that another attempt replaced: it is not
-	// how the request ended.
+	// Retried 标记已由另一次尝试取代的失败尝试：请求不是以它告终的。
 	Retried bool `json:"retried"`
 }
 
-// RequestLogDetailOut flattens RequestLogOut and adds the captured payloads.
+// RequestLogDetailOut 摊平 RequestLogOut 的字段，再加上记录下来的载荷。
 type RequestLogDetailOut struct {
 	RequestLogOut
-	// Attempts are the rows of the same request, oldest first, this one among
-	// them; absent when the request took a single attempt.
+	// Attempts 是同一个请求的各行，从旧到新，包括这一行；只尝试过一次的请求没有
+	// 这个字段。
 	Attempts           []RequestLogOut `json:"attempts,omitempty"`
 	DownstreamRequest  json.RawMessage `json:"downstream_request"`
 	UpstreamRequest    json.RawMessage `json:"upstream_request"`
@@ -62,8 +61,8 @@ type RequestLogDetailOut struct {
 	DownstreamResponse json.RawMessage `json:"downstream_response"`
 }
 
-// MarshalJSON flattens the embedded log fields alongside the payloads, matching
-// serde's `#[serde(flatten)]` output.
+// MarshalJSON 把内嵌的日志字段摊平，与各载荷放在同一层，和 serde 的
+// `#[serde(flatten)]` 输出一致。
 func (d RequestLogDetailOut) MarshalJSON() ([]byte, error) {
 	base, err := json.Marshal(d.RequestLogOut)
 	if err != nil {
@@ -92,18 +91,15 @@ type RequestLogCursorOut struct {
 	ID        int64  `json:"id"`
 }
 
-// ActiveRequestOut is a request the gateway is still proxying, so the console
-// can show it before there is a log row to show.
+// ActiveRequestOut 是网关仍在代理的请求，有了它，控制台不用等日志行写出来就能显示。
 //
-// The field names match RequestLogOut where they mean the same thing, so the
-// console's channel, token, model, and reasoning-effort formatters read either
-// shape. What is missing is what only exists once the request is over: status,
-// usage, and duration. ElapsedMs stands in for the last of those, measured by
-// the server so a browser with a skewed clock still counts from the right
-// place.
+// 与 RequestLogOut 含义相同的字段沿用同样的名称，控制台格式化渠道、令牌、模型和
+// 思考强度的代码两种结构都能读。这里缺的是请求结束后才有的东西：状态、用量和
+// 耗时。耗时由 ElapsedMs 代替，它由服务端计算，浏览器时钟不准也能从正确的位置
+// 接着计时。
 //
-// ResponseReasoningEffort has no counterpart here for the same reason: it is
-// read out of an answer that has not arrived.
+// ResponseReasoningEffort 在这里没有对应字段，也是同样的原因：它要从响应里读，
+// 而响应还没到。
 type ActiveRequestOut struct {
 	ID                  int64   `json:"id"`
 	StartedAt           string  `json:"started_at"`
@@ -117,31 +113,28 @@ type ActiveRequestOut struct {
 	DeclaredClient      *string `json:"declared_client"`
 	UpstreamID          *int64  `json:"upstream_id"`
 	UpstreamName        *string `json:"upstream_name"`
-	// UpstreamKeyID and UpstreamKeyName name the key the current attempt uses,
-	// as on RequestLogOut.
+	// UpstreamKeyID 和 UpstreamKeyName 指明当前这次尝试用的 Key，含义与
+	// RequestLogOut 相同。
 	UpstreamKeyID   int64   `json:"upstream_key_id"`
 	UpstreamKeyName string  `json:"upstream_key_name"`
 	Model           *string `json:"model"`
 	RequestModel    *string `json:"request_model"`
 	UpstreamModel   *string `json:"upstream_model"`
-	// ReasoningEffort is what the caller asked for; UpstreamReasoningEffort is
-	// what the channel's effort mapping rewrote it into. Both are known once the
-	// upstream request has been prepared.
+	// ReasoningEffort 是调用方要求的思考强度；UpstreamReasoningEffort 是渠道的
+	// 思考强度映射改写后的值。上游请求准备好后，两者就都知道了。
 	ReasoningEffort         *string `json:"reasoning_effort"`
 	UpstreamReasoningEffort *string `json:"upstream_reasoning_effort"`
-	// Attempt counts how many channels this request has been handed to. It is
-	// zero until routing picks the first one.
+	// Attempt 是这个请求先后交给过多少个渠道，在路由选出第一个之前为零。
 	Attempt int32 `json:"attempt"`
 }
 
 type RequestLogPage struct {
 	Items   []RequestLogOut `json:"items"`
 	HasMore bool            `json:"has_more"`
-	// Active is only filled on the newest page: an in-flight request has no
-	// cursor position, so it would be an intruder on any other one.
+	// Active 只在最新一页才有：在途请求没有游标位置，不属于其他任何一页。
 	Active []ActiveRequestOut `json:"active,omitempty"`
-	// ActiveTotal counts everything in flight, which Active does not: that list
-	// is capped, so concurrency has to be read from here.
+	// ActiveTotal 是全部在途请求的数量。Active 列表有条数上限，给不出这个数，
+	// 所以并发量要从这里读。
 	ActiveTotal int                  `json:"active_total"`
 	RecentRPM   int64                `json:"recent_rpm"`
 	RecentTPM   int64                `json:"recent_tpm"`
@@ -150,16 +143,15 @@ type RequestLogPage struct {
 
 type TokenUsageWindowOut struct {
 	TotalTokens int64 `json:"total_tokens"`
-	// PromptTokens is the total input/prompt tokens in the window.
+	// PromptTokens 是窗口内输入（提示词）token 的总数。
 	PromptTokens int64 `json:"prompt_tokens"`
-	// PromptCachedTokens counts cache-hit/read input tokens. Cache creation and
-	// write tokens are not hits.
+	// PromptCachedTokens 是命中缓存、从缓存读取的输入 token 数。创建和写入
+	// 缓存的 token 不算命中。
 	PromptCachedTokens int64 `json:"prompt_cached_tokens"`
-	// RequestCount counts requests with a recorded token total, retained for the
-	// token usage card hint.
+	// RequestCount 是记录了 token 总量的请求数，保留下来供 token 用量卡片的
+	// 提示使用。
 	RequestCount int64 `json:"request_count"`
-	// AllRequestCount counts every request log in the window, including errors
-	// and responses without usage.
+	// AllRequestCount 是窗口内全部请求日志的条数，包括出错的和响应没带用量的。
 	AllRequestCount int64 `json:"all_request_count"`
 }
 
@@ -176,20 +168,19 @@ type TokenUsageStatsOut struct {
 type RequestLogTopItemOut struct {
 	Name  string `json:"name"`
 	Count int64  `json:"count"`
-	// ID is present for channel rankings grouped by `upstream_id`.
+	// ID 只在按 `upstream_id` 分组的渠道排行里有。
 	ID *int64 `json:"id,omitempty"`
-	// AvgDurationMs and ErrorRate attach latency and failure context to
-	// request-count rankings: which models feel slow or fail, beyond how
-	// often they are called. Absent on token rankings.
+	// AvgDurationMs 和 ErrorRate 给按请求数的排行补上延迟和失败情况：除了调用
+	// 频率，还能看出哪些模型慢、哪些容易失败。token 排行没有这两项。
 	AvgDurationMs *float64 `json:"avg_duration_ms,omitempty"`
 	ErrorRate     *float64 `json:"error_rate,omitempty"`
 }
 
 type RequestLogTopStatsOut struct {
 	Window string `json:"window"`
-	// Models ranks by request count. Kept as `models` for API compatibility.
+	// Models 按请求数排行。为兼容 API，名称仍用 `models`。
 	Models []RequestLogTopItemOut `json:"models"`
-	// Channels ranks by request count. Kept as `channels` for API compatibility.
+	// Channels 按请求数排行。为兼容 API，名称仍用 `channels`。
 	Channels      []RequestLogTopItemOut `json:"channels"`
 	ModelTokens   []RequestLogTopItemOut `json:"model_tokens"`
 	ChannelTokens []RequestLogTopItemOut `json:"channel_tokens"`
@@ -197,17 +188,16 @@ type RequestLogTopStatsOut struct {
 
 type TestRequest struct {
 	Path string `json:"path"`
-	// KeyID tests one key, disabled or not; 0 the first enabled.
+	// KeyID 指定要测试的 Key，停用的也可以；0 表示第一个启用的。
 	KeyID int64 `json:"key_id"`
 }
 
-// Validate keeps the probe path to something that can be appended to a base URL.
+// Validate 保证探测路径能接在 Base URL 后面。
 //
-// The path is concatenated onto the channel's base URL, so a query string or
-// fragment here lands in the middle of the request rather than where it was
-// written — the same reason ValidateBaseURL refuses them on the other side of
-// the join. Dot segments are refused because the upstream, not this service,
-// resolves them, which makes the request reach a path the operator did not name.
+// 路径直接拼在渠道的 Base URL 后面，这里若有查询串或片段，会落在请求中间，
+// 而不是原来写的位置；ValidateBaseURL 在拼接的另一头拒绝它们，也是同样的原因。
+// 拒绝点号路径段，是因为解析它们的是上游而不是本服务，请求会因此到达管理员没有
+// 写明的路径。
 func (t *TestRequest) Validate() error {
 	path := strings.TrimSpace(t.Path)
 	if path == "" {
@@ -231,7 +221,7 @@ func (t *TestRequest) Validate() error {
 	return nil
 }
 
-// DefaultTestRequest supplies the `/v1/models` default for an absent path.
+// DefaultTestRequest 在没给路径时提供默认值 `/v1/models`。
 func DefaultTestRequest() TestRequest {
 	return TestRequest{Path: "/v1/models"}
 }
@@ -245,8 +235,8 @@ type ModelFetchIn struct {
 	APIKey         *string           `json:"api_key"`
 	ExtraHeaders   map[string]string `json:"extra_headers"`
 	TimeoutSeconds *float64          `json:"timeout_seconds"`
-	// UpstreamID and KeyID name a stored key to sign in with when APIKey is
-	// blank: the edit form shows saved keys only as names.
+	// UpstreamID 和 KeyID 在 APIKey 为空白时指明用哪个已保存的 Key 认证：编辑
+	// 表单里，已保存的 Key 只显示名称。
 	UpstreamID int64 `json:"upstream_id"`
 	KeyID      int64 `json:"key_id"`
 }

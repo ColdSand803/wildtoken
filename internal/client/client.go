@@ -1,4 +1,4 @@
-// Package client calls WildToken's HTTP API without opening its database.
+// Package client 调用 WildToken 的 HTTP API，不打开它的数据库。
 package client
 
 import (
@@ -127,7 +127,8 @@ func (c *Client) Stream(ctx context.Context, method, path string, auth Auth, que
 	return ReadEvents(response.Body, emit)
 }
 
-// ReadEvents emits one JSON-ready record per SSE event, including multiline data.
+// ReadEvents 每读到一个 SSE 事件，就交给 emit 一条可直接编成 JSON 的记录，data
+// 分多行的也支持。
 func ReadEvents(reader io.Reader, emit func(Event) error) error {
 	scanner := bufio.NewScanner(reader)
 	scanner.Buffer(make([]byte, 4096), 8<<20)

@@ -31,7 +31,7 @@ func TestListLogsPaginatesByCursorAndAppliesFilters(t *testing.T) {
 	database := memoryDB(t)
 	ctx := context.Background()
 
-	// request_logs references upstreams, so the channel has to exist first.
+	// request_logs 引用 upstreams，得先有渠道。
 	if _, err := database.Exec(`INSERT INTO upstreams (id, name, base_url)
         VALUES (1, 'primary', 'https://example.test')`); err != nil {
 		t.Fatalf("insert upstream: %v", err)
@@ -42,8 +42,8 @@ func TestListLogsPaginatesByCursorAndAppliesFilters(t *testing.T) {
 		if i == 3 {
 			status = 500
 		}
-		// Only one row carries a token name, so a search for it has to narrow
-		// rather than match everything the way the shared model name does.
+		// 只有一行用这个令牌名，搜它就该只剩这一行，不能像各行共用的模型名那样
+		// 全部命中。
 		tokenName := "customer-a"
 		if i != 2 {
 			tokenName = "customer-b"
@@ -103,7 +103,7 @@ func TestListLogsPaginatesByCursorAndAppliesFilters(t *testing.T) {
 		t.Errorf("token name search = %v, want only row 2", logIDs(byToken))
 	}
 
-	// A search for a literal wildcard must not match every row.
+	// 搜通配符本身时，不能把所有行都匹配出来。
 	wildcard := "%"
 	none, err := ListLogs(ctx, database, 10, 0, nil, LogFilter{Search: &wildcard})
 	if err != nil {
@@ -173,9 +173,8 @@ func TestGetLogDetailResolvesOverridesAgainstCanonicalSnapshots(t *testing.T) {
         (id, method, path, client_type, stream) VALUES (1, 'POST', '/v1/responses', 'codex', 0)`); err != nil {
 		t.Fatalf("insert log: %v", err)
 	}
-	// The upstream request matched the downstream one; the downstream response
-	// was explicitly absent. Stored the way releases before chunked storage
-	// kept snapshots, and migrated.
+	// 上游请求与下游请求相同，下游响应明确标为缺失。先照切块存储之前的版本那样
+	// 存快照，再迁移过来。
 	seedLegacyPayloads(t, database, `INSERT INTO request_log_payloads
         (request_log_id, request_snapshot, upstream_request_override, upstream_request_is_override,
          response_snapshot, downstream_response_override, downstream_response_is_override)
@@ -188,15 +187,14 @@ func TestGetLogDetailResolvesOverridesAgainstCanonicalSnapshots(t *testing.T) {
 	if string(detail.DownstreamRequest) != `{"body":{"text":"req"}}` {
 		t.Errorf("downstream request = %s", detail.DownstreamRequest)
 	}
-	// A cleared override flag means the peer was identical, so the canonical
-	// snapshot is what the console sees.
+	// 覆盖标志为 0，表示另一侧的快照与它相同，控制台看到的就是基准快照。
 	if string(detail.UpstreamRequest) != `{"body":{"text":"req"}}` {
 		t.Errorf("upstream request = %s, want the canonical snapshot", detail.UpstreamRequest)
 	}
 	if string(detail.UpstreamResponse) != `{"body":{"text":"res"}}` {
 		t.Errorf("upstream response = %s", detail.UpstreamResponse)
 	}
-	// A set override flag with a null value means the peer was absent.
+	// 覆盖标志为 1 而值是 NULL，表示另一侧没有快照。
 	if detail.DownstreamResponse != nil {
 		t.Errorf("downstream response = %s, want nil", detail.DownstreamResponse)
 	}
@@ -242,7 +240,7 @@ func TestGetLogSnapshotResolvesEachFieldLikeTheDetail(t *testing.T) {
 		}
 	}
 
-	// A log without a payload row is found, with nothing to show.
+	// 没有载荷行的日志也查得到，只是没有内容可看。
 	snapshot, ok, err := GetLogSnapshot(ctx, database, 2, LogSnapshotDownstreamRequest)
 	if err != nil || !ok || snapshot != nil {
 		t.Errorf("payload-less log: snapshot=%q ok=%v err=%v", snapshot, ok, err)
@@ -304,7 +302,7 @@ func TestTopLogStatsRanksModelsAndChannels(t *testing.T) {
 	if len(stats.Channels) != 2 || stats.Channels[0].Name != "primary" || stats.Channels[0].Count != 2 {
 		t.Errorf("channel ranking = %+v, want primary first with 2", stats.Channels)
 	}
-	// Channel rankings expose the numeric group key so the console can link.
+	// 渠道排行要带出 GROUP BY 的数字键，也就是渠道 id，控制台才能加链接。
 	if stats.Channels[0].ID == nil || *stats.Channels[0].ID != 1 {
 		t.Errorf("channel id = %v, want 1", stats.Channels[0].ID)
 	}
@@ -318,7 +316,7 @@ func TestTopLogStatsRanksModelsAndChannels(t *testing.T) {
 		t.Errorf("channel token ranking = %+v, want primary with 300", stats.ChannelTokens)
 	}
 
-	// The limit is clamped into 1..=20.
+	// limit 限制在 1 到 20 之间。
 	clamped, err := TopLogStats(ctx, database, LogTopWindowSevenDays, 0)
 	if err != nil {
 		t.Fatalf("clamped stats: %v", err)
@@ -473,8 +471,7 @@ func TestUsageWindowsGroupTheLogs(t *testing.T) {
 		t.Fatalf("windows: %v", err)
 	}
 
-	// The 8-day-old row is outside seven days but inside thirty, and the
-	// 31-day-old row falls out of the window entirely.
+	// 8 天前那行不在七天内，但在三十天内；31 天前那行两个窗口都不在。
 	sevenDays := usage.SevenDays
 	if sevenDays.TotalTokens != 300 || sevenDays.PromptTokens != 200 ||
 		sevenDays.PromptCachedTokens != 50 || sevenDays.RequestCount != 2 ||
@@ -529,9 +526,8 @@ func TestRetentionDeletesEverythingExpiredAcrossBatches(t *testing.T) {
 	database := memoryDB(t)
 	ctx := context.Background()
 
-	// More rows than one batch, so the loop has to come back for the rest.
-	// Deleting the window in one statement is what this replaces: the amount
-	// waiting is not bounded by anything the gateway controls.
+	// 行数不止一批，循环得回头把剩下的删完。以前一条语句删光所有过期的行，而
+	// 积压多少行，网关自己控制不了。
 	total := int(logDeleteBatchSize)*2 + 37
 	for i := range total {
 		if _, err := database.Exec(`INSERT INTO request_logs
@@ -540,7 +536,7 @@ func TestRetentionDeletesEverythingExpiredAcrossBatches(t *testing.T) {
 			t.Fatalf("insert %d: %v", i, err)
 		}
 	}
-	// One row inside the window, which must survive.
+	// 保留期内的一行，必须留下。
 	if _, err := database.Exec(`INSERT INTO request_logs
        (created_at, method, path, client_type, stream)
        VALUES (datetime('now'), 'POST', '/v1/responses', 'codex', 0)`); err != nil {
@@ -570,8 +566,8 @@ func TestRetentionTakesThePayloadRowsWithIt(t *testing.T) {
 		t.Fatalf("delete: %v", err)
 	}
 
-	// The snapshot and body rows go with their parent through ON DELETE
-	// CASCADE, which is why the delete does not name them separately.
+	// 快照行和正文行通过 ON DELETE CASCADE 随日志行一起删，所以删除语句里没有
+	// 单独写它们。
 	for _, table := range []string{"request_log_snapshots", "request_log_bodies"} {
 		if rows := countRows(t, database, "SELECT COUNT(*) FROM "+table); rows != 0 {
 			t.Errorf("%d %s rows survived their log row", rows, table)
@@ -582,10 +578,9 @@ func TestRetentionTakesThePayloadRowsWithIt(t *testing.T) {
 func TestALogListingGivesUpRatherThanHoldingItsConnection(t *testing.T) {
 	database := memoryDB(t)
 
-	// None of the filters can use an index, so a filter matching nothing reads
-	// the whole table while holding one of the few pooled connections. An
-	// already-cancelled context stands in for the deadline expiring: what
-	// matters is that the query reports it instead of running to completion.
+	// 这些过滤条件都用不上索引，什么都匹配不到时会读完整张表，期间一直占着连接
+	// 池里为数不多的连接之一。这里用已取消的 context 代替超时：要紧的是查询会报
+	// 出来，而不是一直跑完。
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
@@ -606,7 +601,7 @@ func TestLogSearchIsBoundedBeforeItReachesTheQuery(t *testing.T) {
 		t.Fatalf("insert: %v", err)
 	}
 
-	// A bounded term still finds what it names.
+	// 限了长度的搜索词，照样能搜到目标。
 	search := "primary"
 	entries, err := ListLogs(ctx, database, 50, 0, nil, LogFilter{Search: &search})
 	if err != nil {
@@ -616,7 +611,7 @@ func TestLogSearchIsBoundedBeforeItReachesTheQuery(t *testing.T) {
 		t.Errorf("found %d rows, want the one matching the search", len(entries))
 	}
 
-	// And the wildcards inside it stay literal.
+	// 其中的通配符仍按字面匹配。
 	wildcard := "%"
 	entries, err = ListLogs(ctx, database, 50, 0, nil, LogFilter{Search: &wildcard})
 	if err != nil {
@@ -627,8 +622,7 @@ func TestLogSearchIsBoundedBeforeItReachesTheQuery(t *testing.T) {
 	}
 }
 
-// Deleting a channel or token detaches its logs across batches. The logs stay,
-// and those of other rows keep their references.
+// 删除渠道或令牌时，分批解除日志对它的引用。日志留下，其他渠道和令牌的日志引用不动。
 func TestDeletingARowDetachesAllItsLogs(t *testing.T) {
 	database := memoryDB(t)
 	ctx := context.Background()
@@ -642,7 +636,7 @@ func TestDeletingARowDetachesAllItsLogs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Two full batches and a remainder for row 1, three logs for row 2.
+	// id 1 有两整批外加一条日志，id 2 有三条。
 	const detachable = 2*detachLogBatch + 1
 	if _, err := database.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
         INSERT INTO request_logs (method, path, client_type, stream, upstream_id, downstream_token_id)
@@ -679,8 +673,8 @@ func TestDeletingARowDetachesAllItsLogs(t *testing.T) {
 	}
 }
 
-// Retention stopped by shutdown reports the cancellation rather than success,
-// so the pass stops instead of running on into queries that then fail.
+// 关停打断保留期清理时，要报告取消，不能报成功，这一轮才会就此停下，不再跑后面
+// 注定失败的查询。
 func TestRetentionReportsItsCancellation(t *testing.T) {
 	database := memoryDB(t)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -690,8 +684,8 @@ func TestRetentionReportsItsCancellation(t *testing.T) {
 	}
 }
 
-// A delete completes when its caller has gone: stopping between the detach and
-// the delete left the row standing with part of its history cut away.
+// 调用方走了，删除也要做完：以前停在解除引用和删除之间，这行还在，历史日志却
+// 已经断开了一部分。
 func TestADeleteOutlivesItsCaller(t *testing.T) {
 	database := memoryDB(t)
 	if _, err := database.Exec(`INSERT INTO upstreams (id, name, base_url) VALUES (1, 'c', 'https://x')`); err != nil {

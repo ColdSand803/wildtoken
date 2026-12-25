@@ -12,9 +12,8 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/models"
 )
 
-// A backup keeps what cannot be lost — channels, tokens, the log rows — and
-// drops the bodies the way retention does, flagged as cleared. It is one
-// owner-only file that opens on its own.
+// 备份留住丢不得的东西：渠道、令牌、日志行；正文照平时清理的做法去掉，标成已
+// 清理。备份是单个文件，只有属主能读写，不靠别的文件就能打开。
 func TestABackupKeepsTheDataAndDropsTheBodies(t *testing.T) {
 	database := memoryDB(t)
 	ctx := context.Background()
@@ -77,9 +76,8 @@ func TestABackupKeepsTheDataAndDropsTheBodies(t *testing.T) {
 	}
 }
 
-// A file from before incremental auto-vacuum keeps its mode until it is rebuilt,
-// and a rebuild converts it: the backup copy comes out incremental, and so does
-// the file itself after a VACUUM.
+// 早于增量 auto-vacuum 的库文件，重建之前一直是原来的模式，重建一次就会换过来：
+// 备份出来的副本是增量模式，原文件做过 VACUUM 之后也是。
 func TestRebuildingALegacyDatabaseMakesItIncremental(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "legacy.db")
@@ -88,7 +86,7 @@ func TestRebuildingALegacyDatabaseMakesItIncremental(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer database.Close()
-	// A table made first fixes the file without auto-vacuum.
+	// 先建一张表，文件就定在没有 auto-vacuum 的模式上。
 	if _, err := database.Exec("CREATE TABLE legacy (x)"); err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +127,7 @@ func TestRebuildingALegacyDatabaseMakesItIncremental(t *testing.T) {
 	}
 }
 
-// A backup never writes over a file already there.
+// 目标位置已有文件时，备份绝不覆盖。
 func TestABackupDoesNotReplaceAFile(t *testing.T) {
 	database := memoryDB(t)
 	path := filepath.Join(t.TempDir(), "backup.db")

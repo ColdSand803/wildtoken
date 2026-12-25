@@ -1,22 +1,19 @@
-/* ── Left rail: shared plumbing for the two built-in consoles ──
-   dark-theme.css and light-theme.css each dress the rail in their own palette.
-   What lives here is the part that is identical between them: the geometry of
-   an icon + label row, and the icon set itself. Keeping it in one place avoids
-   carrying five data URIs twice.
+/* ── 左侧栏：两套内置主题共用的部分 ────────────────────────────
+   dark-theme.css 和 light-theme.css 各自给侧栏配色，这里放两边完全相同的部分：
+   「图标加标签」一行的几何尺寸，以及图标本身。集中放一处，五个 data URI 就不用
+   带两遍。
 
-   Every selector names both built-in themes explicitly, so the theme packs —
-   which ship their own rails — are untouched. This file is imported after both
-   theme files, so where it and they set the same property, this one wins.
+   每个选择器都写明两套内置主题，自带侧栏的主题包不受影响。本文件在两个主题文件
+   之后引入，双方设了同一个属性时以这里为准。
 
-   Icons are stroked 24x24 SVGs used as masks rather than backgrounds: a mask
-   takes its colour from background-color, so one asset follows the label
-   through rest, hover and active without a second copy per state. */
+   图标是 24x24 的描边 SVG，当遮罩用而不是当背景：遮罩的颜色取自
+   background-color，同一份素材就能随标签在静态、悬停、选中之间变色，不用每种
+   状态各备一份。 */
 
 html[data-theme="dark"],
 html[data-theme="light"] {
-  /* Navigation, one per view. Line weight is 1.8 at 24px, which lands just
-     under 1.2px once scaled into the 16px box — heavy enough not to dissolve
-     against a blurred rail, light enough to read as UI rather than clipart. */
+  /* 导航图标，每个视图一个。线宽在 24px 下是 1.8，缩放到 16px 的框里约 1.2px：
+     够粗，叠在带模糊效果的侧栏上不会糊掉；也够细，看着是界面图标而不是剪贴画。 */
   --rail-icon-dashboard: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.5' y='3.5' width='7' height='7' rx='1.6'/%3E%3Crect x='13.5' y='3.5' width='7' height='7' rx='1.6'/%3E%3Crect x='3.5' y='13.5' width='7' height='7' rx='1.6'/%3E%3Crect x='13.5' y='13.5' width='7' height='7' rx='1.6'/%3E%3C/svg%3E");
   --rail-icon-upstreams: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='5.5' cy='12' r='2.3'/%3E%3Ccircle cx='18.5' cy='6' r='2.3'/%3E%3Ccircle cx='18.5' cy='18' r='2.3'/%3E%3Cpath d='M7.6 11 16.4 6.9M7.6 13l8.8 4.1'/%3E%3C/svg%3E");
   --rail-icon-logs: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 6.5h15M4.5 12h15M4.5 17.5h10'/%3E%3C/svg%3E");
@@ -26,28 +23,25 @@ html[data-theme="light"] {
   --rail-icon-images: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.5' y='4.5' width='17' height='15' rx='1.6'/%3E%3Ccircle cx='9' cy='9.5' r='1.6'/%3E%3Cpath d='m4 17.5 5-4.5 4 3.5 2.5-2 4.5 3.5'/%3E%3C/svg%3E");
   --rail-icon-settings: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7.5h9M17.5 7.5h2.5M4 16.5h3.5M12 16.5h8'/%3E%3Ccircle cx='15.2' cy='7.5' r='2.2'/%3E%3Ccircle cx='9.7' cy='16.5' r='2.2'/%3E%3C/svg%3E");
 
-  /* Rail footer. Density is two arrows closing on a centre rule; a plain
-     stack of lines would have been indistinguishable from the logs icon. */
+  /* 侧栏底部。密度图标是两个箭头向中线靠拢；只画一摞横线的话，和日志图标分不出来。 */
   --rail-icon-density: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 12h16M8 4.6 12 8.6l4-4M8 19.4 12 15.4l4 4'/%3E%3C/svg%3E");
   --rail-icon-logout: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9.5 20H5.6A1.6 1.6 0 0 1 4 18.4V5.6A1.6 1.6 0 0 1 5.6 4h3.9M14.8 8.2 18.6 12l-3.8 3.8M18.6 12H9.4'/%3E%3C/svg%3E");
 
-  /* One box size for every glyph in the rail. The footer draws its marks at
-     14px inside the same 16px box, so its icons read as quieter than the
-     navigation's without falling off the shared left edge. */
+  /* 侧栏里所有图形共用一个框尺寸。底部的图标在同样 16px 的框里只画 14px，看着比
+     导航图标轻，又不偏离共同的左边线。 */
   --rail-icon-box: 16px;
   --rail-icon-foot: 14px;
   --rail-gap: 9px;
 }
 
-/* ── Navigation rows ───────────────────────────────────────── */
+/* ── 导航行 ────────────────────────────────────────────────── */
 
 html[data-theme="dark"] .nav-link,
 html[data-theme="light"] .nav-link {
   align-items: center;
   display: flex;
   gap: var(--rail-gap);
-  /* Two CJK glyphs never need to wrap, and a wrapped second line would break
-     the icon's vertical centring. */
+  /* 两个汉字用不着换行；真折出第二行，图标的垂直居中就破坏了。 */
   white-space: nowrap;
 }
 
@@ -121,16 +115,15 @@ html[data-theme="light"] .nav-link:hover::before {
   opacity: 0.85;
 }
 
-/* The selected row is the one place the accent appears in the navigation, so
-   it does the work the old bold-plus-fill treatment was doing. */
+/* 导航里只有选中行用强调色，原来靠加粗加底色做的区分由它承担。 */
 html[data-theme="dark"] .nav-link.active::before,
 html[data-theme="light"] .nav-link.active::before {
   background-color: var(--accent);
   opacity: 1;
 }
 
-/* The gutter marker moved off ::before to make room for the icon. Absolute
-   positioning keeps it out of the flex row regardless of source order. */
+/* 左缘的竖标从 ::before 挪走，把位置让给图标。它用绝对定位，不管源码顺序如何
+   都不参与 flex 排布。 */
 html[data-theme="dark"] .nav-link.active::after,
 html[data-theme="light"] .nav-link.active::after {
   background: var(--accent);
@@ -144,15 +137,12 @@ html[data-theme="light"] .nav-link.active::after {
   width: 3px;
 }
 
-/* base.css bumps the selected row from 500 to 600. In a horizontal bar that
-   is a light touch; in a vertical rail it is not. The label reflows to a new
-   width on every switch, and with CJK glyphs — dense enough that the extra
-   weight fills in their counters — the row visibly thickens as you move
-   between views.
+/* base.css 把选中行的字重从 500 提到 600。横条里这点变化很轻，竖排的侧栏里
+   就不是了：每次切换，标签都要按新宽度重排；汉字笔画密，加粗会填满字里的空隙，
+   切换视图时能看出那一行变粗了。
 
-   Nothing is lost by pinning it: selection is already carried four other
-   ways — the gutter marker, the accent icon, the fill, and the brighter
-   label. Weight was the fifth signal and the only one that moved the text. */
+   固定字重不损失什么：选中态已经有四种表示，即左缘竖标、强调色图标、底色和更
+   亮的标签。字重是第五种，也是唯一会让文字挪动的。 */
 html[data-theme="dark"] .nav-link,
 html[data-theme="light"] .nav-link,
 html[data-theme="dark"] .nav-link.active,
@@ -162,9 +152,8 @@ html[data-theme="light"] .nav-link.active:hover {
   font-weight: 500;
 }
 
-/* ── Footer rows ───────────────────────────────────────────────
-   Status, density, theme and logout are laid out on the same left edge as the
-   navigation, so the rail reads as a single column top to bottom. */
+/* ── 底部各行 ──────────────────────────────────────────────────
+   状态、密度、主题和退出与导航对齐同一条左边线，侧栏从上到下看着就是一列。 */
 
 html[data-theme="dark"] .topbar-actions .density-toggle,
 html[data-theme="light"] .topbar-actions .density-toggle,
@@ -182,9 +171,8 @@ html[data-theme="light"] .topbar-actions .nav-logout {
   width: 100%;
 }
 
-/* The status row joins the same left edge, but only its inline padding is set
-   here: both themes use its block padding to sit clear of the divider rule
-   they draw above it. */
+/* 状态行也对齐这条左边线，但这里只设左右内边距：两套主题都在它上方画了分隔线，
+   要靠它的上下内边距和线拉开距离。 */
 html[data-theme="dark"] .topbar-actions .live-indicator,
 html[data-theme="light"] .topbar-actions .live-indicator {
   align-items: center;
@@ -234,40 +222,34 @@ html[data-theme="light"] .topbar-actions .nav-logout:hover::before {
   opacity: 0.9;
 }
 
-/* The dot stays 7px, but is centred in a 16px slot so its label starts on the
-   same text edge as every icon above it. Sizing the dot itself to 16px would
-   have inflated the circle; the margin pads the slot instead.
-   (16 - 7) / 2 = 4.5. */
+/* 圆点仍是 7px，但在 16px 的槽里居中，标签的起始位置就和上面带图标的各行一致。
+   把圆点本身设成 16px 会把圆撑大，所以用外边距补足这个槽：(16 - 7) / 2 = 4.5。 */
 html[data-theme="dark"] .topbar-actions .live-dot,
 html[data-theme="light"] .topbar-actions .live-dot {
   flex: 0 0 auto;
   margin-inline: 4.5px;
 }
 
-/* The rail is wide enough for the word, and a bare pulsing dot on its own row
-   gave no clue what it was reporting. */
+/* 侧栏够宽，放得下文字；单独一行只有一个呼吸的圆点，看不出它在表示什么。 */
 html[data-theme="dark"] .topbar-actions .live-label,
 html[data-theme="light"] .topbar-actions .live-label {
   display: inline;
 }
 
-/* enhancements.css sets this to 600 for the horizontal bar, where it is the
-   button's only content. In the rail it sits in a column with 主题 and 退出,
-   and at 600 it was the one label that looked emphasised for no reason. */
+/* enhancements.css 为横向顶栏把它设成 600，在那里它是按钮唯一的内容。侧栏里它和
+   「主题」「退出」排在同一列，600 就让它成了唯一一个无故加重的标签。 */
 html[data-theme="dark"] .topbar-actions .density-toggle-label,
 html[data-theme="light"] .topbar-actions .density-toggle-label {
   font-weight: inherit;
 }
 
-/* base.css sizes this button as a 34px square holding nothing but the swatch.
-   Stretched across the rail that left the disc marooned in the middle, so it
-   gets a label below — supplied here rather than in admin.html, which the
-   theme packs share and lay out differently. The button already carries
-   aria-label="选择主题", so the text is decoration and is not announced.
+/* base.css 把这个按钮定为 34px 的方块，里面只有色块。在侧栏里拉宽后，圆片
+   孤零零地落在中间，所以下面给它补上文字。文字写在这里而不是 admin.html，因为
+   那份标记由各主题包共用，排法又各不相同。按钮已经有 aria-label="选择主题"，这
+   段文字只是装饰，不会朗读。
 
-   The width also has to be restated: the flex child in the rail is the
-   wrapper, not the button, so without it the button collapses to its
-   0-width intrinsic content. */
+   宽度也要重新声明：侧栏里的 flex 子项是外层包装，不是按钮，不写的话按钮会缩到
+   内容的固有宽度，也就是 0。 */
 html[data-theme="dark"] .topbar-actions .theme-toggle,
 html[data-theme="light"] .topbar-actions .theme-toggle {
   min-width: 0;
@@ -286,17 +268,15 @@ html[data-theme="light"] .topbar-actions .theme-toggle-icon {
   width: var(--rail-icon-box);
 }
 
-/* Inset by one so the disc measures 14px like the other footer marks while
-   its box stays on the 16px grid. */
+/* 往里收 1px，圆片就和底部其他图标一样是 14px，框仍对齐 16px 的格子。 */
 html[data-theme="dark"] .topbar-actions .theme-toggle-icon::before,
 html[data-theme="light"] .topbar-actions .theme-toggle-icon::before {
   inset: 1px;
 }
 
-/* ── Short desktop windows ─────────────────────────────────────
-   Same specificity problem as the mobile block below: both theme files drop
-   the status row and tighten the controls under 580px of height, and the
-   footer rules above would otherwise override them. */
+/* ── 高度不足的桌面窗口 ────────────────────────────────────────
+   和下面移动端块一样的选择器权重问题：高度在 580px 以下时，两个主题文件都会去掉
+   状态行、收紧控件，不在这里再写一遍，就会被上面的底部规则盖掉。 */
 @media (min-width: 761px) and (max-height: 580px) {
   html[data-theme="dark"] .topbar-actions .live-indicator,
   html[data-theme="light"] .topbar-actions .live-indicator {
@@ -304,15 +284,13 @@ html[data-theme="light"] .topbar-actions .theme-toggle-icon::before {
   }
 }
 
-/* ── Mobile ────────────────────────────────────────────────────
-   The rail becomes a six-slot dock. Side by side, an icon and a label do not
-   fit in a sixth of a phone screen, so the icon goes above the label — and the
-   dock reads better for it. */
+/* ── 移动端 ────────────────────────────────────────────────────
+   侧栏变成六格的 dock。图标和标签并排，手机屏宽的六分之一放不下，所以图标放到
+   标签上方，dock 看着也更清楚。 */
 @media (max-width: 760px), (orientation: portrait) and (max-width: 960px) {
-  /* Both theme files already hide these on mobile, but the footer rules above
-     are more specific than theirs and a media query adds no specificity, so
-     without this the dock would show them again. Density and theme stay
-     reachable from Settings. */
+  /* 两个主题文件在移动端已经隐藏了这些控件，但上面底部规则的选择器权重比它们
+     高，媒体查询又不增加权重；没有这段，dock 里会重新出现它们。密度和主题仍
+     可在设置里改。 */
   html[data-theme="dark"] .topbar-actions .live-indicator,
   html[data-theme="light"] .topbar-actions .live-indicator,
   html[data-theme="dark"] .topbar-actions .density-toggle,
@@ -336,8 +314,8 @@ html[data-theme="light"] .topbar-actions .theme-toggle-icon::before {
     width: 16px;
   }
 
-  /* Stacked, the row is icon + gap + label. Dropping the label a step keeps
-     the slot inside the dock height both themes already reserve space for. */
+  /* 上下叠放时，一格从上到下是图标、间隙、标签。标签小一号，这一格才不会超出两
+     套主题已经预留的 dock 高度。 */
   html[data-theme="dark"] .nav-link,
   html[data-theme="light"] .nav-link {
     font-size: var(--text-xs);

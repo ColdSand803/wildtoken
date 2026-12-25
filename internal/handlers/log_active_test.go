@@ -89,8 +89,7 @@ func TestListLogsReportsInFlightRequestsOnTheNewestPage(t *testing.T) {
 		t.Fatalf("unexpected channel %+v", page.Active[0].UpstreamName)
 	}
 
-	// An in-flight request has no cursor position, so it must not ride along on
-	// a page that was reached through one.
+	// 在途请求没有游标位置，所以靠游标翻到的页不能捎带它。
 	deeper := listLogsPage(t, state,
 		"limit=50&before_created_at=2026-01-01+00%3A00%3A00&before_id=999")
 	if len(deeper.Active) != 0 {
@@ -128,7 +127,7 @@ func TestAdminCancelActiveRequestCancelsTheMatchingContext(t *testing.T) {
 		t.Fatal("matching request context was not cancelled")
 	}
 
-	// A request can disappear between the stream update and the operator click.
+	// 从推送更新到管理员点下按钮之间，请求可能已经不在了。
 	recorder = httptest.NewRecorder()
 	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost,
 		"/api/admin/logs/active/999/cancel", nil))
@@ -168,14 +167,14 @@ func TestWriteActiveRequestsEmitsAnSSEFrame(t *testing.T) {
 	if len(payload.Requests) != 1 || payload.Requests[0].ClientType != "claude" {
 		t.Fatalf("unexpected payload: %+v", payload.Requests)
 	}
-	// The console reads concurrency from the count, because the list is capped.
+	// 控制台从总数读出并发数，因为列表有条数上限。
 	if payload.Total != 1 {
 		t.Fatalf("expected a total of 1, got %d", payload.Total)
 	}
 }
 
-// An empty set must still serialize as an array: the console replaces its whole
-// list from this frame, so a null would leave the last rows on screen forever.
+// 空集合也必须序列化成数组：控制台拿这一帧替换整个列表，给 null 的话，最后那几
+// 行会一直留在屏幕上。
 func TestWriteActiveRequestsEmitsAnEmptyArray(t *testing.T) {
 	state := activeLogTestState(t)
 
@@ -188,8 +187,8 @@ func TestWriteActiveRequestsEmitsAnEmptyArray(t *testing.T) {
 	}
 }
 
-// The live log never ends on its own. Left open, it held every shutdown for the
-// full drain timeout and ended it with an error.
+// 实时日志流自己不会结束。原先不主动断开，每次关停都要等满整个排空超时，最后还
+// 以报错收场。
 func TestTheLiveLogStreamEndsWhenShutdownBegins(t *testing.T) {
 	state := activeLogTestState(t)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -230,7 +229,7 @@ func TestTheLiveLogStreamEndsWhenShutdownBegins(t *testing.T) {
 	}
 }
 
-// stalledConsole stops reading at its first flush until released.
+// stalledConsole 在第一次 flush 时停止读取，直到放行。
 type stalledConsole struct {
 	header  http.Header
 	mu      sync.Mutex
@@ -262,8 +261,8 @@ func (c *stalledConsole) String() string {
 	return c.body.String()
 }
 
-// A console that falls behind is told to reload. The rows it had no room for
-// are never sent; without the resync its list kept the holes silently.
+// 控制台跟不上时，要通知它重新加载。缓冲放不下的行不会再补发；原先没有 resync，
+// 列表就一直缺着这些行，也没有任何提示。
 func TestALaggingLogStreamIsToldToResync(t *testing.T) {
 	state := activeLogTestState(t)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -301,7 +300,7 @@ func TestALaggingLogStreamIsToldToResync(t *testing.T) {
 		<-done
 	}()
 
-	// Subscribed and stalled: commit more rows than its buffer holds.
+	// 此时已订阅并停住：提交的行数要超出它的缓冲容量。
 	<-console.stalled
 	const rows = 1100
 	for range rows {
@@ -331,8 +330,8 @@ func TestALaggingLogStreamIsToldToResync(t *testing.T) {
 	}
 }
 
-// The rates change as the minute slides, with or without new logs. Sent only
-// with logs, they froze at the last one's figures once traffic stopped.
+// 速率随这一分钟窗口的滑动而变，有没有新日志都一样。原先只随日志发送，流量一停，
+// 速率就停在最后一条日志的数值上。
 func TestTheLiveLogStreamRefreshesItsRates(t *testing.T) {
 	previous := rateRefreshInterval
 	rateRefreshInterval = 20 * time.Millisecond

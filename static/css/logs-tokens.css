@@ -1,4 +1,4 @@
-/* ── Token table ─────────────────────────────────────────── */
+/* ── 令牌表格 ────────────────────────────────────────────── */
 
 .token-table td:nth-child(1) {
   min-width: 150px;
@@ -195,7 +195,7 @@
   }
 }
 
-/* ── Log detail ──────────────────────────────────────────── */
+/* ── 日志详情 ────────────────────────────────────────────── */
 
 .log-detail-head {
   align-items: flex-start;
@@ -607,7 +607,7 @@
   word-break: break-word;
 }
 
-/* ── Token management ────────────────────────────────────── */
+/* ── 令牌管理 ────────────────────────────────────────────── */
 
 .token-preview-code {
   background: var(--panel-subtle);
@@ -647,9 +647,8 @@
   color: var(--accent-strong);
 }
 
-/* Always in the layout, never hidden: the cell must keep the same width when
-   the glyph brightens or the row confirms, or the whole table shifts. Quiet
-   at rest so eight columns of chrome stay readable. */
+/* 始终占位，从不隐藏：图形变亮或这一行显示已复制时，单元格宽度都不能变，否则整
+   张表会跟着挪动。平时调暗，八列的表格才读得清。 */
 .token-preview-icon {
   color: var(--muted);
   display: inline-flex;
@@ -674,7 +673,7 @@
   opacity: 1;
 }
 
-/* Same green the table's other inline copy confirm uses (.url-action). */
+/* 和表格里另一处行内复制（.url-action）的确认用同一种绿色。 */
 .token-preview-button.is-confirmed .token-preview-code {
   background: var(--ok-soft);
   border-color: var(--ok-border);
@@ -687,10 +686,9 @@
   opacity: 1;
 }
 
-/* Tokens created before plaintext storage: aria-disabled rather than disabled,
-   so the button keeps its place in the tab order and a keyboard user can still
-   land on it and read why the value is gone. Dashed frame carries the same
-   meaning without relying on colour. */
+/* 开始保存明文之前创建的令牌：用 aria-disabled 而不是 disabled，按钮仍留在 Tab
+   顺序里，键盘用户照样能停在上面，读到值为什么没有了。虚线框表达同样的意思，不
+   只靠颜色。 */
 .token-preview-button[aria-disabled="true"] {
   cursor: not-allowed;
 }
@@ -725,7 +723,7 @@
   margin-right: 0;
 }
 
-/* ── Scrollbar ───────────────────────────────────────────── */
+/* ── 滚动条 ──────────────────────────────────────────────── */
 
 * {
   scrollbar-width: thin;

@@ -1,16 +1,12 @@
-// Package authstate holds admission control and credential verification for
-// admin authentication.
+// Package authstate 负责管理员认证的准入控制和凭证校验。
 //
-// Every miss on the verified-token cache costs an Argon2id verification: tens
-// of milliseconds of CPU and ~19 MiB of memory, spent before the caller has
-// proven anything. Guessing a high-entropy token that way is hopeless, but
-// keeping the console busy is not — a steady stream of wrong tokens is enough.
+// 已校验令牌的缓存每次未命中，都要付出一次 Argon2id 校验：几十毫秒 CPU 和约
+// 19 MiB 内存，而这时调用方还什么都没证明。靠这种办法猜出高熵令牌毫无希望，让
+// 控制台忙不过来却不难，源源不断地发错误令牌就够了。
 //
-// Three limits apply, cheapest first: a per-client backoff, a global failure
-// gate for callers that rotate addresses, and a bound on how many requests may
-// queue for the verification slot. Loopback callers skip the first two; the
-// machine is already trusted, and locking the operator out of their own console
-// is the failure mode worth avoiding most.
+// 限制有三道，先用开销最小的：按客户端的退避；全局失败闸门，针对不断换地址的
+// 调用方；排队等校验槽位的请求数上限。本机调用方跳过前两道：这台机器本来就可信，
+// 而最该避免的就是把管理员锁在自己的控制台外面。
 package authstate
 
 import (
@@ -20,49 +16,43 @@ import (
 )
 
 const (
-	// freeAttempts is the number of failures a client may accumulate before
-	// backoff starts.
+	// freeAttempts 是客户端在开始退避之前可以累积的失败次数。
 	freeAttempts uint32 = 5
-	// baseBackoff is the first backoff step, doubled per failure beyond
-	// freeAttempts.
+	// baseBackoff 是第一档退避时长，超过 freeAttempts 后每多失败一次就翻倍。
 	baseBackoff = time.Second
 	maxBackoff  = 60 * time.Second
-	// clientResetAfter is the idle period after which a client's failure streak
-	// is forgotten.
+	// clientResetAfter 是闲置期：客户端这么久没有新的失败，之前的连续失败就不再算。
 	clientResetAfter = 15 * time.Minute
-	// maxTrackedClients caps tracked clients, so address rotation cannot grow
-	// the map without end.
+	// maxTrackedClients 限制跟踪的客户端数，靠不断换地址也不能让 map 无限增长。
 	maxTrackedClients = 4096
 
 	globalWindow = 60 * time.Second
-	// globalThreshold is the number of failures per globalWindow before the
-	// callers counting against that gate are refused.
+	// globalThreshold 是每个 globalWindow 内允许的失败次数，达到后拒绝计入这道
+	// 闸门的调用方。
 	globalThreshold uint32 = 100
 	globalCooldown         = 30 * time.Second
 )
 
-// ClientKind distinguishes callers that can be tracked individually from those
-// that cannot.
+// ClientKind 区分能单独跟踪和不能单独跟踪的调用方。
 type ClientKind int
 
 const (
-	// ClientLoopback is a caller on the local machine, which is already trusted.
+	// ClientLoopback 是本机的调用方，本来就可信。
 	ClientLoopback ClientKind = iota
-	// ClientRemote is a caller with a known non-loopback address.
+	// ClientRemote 是地址已知、且不在本机的调用方。
 	ClientRemote
-	// ClientUnknown covers requests whose peer address the server could not
-	// determine. They are subject to the global gate but cannot be tracked
-	// individually.
+	// ClientUnknown 指服务端无法确定对端地址的请求。它们受全局闸门约束，但不能
+	// 单独跟踪。
 	ClientUnknown
 )
 
-// Client identifies who is asking.
+// Client 标识是谁在请求。
 type Client struct {
 	Kind ClientKind
 	Addr netip.Addr
 }
 
-// ClientFromAddr classifies a resolved peer address.
+// ClientFromAddr 给解析出来的对端地址归类。
 func ClientFromAddr(addr netip.Addr) Client {
 	if addr.IsLoopback() {
 		return Client{Kind: ClientLoopback}
@@ -70,10 +60,10 @@ func ClientFromAddr(addr netip.Addr) Client {
 	return Client{Kind: ClientRemote, Addr: addr}
 }
 
-// UnknownClient is the caller whose address could not be resolved.
+// UnknownClient 表示地址解析不出来的调用方。
 func UnknownClient() Client { return Client{Kind: ClientUnknown} }
 
-// key returns the tracking key, and false when the caller cannot be tracked.
+// key 返回跟踪用的键；调用方无法跟踪时返回 false。
 func (c Client) key() (netip.Addr, bool) {
 	if c.Kind == ClientRemote {
 		return c.Addr, true
@@ -93,18 +83,18 @@ type globalState struct {
 	cooldownUntil time.Time
 }
 
-// Throttle gates how often unproven callers may pay for a verification.
+// Throttle 限制还没证明身份的调用方触发校验的频率。
 type Throttle struct {
 	clientsMu sync.Mutex
 	clients   map[netip.Addr]*clientState
 
 	gatesMu sync.Mutex
-	// remote gates callers with an off-machine or unresolved address.
+	// remote 管来自本机之外、或地址解析不出来的调用方。
 	remote globalState
-	// loopback gates callers on the local machine, on its own counter.
+	// loopback 管本机的调用方，单独计数。
 	loopback globalState
 
-	// now is swappable so tests can advance time without sleeping.
+	// now 可以替换，测试不必真的等待就能推进时间。
 	now func() time.Time
 }
 
@@ -118,20 +108,16 @@ func NewThrottle() *Throttle {
 	}
 }
 
-// gateFor returns the failure gate a caller counts against.
+// gateFor 返回调用方的失败该计入哪道闸门。
 //
-// Loopback keeps its own counter rather than being exempt from the gate. The
-// exemption assumed a loopback peer really is the operator, which stops being
-// true the moment the gateway sits behind a reverse proxy on the same host:
-// every caller in the world then arrives as 127.0.0.1 and skips the gate
-// altogether, leaving nothing but Argon2id's own cost between an attacker and
-// the admin token.
+// 本机单独计数，但并不豁免。当初豁免，是假定对端为本机就一定是管理员；网关一
+// 放到同机的反向代理后面，这就不成立了：全世界的调用方都以 127.0.0.1 到达，完全
+// 绕过闸门，攻击者和管理员令牌之间只剩 Argon2id 自身的开销。
 //
-// The counter stays separate rather than shared, because that is what the
-// exemption was protecting: a remote flood must not be able to lock the operator
-// out of the console it is attacking.
+// 计数分开而不合用，因为这正是当初豁免想保护的：远程的大量请求攻击控制台时，
+// 不能把管理员也锁在外面。
 //
-// The caller must hold gatesMu.
+// 调用方必须持有 gatesMu。
 func (t *Throttle) gateFor(client Client) *globalState {
 	if client.Kind == ClientLoopback {
 		return &t.loopback
@@ -139,7 +125,7 @@ func (t *Throttle) gateFor(client Client) *globalState {
 	return &t.remote
 }
 
-// Admit reports whether client may pay for an Argon2id verification right now.
+// Admit 判断 client 此刻能否做一次 Argon2id 校验。
 func (t *Throttle) Admit(client Client) bool {
 	now := t.now()
 
@@ -166,9 +152,8 @@ func (t *Throttle) Admit(client Client) bool {
 	return !now.Before(state.blockedUntil)
 }
 
-// RecordSuccess clears a client's failure streak. It is called only after a
-// real Argon2id verification succeeds, so a valid token always buys its way
-// back in.
+// RecordSuccess 清除客户端的连续失败。只在真正的 Argon2id 校验成功后调用，所以
+// 拿得出有效令牌，就总能重新获得放行。
 func (t *Throttle) RecordSuccess(client Client) {
 	addr, ok := client.key()
 	if !ok {
@@ -179,7 +164,7 @@ func (t *Throttle) RecordSuccess(client Client) {
 	delete(t.clients, addr)
 }
 
-// RecordFailure charges a failed verification to the client and the global gate.
+// RecordFailure 把一次校验失败记到客户端和全局闸门上。
 func (t *Throttle) RecordFailure(client Client) {
 	now := t.now()
 
@@ -208,17 +193,15 @@ func (t *Throttle) RecordFailure(client Client) {
 	state, tracked := t.clients[addr]
 	if !tracked {
 		if !hasRoom {
-			// Every slot is held by a client still being penalised. This caller
-			// is bounded by its gate rather than by an entry taken from one of
-			// them.
+			// map 里的位置全被仍在受罚的客户端占着。这个调用方由所属的闸门约束，
+			// 不去抢它们的位置。
 			return
 		}
 		state = &clientState{lastFailure: now}
 		t.clients[addr] = state
 	}
-	// A streak quiet for clientResetAfter is over. Only pruning a full map
-	// forgot one before, so a client's old failures counted against it days
-	// later.
+	// 距上次失败满 clientResetAfter，这轮连续失败就算结束。原先要等 map 满了去
+	// 清理时才会忘掉它，客户端几天前的失败还会算进来。
 	if now.Sub(state.lastFailure) >= clientResetAfter {
 		state.failures = 0
 	}
@@ -231,8 +214,8 @@ func (t *Throttle) RecordFailure(client Client) {
 	}
 }
 
-// backoff returns the delay for the failures-th consecutive failure. penalized
-// is false while the client is still within its free attempts.
+// backoff 返回连续第 failures 次失败要等多久。仍在免罚次数内时 penalized 为
+// false。
 func backoff(failures uint32) (time.Duration, bool) {
 	if failures <= freeAttempts {
 		return 0, false
@@ -242,23 +225,20 @@ func backoff(failures uint32) (time.Duration, bool) {
 		return maxBackoff, true
 	}
 	delay := baseBackoff << exponent
-	// The shift overflows into a negative duration long before it reaches the
-	// cap, so treat any non-positive result as saturated.
+	// exponent 远没到 63，移位结果就会溢出成负数，所以非正的结果一律当作到顶。
 	if delay <= 0 || delay > maxBackoff {
 		return maxBackoff, true
 	}
 	return delay, true
 }
 
-// prune drops entries that have gone quiet and reports whether there is room to
-// track another client.
+// prune 清掉已经沉寂的条目，返回是否还有位置再跟踪一个客户端。
 //
-// A map still full afterwards means the traffic is distributed rather than
-// repetitive, and the gate is the limit that applies. Emptying the map to make
-// room is what this must not do: it hands every penalised client its backoff
-// back, which is the opposite of the right answer to an address flood.
+// 清理后 map 仍是满的，说明流量来自许多不同的地址，而不是少数客户端反复重试，
+// 这时该起作用的是闸门。绝不能靠清空 map 腾位置：那等于把所有受罚客户端的退避一
+// 笔勾销，和应对地址洪泛的正确做法正好相反。
 //
-// The caller must hold clientsMu.
+// 调用方必须持有 clientsMu。
 func (t *Throttle) prune(now time.Time) bool {
 	if len(t.clients) < maxTrackedClients {
 		return true
@@ -273,19 +253,18 @@ func (t *Throttle) prune(now time.Time) bool {
 	return len(t.clients) < maxTrackedClients
 }
 
-// trackedClients reports the map size, for tests asserting the bound holds.
+// trackedClients 返回 map 的大小，供测试断言没有超过上限。
 func (t *Throttle) trackedClients() int {
 	t.clientsMu.Lock()
 	defer t.clientsMu.Unlock()
 	return len(t.clients)
 }
 
-// maxVerificationWaiters bounds the requests allowed to queue for the
-// verification slot. Beyond this the queue itself becomes the amplifier, so
-// surplus callers are refused outright.
+// maxVerificationWaiters 限制排队等待校验槽位的请求数。再多下去，队列本身就会
+// 放大攻击，所以多出来的调用方直接拒绝。
 const maxVerificationWaiters = 8
 
-// verificationQueue bounds the queue for the single verification slot.
+// verificationQueue 限制唯一一个校验槽位的排队长度。
 type verificationQueue struct {
 	mu      sync.Mutex
 	waiting int
@@ -298,8 +277,7 @@ func newVerificationQueue() *verificationQueue {
 	return queue
 }
 
-// enter waits for the verification slot. release is nil when too many requests
-// are already queued for it.
+// enter 等待校验槽位。排队的请求已经太多时，release 为 nil。
 func (q *verificationQueue) enter() (release func(), admitted bool) {
 	q.mu.Lock()
 	if q.waiting >= maxVerificationWaiters {
@@ -319,7 +297,7 @@ func (q *verificationQueue) enter() (release func(), admitted bool) {
 	return func() { once.Do(func() { q.slot <- struct{}{} }) }, true
 }
 
-// waitingCount reports the queue depth, for tests.
+// waitingCount 返回排队的请求数，供测试使用。
 func (q *verificationQueue) waitingCount() int {
 	q.mu.Lock()
 	defer q.mu.Unlock()

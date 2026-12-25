@@ -1,4 +1,4 @@
-// Package handlers implements the HTTP endpoints WildToken serves.
+// Package handlers 实现 WildToken 提供的 HTTP 接口。
 package handlers
 
 import (
@@ -23,11 +23,11 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/proxy"
 )
 
-// maxDownstreamBodyBytes bounds a downstream request body, so one caller cannot
-// exhaust memory with an unbounded upload.
+// maxDownstreamBodyBytes 限制下游请求体的大小，免得一个调用方用不限大小的上传
+// 耗尽内存。
 const maxDownstreamBodyBytes = 50 * 1024 * 1024
 
-// hopByHopResponseHeaders must not be copied back to the downstream client.
+// hopByHopResponseHeaders 是不能回传给下游客户端的响应头。
 var hopByHopResponseHeaders = []string{
 	"connection",
 	"keep-alive",
@@ -41,17 +41,16 @@ var hopByHopResponseHeaders = []string{
 	"content-length",
 }
 
-// readDownstreamBody reads a request body of declared length into one
-// allocation of that size. io.ReadAll grows by a quarter at a time, so a
-// 22 MiB upload allocated 120 MiB on its way in. A body declared over the
-// limit is refused before any of it is read.
+// readDownstreamBody 按声明的长度一次分配好内存，再读入请求体。io.ReadAll 每次
+// 只扩四分之一，22 MiB 的上传读进来要分配 120 MiB。声明的长度超过上限时，一个
+// 字节都不读就拒绝。
 func readDownstreamBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 	if r.ContentLength > maxDownstreamBodyBytes {
 		return nil, &http.MaxBytesError{Limit: maxDownstreamBodyBytes}
 	}
 	reader := http.MaxBytesReader(w, r.Body, maxDownstreamBodyBytes)
 	if r.ContentLength <= 0 {
-		// Chunked: the length is known only at the end.
+		// 分块传输：读完才知道长度。
 		return io.ReadAll(reader)
 	}
 	body := make([]byte, r.ContentLength)
@@ -61,7 +60,7 @@ func readDownstreamBody(w http.ResponseWriter, r *http.Request) ([]byte, error) 
 	return body, nil
 }
 
-// upstreamSelector reads an explicit channel hint from the header or query.
+// upstreamSelector 从请求头或查询参数读取显式指定的渠道。
 func upstreamSelector(r *http.Request) *string {
 	if value := strings.TrimSpace(r.Header.Get("x-wildtoken-upstream")); value != "" {
 		return &value
@@ -72,7 +71,7 @@ func upstreamSelector(r *http.Request) *string {
 	return nil
 }
 
-// writeProtocolError renders an error in the shape the caller's protocol expects.
+// writeProtocolError 按调用方协议要求的格式返回错误。
 func writeProtocolError(w http.ResponseWriter, status int, path, message, errorType string) {
 	if models.IsAnthropicMessages(models.ProxyPath(path)) {
 		apperr.WriteJSON(w, status, map[string]any{
@@ -90,9 +89,8 @@ func writeProtocolError(w http.ResponseWriter, status int, path, message, errorT
 	})
 }
 
-// writeProxyError answers a failed proxied request in the caller's protocol, as
-// every other refusal on this path is. A bare {"error": "..."} left an
-// Anthropic SDK unable to read the failure at all.
+// writeProxyError 按调用方的协议答复转发失败的请求，和这条路径上的其他拒绝一致。
+// 以前只返回 {"error": "..."}，Anthropic SDK 完全读不出这个错误。
 func writeProxyError(w http.ResponseWriter, path string, err error) {
 	var appErr *apperr.AppError
 	if !errors.As(err, &appErr) {
@@ -102,24 +100,19 @@ func writeProxyError(w http.ResponseWriter, path string, err error) {
 	writeProtocolError(w, status, path, message, "api_error")
 }
 
-// UpstreamRateLimitedCode identifies "every routable channel is rate-limited"
-// at the top level of the refusal, mirroring the API-key rejections in
-// middleware: a caller that does not speak either vendor's error shape can
-// branch on it.
+// UpstreamRateLimitedCode 在拒绝响应的顶层标明「所有可路由的渠道都已达到限速」，和
+// 中间件拒绝 API Key 时的做法一致：两家厂商的错误格式都不认的调用方，可以按它判断。
 const UpstreamRateLimitedCode = "UPSTREAM_RATE_LIMITED"
 
-// UpstreamRateLimitedMessage is the operator-facing summary carried alongside
-// the code.
+// UpstreamRateLimitedMessage 是随 code 一起返回、给管理员看的概述。
 const UpstreamRateLimitedMessage = "渠道请求频率超限"
 
-// writeUpstreamRateLimitRejection reports that routing found candidates, but
-// every one of them is currently rate-limited.
+// writeUpstreamRateLimitRejection 用来答复这种情况：路由找到了候选渠道，但它们
+// 当前全部达到限速。
 //
-// The refusal heals itself once a window slides, so both vendor dialects use
-// their rate-limit shape, which is what SDK retry logic keys on. The body
-// carries the refusal twice for the same reason the token-side rejections do: a
-// vendor SDK only looks inside `error`, while a caller written against this
-// proxy reads the top-level code.
+// 限速窗口滑过去，拒绝自然解除，所以两家厂商的格式都用各自的限速错误，SDK 的
+// 重试逻辑认的就是它。响应体里把拒绝写了两遍，原因和令牌侧的拒绝相同：厂商的
+// SDK 只看 `error` 里面，针对本网关编写的调用方读顶层的 code。
 func writeUpstreamRateLimitRejection(w http.ResponseWriter, path string) {
 	detail := "所有可路由渠道均已达到限速，请稍后重试"
 	body := map[string]any{
@@ -139,7 +132,7 @@ func writeUpstreamRateLimitRejection(w http.ResponseWriter, path string) {
 	apperr.WriteJSON(w, http.StatusTooManyRequests, body)
 }
 
-// modelNotAllowedMessage explains a refusal by the token's model allowlist.
+// modelNotAllowedMessage 说明令牌的模型白名单为什么拒绝了请求。
 func modelNotAllowedMessage(model *string) string {
 	if model == nil {
 		return "this API key is restricted to specific models; the request names none"
@@ -147,7 +140,7 @@ func modelNotAllowedMessage(model *string) string {
 	return "this API key is not allowed to use model " + strconv.Quote(*model)
 }
 
-// filterAllowedModelIDs keeps the ids a token's allowlist admits.
+// filterAllowedModelIDs 只保留令牌白名单放行的 id。
 func filterAllowedModelIDs(ids, allowed []string) []string {
 	if len(allowed) == 0 {
 		return ids
@@ -161,14 +154,12 @@ func filterAllowedModelIDs(ids, allowed []string) []string {
 	return kept
 }
 
-// noRouteReason describes why routing found no upstream.
+// noRouteReason 说明路由为什么没有找到渠道。
 //
-// The text goes to both the downstream error body and the request log, so a 503
-// can be traced back to the requested model and channel hint without
-// reproducing the request.
-// noRouteReason names the group as well, because with group isolation the same
-// model can be routable for one token and not for another; without it a 503
-// would be indistinguishable from a misconfigured channel.
+// 这段文字既写进给下游的错误正文，也写进请求日志，看到 503 时不用重现请求，就能
+// 查到当时请求的模型和指定的渠道。分组名也写在里面：分组互相隔离，同一个模型对
+// 这个令牌可路由，对另一个可能就不行；不写分组，就分不清这个 503 是分组的缘故，
+// 还是渠道配错了。
 func noRouteReason(selector, model *string, groupName string) string {
 	target := "a request without a model"
 	if model != nil {
@@ -182,21 +173,20 @@ func noRouteReason(selector, model *string, groupName string) string {
 	return "no enabled upstream matches " + target + scope
 }
 
-// abortLogGuard records a request that ended before the proxy could log it.
+// abortLogGuard 给转发层来不及记日志就结束的请求补上日志。
 //
-// Rust armed this through Drop. Go has no destructor, so every exit path calls
-// either Disarm or one of the logging methods; the handler defers Finish as the
-// backstop for a panic or an early return that forgets.
+// Rust 版靠 Drop 触发它。Go 没有析构函数，所以每条退出路径都要调用 Disarm 或某
+// 个写日志的方法；处理函数还用 defer 调用 Finish 兜底，防备 panic 和忘了调用就
+// 提前返回的路径。
 //
-// It also carries the request's entry in the in-flight registry. The two track
-// the same facts from the same call sites, so keeping them together is what
-// stops the console's live view from disagreeing with the log it turns into.
+// 请求的在途登记条目也由它持有。两者在同样的调用点记录同样的事实，放在一起，
+// 控制台的实时视图才不会和它最终变成的日志对不上。
 type abortLogGuard struct {
 	logWriter *proxy.LogWriter
 	startedAt time.Time
 	entry     *proxy.LogEntry
 	active    *proxy.ActiveRequest
-	// requestID goes on every row this request writes, attempts included.
+	// requestID 写在这个请求产生的每一行日志上，包括各次尝试的行。
 	requestID int64
 }
 
@@ -204,8 +194,8 @@ func newAbortLogGuard(logWriter *proxy.LogWriter, active *proxy.ActiveRequest,
 	method, path string) *abortLogGuard {
 	status := int32(499)
 	message := "client disconnected before proxy completed"
-	// Random rather than counted, so ids stay distinct across restarts. Only
-	// uniqueness matters: one collision in 2^63 would merge two attempt lists.
+	// 用随机数而不用计数，重启之后 id 也不会重复。只求唯一：就算碰上 2^63 分
+	// 之一的重复，后果也只是两份尝试列表并在一起。
 	requestID := rand.Int64N(1<<63-1) + 1
 	return &abortLogGuard{
 		logWriter: logWriter,
@@ -243,15 +233,13 @@ func (g *abortLogGuard) setDownstreamToken(tokenID int64, tokenName string) {
 	g.entry.DownstreamTokenName = &tokenName
 }
 
-// clientIP resolves the caller's address for the log row.
+// clientIP 得出调用方的地址，供日志行使用。
 //
-// The deployment runs behind a reverse proxy, so the socket peer is the proxy
-// and the forwarded headers carry the caller. X-Forwarded-For is a list that
-// grows left to right as it crosses hops, so the original client is leftmost.
+// 服务部署在反向代理后面，套接字的对端是代理，调用方的地址在转发头里。
+// X-Forwarded-For 是一个列表，每经过一跳就在右边追加一项，所以最初的客户端在最左边。
 //
-// Only the first entry is read and it is length-capped: the header is
-// attacker-influenced even behind a proxy, and an unbounded value would be
-// written verbatim into every log row.
+// 只读第一项，并限制长度：即使在代理后面，攻击者也能影响这个头，不限长度的话，
+// 再长的值也会原样写进每一行日志。
 func clientIP(r *http.Request) string {
 	if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
 		first, _, _ := strings.Cut(forwarded, ",")
@@ -262,17 +250,16 @@ func clientIP(r *http.Request) string {
 	if real := strings.TrimSpace(r.Header.Get("X-Real-IP")); real != "" {
 		return boundedClientIP(real)
 	}
-	// RemoteAddr carries a port; the port identifies the connection, not the
-	// caller, and differs on every request from the same client.
+	// RemoteAddr 带端口。端口标识的是连接而不是调用方，同一个客户端每次请求
+	// 都不一样。
 	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
 		return boundedClientIP(host)
 	}
 	return boundedClientIP(r.RemoteAddr)
 }
 
-// maxClientIPChars bounds a header-sourced address. IPv6 with a zone runs to
-// about 45 characters, so this leaves room without allowing a log row to carry
-// an arbitrary payload.
+// maxClientIPChars 限制取自请求头的地址长度。带 zone 的 IPv6 约 45 个字符，这个
+// 上限留有余量，又不会让日志行带上任意内容。
 const maxClientIPChars = 64
 
 func boundedClientIP(address string) string {
@@ -286,7 +273,7 @@ func (g *abortLogGuard) setClientIP(address string) {
 	if address == "" {
 		return
 	}
-	// The in-flight row shows the same column, so both sides get it.
+	// 在途行也显示这一列，所以两边都写。
 	g.active.SetClientIP(address)
 	if g.entry == nil {
 		return
@@ -313,7 +300,7 @@ func (g *abortLogGuard) setDeclaredClient(name string) {
 	g.entry.DeclaredClient = &name
 }
 
-// setKey names the key an attempt uses; zero for a channel without keys.
+// setKey 记下这次尝试用的 Key；渠道没有 Key 时是零值。
 func (g *abortLogGuard) setKey(key models.UpstreamKey) {
 	g.active.SetKey(key.ID, key.Name)
 	if g.entry == nil {
@@ -336,14 +323,12 @@ func (g *abortLogGuard) setUpstream(upstreamID int64, upstreamName string, forwa
 	}
 }
 
-// setPreparedRequest takes everything the prepared attempt knows: the snapshots
-// for the abort log, and the reasoning efforts for both the abort log and the
-// console's in-flight view.
+// setPreparedRequest 记下这次准备好的尝试的全部已知信息：快照给中断日志用，
+// 思考强度同时给中断日志和控制台的在途视图用。
 //
-// The efforts used to be dropped here. ProxyRequest fills them in on the logs it
-// writes itself, so only the rows this guard produces went without — a client
-// disconnect or a channel whose headers will not build — and the effort those
-// requests ran at was exactly what made them worth reading.
+// 思考强度以前在这里丢掉了。ProxyRequest 会在自己写的日志里填上它，只有这个守卫
+// 写的行没有，也就是客户端断开，或者渠道的请求头构建不出来的时候；而翻看这类
+// 请求，想知道的恰恰就是当时的思考强度。
 func (g *abortLogGuard) setPreparedRequest(prepared *proxy.PreparedRequest) {
 	g.active.SetReasoningEffort(prepared.ReasoningEffort, prepared.UpstreamReasoningEffort)
 	if g.entry == nil {
@@ -355,12 +340,11 @@ func (g *abortLogGuard) setPreparedRequest(prepared *proxy.PreparedRequest) {
 	g.entry.UpstreamReasoningEffort = prepared.UpstreamReasoningEffort
 }
 
-// disarm gives up ownership of the log, because the proxy already wrote one.
+// disarm 放弃对日志的所有权，因为转发层已经写了一条。
 func (g *abortLogGuard) disarm() { g.entry = nil }
 
-// logAttempt records one failed attempt on a row of its own and stays armed:
-// the request goes on to another channel, which logs how it ended. The row is
-// marked retried because some later row always records the outcome.
+// logAttempt 把一次失败的尝试单独记成一行，守卫仍然生效：请求会转去别的渠道，由
+// 那边记录最终结果。这一行标为已重试，因为后面总有一行会记下结局。
 func (g *abortLogGuard) logAttempt(upstream *models.UpstreamRow, key models.UpstreamKey,
 	statusCode int32, message string) {
 	if g.entry == nil {
@@ -378,7 +362,7 @@ func (g *abortLogGuard) logAttempt(upstream *models.UpstreamRow, key models.Upst
 	g.logWriter.Schedule(entry)
 }
 
-// logAndDisarm records a specific failure instead of the default abort.
+// logAndDisarm 记录具体的失败，代替默认的中断。
 func (g *abortLogGuard) logAndDisarm(statusCode int32, message string) {
 	entry := g.entry
 	g.entry = nil
@@ -391,12 +375,10 @@ func (g *abortLogGuard) logAndDisarm(statusCode int32, message string) {
 	g.logWriter.Schedule(*entry)
 }
 
-// finish releases the in-flight entry and writes the default abort log if no
-// other path claimed it.
+// finish 释放在途条目；没有别的路径认领日志时，写下默认的中断日志。
 //
-// The release belongs here rather than in disarm, because the handler defers
-// this and disarms before streaming the answer downstream: a streamed response
-// is still in flight until this runs.
+// 释放放在这里而不放在 disarm 里，是因为处理函数用 defer 调用 finish，而在把
+// 答复流式发给下游之前就先 disarm 了：finish 运行之前，流式响应都还在途。
 func (g *abortLogGuard) finish() {
 	g.active.Release()
 
@@ -414,7 +396,7 @@ func (g *abortLogGuard) elapsed() *int32 {
 	return &measured
 }
 
-// ProxyHandler forwards OpenAI-compatible requests to upstream providers.
+// ProxyHandler 把 OpenAI 兼容的请求转发给上游提供商。
 func ProxyHandler(state *appstate.State) http.HandlerFunc {
 	return proxyHandler(state, nil)
 }
@@ -432,7 +414,7 @@ func proxyHandler(state *appstate.State, admin *middleware.DownstreamAuth) http.
 			return
 		}
 
-		// The path after /v1/, for example "chat/completions".
+		// /v1/ 之后的路径，例如 "chat/completions"。
 		path := models.ProxyPath(r.URL.Path)
 
 		ctx, cancel := context.WithCancel(r.Context())
@@ -461,8 +443,7 @@ func proxyHandler(state *appstate.State, admin *middleware.DownstreamAuth) http.
 
 		body, err := readDownstreamBody(w, r)
 		if err != nil {
-			// A body that exceeded the cap is the caller's error; anything else
-			// means the caller went away mid-upload.
+			// 请求体超过上限是调用方的错；其他情况都说明调用方在上传途中断开了。
 			var maxBytesError *http.MaxBytesError
 			if errors.As(err, &maxBytesError) {
 				guard.logAndDisarm(http.StatusRequestEntityTooLarge,
@@ -501,8 +482,8 @@ func proxyHandler(state *appstate.State, admin *middleware.DownstreamAuth) http.
 		}
 		guard.setModel(model)
 
-		// Checked before routing so a refused model never reaches a channel. A
-		// restricted token must name a model: without one nothing can be checked.
+		// 在路由之前检查，不放行的模型到不了任何渠道。受限的令牌必须指明模型，
+		// 否则无从检查。
 		if len(auth.AllowedModels) > 0 &&
 			(model == nil || !models.ModelAllowed(auth.AllowedModels, *model)) {
 			message := modelNotAllowedMessage(model)
@@ -524,8 +505,8 @@ func proxyHandler(state *appstate.State, admin *middleware.DownstreamAuth) http.
 		runtimeSettings := state.Runtime.Get()
 		policy := proxy.NewAutoWeightPolicy(&runtimeSettings)
 
-		// A direct selection is resolved once; the retry loop reuses it rather
-		// than re-running a selector that can only ever pick the same channel.
+		// 直接指定的渠道只解析一次，重试循环复用这个结果：再选一遍，选中的也
+		// 只会是同一个渠道。
 		var directSelection *proxy.Selection
 		if selector != nil {
 			directSelection, err = proxy.SelectUpstream(r.Context(), state.DB, state.Routing,
@@ -573,17 +554,15 @@ func proxyHandler(state *appstate.State, admin *middleware.DownstreamAuth) http.
 			runtimeSettings: runtimeSettings,
 		})
 		if err != nil {
-			// Every failing path inside runProxyAttempts logs the attempt it
-			// failed on, with the status that describes it. Leaving the guard
-			// armed added a second row for the same request, blaming a client
-			// disconnect for what was an upstream failure and leaving the
-			// console unable to tell the two apart.
+			// runProxyAttempts 里每条失败路径都会给失败的那次尝试记日志，并写明
+			// 对应的状态码。以前守卫没有解除，同一个请求会多出一行，把上游故障
+			// 说成客户端断开，控制台分不出两者。
 			guard.disarm()
 			writeProxyError(w, r.URL.Path, err)
 			return
 		}
 		if response == nil {
-			// Routing found nothing; the reason was already written and logged.
+			// 路由没有找到渠道，原因已经写回给调用方，并记了日志。
 			return
 		}
 		guard.disarm()
@@ -598,15 +577,14 @@ func proxyHandler(state *appstate.State, admin *middleware.DownstreamAuth) http.
 
 type proxyAttemptConfig struct {
 	guard *abortLogGuard
-	// downstream is the client's side; a stream's headers go out through it
-	// before the attempt is known to succeed.
+	// downstream 是客户端一侧；还不知道这次尝试能否成功时，流的响应头就先经它
+	// 发出去了。
 	downstream *downstream
 	auth       middleware.DownstreamAuth
-	// groupName is resolved once for the error message, so the retry loop does
-	// not query it per attempt.
+	// groupName 只为错误信息解析一次，重试循环不用每次尝试都查。
 	groupName       string
 	path            string
-	query           string // the caller's, minus this gateway's ?upstream= hint
+	query           string // 调用方的查询串，去掉本网关的 ?upstream= 参数
 	requestBody     *proxy.RequestBody
 	model           *string
 	selector        *string
@@ -616,10 +594,9 @@ type proxyAttemptConfig struct {
 	runtimeSettings models.RuntimeSettings
 }
 
-// runProxyAttempts forwards the request, retrying a failure up to the
-// configured limit. A nil response with a nil error means routing produced no
-// attempt and the refusal has already been written and logged: a 429 when every
-// candidate was rate limited, a 503 when there was no route at all.
+// runProxyAttempts 转发请求，失败就重试，次数不超过设定的上限。response 和
+// error 都为 nil，表示路由没有产生任何尝试，拒绝已经写回并记了日志：候选渠道
+// 全部达到限速是 429，根本没有路由是 503。
 func runProxyAttempts(r *http.Request, state *appstate.State,
 	config proxyAttemptConfig) (*proxy.Response, error) {
 	w := config.downstream.w
@@ -627,13 +604,12 @@ func runProxyAttempts(r *http.Request, state *appstate.State,
 	logBodyMaxBytes := int(config.runtimeSettings.LogBodyMaxBytes)
 
 	var previousUpstreamID *int64
-	// lastFailure is held until it is known whether another attempt replaces
-	// it. A way out that does not return it ends on a row the guard writes,
-	// so the held one was only an attempt.
+	// lastFailure 先留着，直到知道有没有别的尝试取代它。凡是没返回它就退出的
+	// 路径，请求的结局都由守卫写的那一行记录，留着的这个就只算一次尝试。
 	var lastFailure *attemptResult
-	// streamFailure is the last stream that failed before content. Its headers
-	// are out, so when nothing else answers it is what the client receives:
-	// the stream as the channel sent it, error event and all.
+	// streamFailure 是最近一条还没出内容就失败的流。它的响应头已经发出，所以
+	// 没有别的渠道能答复时，客户端收到的就是它：渠道发来什么就转什么，错误事件
+	// 也不例外。
 	var streamFailure *attemptResult
 	defer func() {
 		for _, held := range []*attemptResult{lastFailure, streamFailure} {
@@ -642,7 +618,7 @@ func runProxyAttempts(r *http.Request, state *appstate.State,
 			}
 		}
 	}()
-	// replay ends the request on streamFailure.
+	// replay 以 streamFailure 结束这个请求。
 	replay := func() (*proxy.Response, error) {
 		failure := streamFailure
 		streamFailure = nil
@@ -651,38 +627,33 @@ func runProxyAttempts(r *http.Request, state *appstate.State,
 		return failure.response, nil
 	}
 
-	// excluded collects the channels that stay out of routing for the rest of
-	// this request, so re-selection falls over to the remaining candidates
-	// instead of drawing one of them again: a channel whose rate limit refused
-	// the request, one that rejected it with a 4xx, and one that would forward a
-	// model the token may not use. anyRateLimited remembers the first kind,
-	// which turns "nothing left" into a 429 rather than a 503.
+	// excluded 收集这个请求接下来不再参与路由的渠道，让重新选择落到其余候选渠道
+	// 上，不会又选中它们：因限速拒绝请求的、以 4xx 拒绝请求的，以及会把请求转成
+	// 令牌无权使用的模型的。anyRateLimited 记住有没有第一种，有的话，「没有渠道
+	// 可选」时返回 429 而不是 503。
 	excluded := map[int64]bool{}
 	anyRateLimited := false
 	anyMisconfigured := false
 
-	// rejected are the channels that answered this request with a 4xx that
-	// may be its own fault. They are charged only if another channel then
-	// serves it: then the refusal was theirs, not the request's.
+	// rejected 是以 4xx 答复了这个请求的渠道，但错可能在请求自己。只有之后别的
+	// 渠道答复成功，才给它们记失败：那说明拒绝是渠道的问题，不是请求的问题。
 	var rejected []models.UpstreamRow
 
-	// refused are the keys that turned this request away as unauthorized; none
-	// is tried for it again. cooling are the channels whose remaining keys all
-	// sit out after refusals: they wait until the other channels are spent.
-	// stay keeps the next attempt on the channel just tried, for another key.
+	// refused 是以未授权为由拒绝了这个请求的 Key，本次请求不再试它们。cooling
+	// 是剩下的 Key 都因遭拒而在冷却的渠道，等别的渠道都试完才轮到。stay 让下
+	// 一次尝试留在刚试过的渠道，换一把 Key。
 	refused := map[int64]bool{}
 	cooling := map[int64]bool{}
 	lastResort := false
 	var stay *proxy.Selection
 
 	for attempt := 0; ; attempt++ {
-		// Selection repeats until a channel's rate limit admits the request;
-		// admission records the request, refusal excludes the channel. The loop
-		// terminates because every refusal shrinks the candidate set.
+		// 反复选择，直到某个渠道的限速放行这个请求：放行会记下这次请求，拒绝则
+		// 排除该渠道。每次拒绝都让候选渠道变少，所以循环必定结束。
 		var selected *proxy.Selection
 		var prepared *proxy.PreparedRequest
-		// upstream is the selected channel signed in with key, the one this
-		// attempt picked of its keys.
+		// upstream 是选中的渠道，用 key 鉴权；key 是这次尝试从该渠道的 Key 里
+		// 挑出的那把。
 		var upstream models.UpstreamRow
 		var key models.UpstreamKey
 		stayed := false
@@ -705,11 +676,11 @@ func runProxyAttempts(r *http.Request, state *appstate.State,
 						return nil, err
 					}
 				} else if selected != nil && excluded[selected.Upstream.ID] {
-					// A direct selector has no other candidate behind it.
+					// 直接指定渠道时，后面没有别的候选渠道。
 					selected = nil
 				}
 				if selected == nil && !lastResort && len(cooling) > 0 {
-					// Only channels whose keys all sit out are left: use them after all.
+					// 只剩 Key 全在冷却的渠道，那就还是用它们。
 					lastResort = true
 					continue
 				}
@@ -734,11 +705,11 @@ func runProxyAttempts(r *http.Request, state *appstate.State,
 			} else if len(selected.Keys) > 0 {
 				picked, benched, ok := state.Keys.Pick(selected.Upstream.ID, selected.Keys, refused)
 				if !ok {
-					// Every one of its keys has turned this request away.
+					// 它的每把 Key 都拒绝过这个请求了。
 					excluded[selected.Upstream.ID] = true
 					continue
 				}
-				// A direct selector has nothing else to wait for.
+				// 直接指定渠道时，没有别的渠道可等。
 				if benched && !stayed && !lastResort && config.selector == nil {
 					cooling[selected.Upstream.ID] = true
 					continue
@@ -747,14 +718,13 @@ func runProxyAttempts(r *http.Request, state *appstate.State,
 				upstream.APIKey = &key.APIKey
 			}
 
-			// A channel whose stored headers no longer build a request fails
-			// every request it is given, so it is charged, logged and passed
-			// over. Ending the request here refused it with healthy channels
-			// left, and told the caller the channel's name.
+			// 渠道存下的请求头若已构建不出请求，交给它的每个请求都会失败，所以
+			// 记一次失败、写日志，然后跳过。以前在这里就结束请求：明明有健康的
+			// 渠道可用，却拒绝了请求，还把渠道名告诉了调用方。
 			var err error
 			downstreamHeaders := r.Header.Clone()
-			// net/http stores Host separately from Header. Include the actual
-			// downstream authority in the original-request snapshot.
+			// net/http 把 Host 单独存放，不在 Header 里。这里把下游请求实际的
+			// Host 补进原始请求的快照。
 			if r.Host != "" {
 				downstreamHeaders.Set("host", r.Host)
 			}
@@ -776,7 +746,7 @@ func runProxyAttempts(r *http.Request, state *appstate.State,
 					"response account credentials have changed", "invalid_request_error")
 				return nil, nil
 			}
-			// Another key of the channel spends the admission it already gave.
+			// 同一渠道换一把 Key，用的还是它已经给过的那次放行。
 			if stayed || proxy.UpstreamRateLimitAdmits(state.UpstreamRateLimiter, &selected.Upstream) {
 				break
 			}
@@ -785,8 +755,8 @@ func runProxyAttempts(r *http.Request, state *appstate.State,
 		}
 
 		if selected == nil {
-			// Nothing else to try. A stream whose headers are out is the answer;
-			// otherwise the last buffered failure is.
+			// 没有别的可试了。有响应头已经发出的流，就以它作答；否则用最后一个
+			// 缓冲好的失败响应。
 			if streamFailure != nil {
 				return replay()
 			}
@@ -796,16 +766,14 @@ func runProxyAttempts(r *http.Request, state *appstate.State,
 				return failure.response, failure.err
 			}
 			if anyRateLimited {
-				// Routing had candidates, but every one of them refused: the
-				// request is only deferred, not unroutable, so the answer is a
-				// 429 rather than the no-route 503.
+				// 路由有候选渠道，只是全都拒绝了：请求只是推迟，并非无法路由，
+				// 所以答 429，而不是没有路由时的 503。
 				config.guard.logAndDisarm(429, "all candidate channels are rate limited")
 				writeUpstreamRateLimitRejection(w, config.path)
 				return nil, nil
 			}
 			if anyMisconfigured {
-				// Each channel's failure is on a row of its own, marked retried;
-				// this row records how the request ended.
+				// 各渠道的失败各有一行，标为已重试；这一行记录请求的结局。
 				config.guard.logAndDisarm(http.StatusBadGateway, "no usable upstream channel")
 				writeProtocolError(w, http.StatusBadGateway, config.path,
 					"no usable upstream channel", "api_error")
@@ -818,9 +786,8 @@ func runProxyAttempts(r *http.Request, state *appstate.State,
 			return nil, nil
 		}
 
-		// Retrying the same channel immediately would usually hit the same
-		// condition, so the configured pause applies first. Another of its keys
-		// is not the same condition, and goes at once.
+		// 马上重试同一个渠道，多半还是同样的状况，所以先按设定停一会儿。换它的
+		// 另一把 Key 就不一样了，立即重试。
 		if attempt > 0 && !stayed && previousUpstreamID != nil &&
 			*previousUpstreamID == selected.Upstream.ID &&
 			config.runtimeSettings.SameUpstreamRetryIntervalMs > 0 {
@@ -829,9 +796,8 @@ func runProxyAttempts(r *http.Request, state *appstate.State,
 				if streamFailure != nil {
 					return replay()
 				}
-				// Logged here because no attempt was made to log it: this is
-				// the one error path out of this function that ProxyRequest
-				// never saw.
+				// 在这里记日志，因为没有发起尝试，也就没有谁会记：从本函数报错
+				// 退出的路径里，只有这一条 ProxyRequest 没有经手。
 				config.guard.logAndDisarm(499, "client disconnected during retry backoff")
 				return nil, apperr.Upstream("client disconnected during retry backoff")
 			case <-time.After(time.Duration(config.runtimeSettings.SameUpstreamRetryIntervalMs) *
@@ -839,8 +805,7 @@ func runProxyAttempts(r *http.Request, state *appstate.State,
 			}
 		}
 
-		// Once a new attempt has a route, the previous failure was only an
-		// attempt, and its row is written as one.
+		// 新的尝试有了路由，上一个失败就只是一次尝试，它那一行也按尝试来写。
 		if lastFailure != nil && lastFailure != streamFailure {
 			lastFailure.retried(state.LogWriter)
 		}
@@ -850,15 +815,14 @@ func runProxyAttempts(r *http.Request, state *appstate.State,
 		config.guard.setKey(key)
 		config.guard.setPreparedRequest(prepared)
 
-		// An attempt that gets no answer hands its row back rather than
-		// writing it: whether it ends the request is not known yet.
+		// 没有得到答复的尝试不自己写日志行，而是交回来：这时还不知道请求是不是
+		// 就此结束。
 		var held *proxy.LogEntry
 		response, err := proxy.ProxyRequest(r.Context(), state.ProxyDeps(), config.policy,
 			&upstream, proxy.RequestContext{
 				DownstreamTokenID:   config.auth.TokenID,
 				DownstreamTokenName: config.auth.TokenName,
-				// The success path builds its own LogEntry from this context, so
-				// the guard's copy never reaches it.
+				// 成功路径用这个上下文自己构造 LogEntry，守卫里的那份到不了它那里。
 				ClientIP:         clientIP(r),
 				ClientType:       config.auth.ClientType,
 				DeclaredClient:   config.auth.DeclaredClient,
@@ -876,10 +840,8 @@ func runProxyAttempts(r *http.Request, state *appstate.State,
 
 		failed := err != nil || response.Status < 200 || response.Status >= 300
 
-		// A stream is held back until it shows content, so an error before
-		// that is only a failed attempt and another channel can still answer.
-		// Its headers go out now, as they always did. The last attempt has
-		// nothing to fall back on and is not held.
+		// 流先扣住，出了内容才放行，这样在那之前出错只算一次失败的尝试，别的渠道
+		// 还能接着答复。响应头照旧现在就发。最后一次尝试没有退路，所以不扣住。
 		streamFailed := false
 		if !failed && response.Streaming() && holdsStream(config.path) &&
 			attempt < maxRetries {
@@ -898,10 +860,9 @@ func runProxyAttempts(r *http.Request, state *appstate.State,
 		}
 		current := &attemptResult{response: response, err: err, held: held}
 
-		// A key the upstream turned away sits out, and the request tries the
-		// channel's next key before another channel, which may be fine. A 429
-		// bars the key while it sits out; a 401 or 403 for the rest of this
-		// request too.
+		// 上游拒绝过的 Key 进入冷却；换渠道之前，先试本渠道的下一把 Key，它可能
+		// 没问题。遇到 429，只在冷却期间不用这把 Key；遇到 401 或 403，本次请求
+		// 余下的尝试也都不用它。
 		if key.ID != 0 && err == nil && proxy.KeyRefused(response.Status) {
 			state.Keys.Bench(key.ID, proxy.RetryAfter(response.Headers))
 			if response.Status != http.StatusTooManyRequests {
@@ -912,13 +873,11 @@ func runProxyAttempts(r *http.Request, state *appstate.State,
 			}
 		}
 
-		// A client that has gone is not owed another attempt. Retrying spent
-		// another channel's rate-limit allowance and wrote another log row for
-		// a request nobody was waiting for, so one disconnect could leave a
-		// handful of 499s behind it.
+		// 客户端已经离开，就不必再试。以前照样重试，为一个没人在等的请求又消耗
+		// 别的渠道的限速次数，还多写一行日志，断开一次可能留下好几条 499。
 		if attempt >= maxRetries || r.Context().Err() != nil {
 			if streamFailure != nil && !streamFailed {
-				// The client holds a stream's headers; this answer cannot follow.
+				// 客户端已经拿到流的响应头，这个答复没法接在后面。
 				current.retried(state.LogWriter)
 				return replay()
 			}
@@ -928,31 +887,28 @@ func runProxyAttempts(r *http.Request, state *appstate.State,
 
 		switch {
 		case streamFailed:
-			// Out for the rest of this request. The stream's failure was
-			// charged where it showed, if it was the channel's.
+			// 本次请求不再用它。流的失败如果该怪渠道，出现的时候就已经记过了。
 			excluded[selected.Upstream.ID] = true
 			if streamFailure != nil {
 				streamFailure.retried(state.LogWriter)
 			}
 			streamFailure = current
 		case stay == nil && err == nil && !proxy.IsChannelFault(response.Status):
-			// Asked again, the channel would refuse the request the same way —
-			// unless another of its keys is to be asked.
+			// 再问一次，渠道也会同样拒绝，除非接下来换它的另一把 Key。
 			excluded[selected.Upstream.ID] = true
 			rejected = append(rejected, selected.Upstream)
 		}
 
 		upstreamID := selected.Upstream.ID
 		previousUpstreamID = &upstreamID
-		// A failed response is already in memory, its connection released by
-		// ProxyRequest. It is kept whole: if no channel is left to try, it is
-		// what the caller receives, explanation included.
+		// 失败的响应已经读进内存，连接也由 ProxyRequest 释放了。这里完整留下它：
+		// 如果没有渠道可试，调用方收到的就是它，连同里面的错误说明。
 		lastFailure = current
 	}
 }
 
-// routingExclusions are the channels selection passes over: those out for this
-// request and, while others remain, those whose keys all sit out.
+// routingExclusions 是选择时跳过的渠道：本次请求已排除的；若还有其他渠道，也
+// 包括 Key 全在冷却的。
 func routingExclusions(excluded, cooling map[int64]bool, lastResort bool) map[int64]bool {
 	if lastResort || len(cooling) == 0 {
 		return excluded
@@ -967,8 +923,7 @@ func routingExclusions(excluded, cooling map[int64]bool, lastResort bool) map[in
 	return merged
 }
 
-// withoutQueryParam drops one parameter from a raw query and leaves the rest
-// exactly as the caller wrote them.
+// withoutQueryParam 从原始查询串里去掉一个参数，其余部分保持调用方写的原样。
 func withoutQueryParam(rawQuery, name string) string {
 	if rawQuery == "" {
 		return ""
@@ -985,19 +940,18 @@ func withoutQueryParam(rawQuery, name string) string {
 	return strings.Join(kept, "&")
 }
 
-// attemptResult is a failed attempt, held until it is known whether another
-// attempt replaces it.
+// attemptResult 是一次失败的尝试，先留着，直到知道有没有别的尝试取代它。
 type attemptResult struct {
 	response *proxy.Response
 	err      error
-	// held is the row of an attempt that got no answer. One that did answer
-	// carries its row in response, written when the body closes.
+	// held 是没得到答复的尝试的日志行。得到答复的，日志行由 response 带着，在
+	// 正文关闭时写出。
 	held *proxy.LogEntry
-	// settled makes the first verdict the only one.
+	// settled 保证只认第一次判定。
 	settled bool
 }
 
-// retried writes the attempt as one another attempt replaced.
+// retried 写下这次尝试，标明已有别的尝试取代它。
 func (a *attemptResult) retried(writer *proxy.LogWriter) {
 	if a.settled {
 		return
@@ -1012,8 +966,7 @@ func (a *attemptResult) retried(writer *proxy.LogWriter) {
 	}
 }
 
-// concluded writes the attempt as how the request ended. A response's row is
-// written by whoever delivers and closes it.
+// concluded 把这次尝试写成请求的结局。有响应的，日志行由交付并关闭响应的一方写。
 func (a *attemptResult) concluded(writer *proxy.LogWriter) {
 	if a.settled {
 		return
@@ -1024,19 +977,17 @@ func (a *attemptResult) concluded(writer *proxy.LogWriter) {
 	}
 }
 
-// downstream is the client's side of a proxied answer.
+// downstream 是一次转发答复里客户端的一侧。
 //
-// A stream's headers go out when it arrives, as before, though its body is held
-// back until it shows content: an attempt that fails before then is retried on
-// another channel. The headers can be sent only once, so a later attempt
-// continues the stream they opened.
+// 流一到就发响应头，和以前一样，但正文要扣住，出了内容才放行：在那之前失败的
+// 尝试会换一个渠道重试。响应头只能发一次，所以后面的尝试接着它打开的流继续。
 type downstream struct {
 	w          http.ResponseWriter
 	headerSent bool
 	lastPing   time.Time
 }
 
-// sendHeader writes a response's status and headers, the first time only.
+// sendHeader 写出响应的状态码和响应头，只有第一次调用有效。
 func (d *downstream) sendHeader(response *proxy.Response) {
 	if d.headerSent {
 		return
@@ -1054,8 +1005,8 @@ func (d *downstream) sendHeader(response *proxy.Response) {
 	d.flush()
 }
 
-// ping keeps a held-back stream's connection busy, at most once a second. An
-// SSE comment line is skipped by every client's parser: ": waiting\n\n".
+// ping 让扣住的流所在的连接保持活动，每秒最多一次。所有客户端的解析器都会跳过
+// SSE 注释行：": waiting\n\n"。
 func (d *downstream) ping() {
 	if time.Since(d.lastPing) < time.Second {
 		return
@@ -1072,8 +1023,7 @@ func (d *downstream) flush() {
 	}
 }
 
-// deliver copies an upstream response downstream, streaming it as it arrives
-// so an SSE body is not buffered.
+// deliver 把上游响应转给下游，到多少发多少，SSE 正文不会积在缓冲里。
 func (d *downstream) deliver(response *proxy.Response) error {
 	defer response.Body.Close()
 	d.sendHeader(response)
@@ -1096,9 +1046,8 @@ func (d *downstream) deliver(response *proxy.Response) error {
 	}
 }
 
-// holdsStream reports whether a stream on this path waits for content before
-// reaching the client. Text generation does; an image stream is mostly image
-// data, which holding back would only delay.
+// holdsStream 判断这个路径上的流是否要等出了内容才交给客户端。文本生成要等；
+// 图像流大部分是图像数据，扣住只会徒增延迟。
 func holdsStream(path string) bool {
 	switch path {
 	case "chat/completions", "completions", "responses", "messages":
@@ -1107,8 +1056,8 @@ func holdsStream(path string) bool {
 	return false
 }
 
-// AggregateModelIDs collects unique model ids from enabled upstream configs,
-// from their names and mapping keys.
+// AggregateModelIDs 从已启用的渠道配置里收集不重复的模型 id，取自模型名称和模型
+// 映射的键。
 func AggregateModelIDs(upstreams []models.UpstreamRow) []string {
 	unique := map[string]bool{}
 
@@ -1130,8 +1079,7 @@ func AggregateModelIDs(upstreams []models.UpstreamRow) []string {
 				}
 			}
 		}
-		// model_prefixes are intentionally ignored: a prefix cannot expand into
-		// concrete ids.
+		// 有意忽略 model_prefixes：前缀无法展开成具体的 id。
 	}
 
 	ids := make([]string, 0, len(unique))
@@ -1142,7 +1090,7 @@ func AggregateModelIDs(upstreams []models.UpstreamRow) []string {
 	return ids
 }
 
-// OpenAIModelsListResponse renders ids in the OpenAI list shape.
+// OpenAIModelsListResponse 按 OpenAI 的列表格式输出 id。
 func OpenAIModelsListResponse(ids []string) json.RawMessage {
 	data := make([]map[string]any, 0, len(ids))
 	for _, id := range ids {
@@ -1160,12 +1108,12 @@ func OpenAIModelsListResponse(ids []string) json.RawMessage {
 	return encoded
 }
 
-// resolveEnabledUpstreamForModels resolves a channel hint, refusing one the
-// caller's group cannot reach so the filter cannot enumerate other groups.
+// resolveEnabledUpstreamForModels 解析指定的渠道，调用方的分组用不到的就拒绝，
+// 这样没法借这个参数枚举其他分组。
 func resolveEnabledUpstreamForModels(ctx context.Context, state *appstate.State,
 	selector string, groupID int64) (models.UpstreamRow, error) {
 	reachable := func(upstream models.UpstreamRow) (bool, error) {
-		// An archived channel does not route, so it lists no models either.
+		// 归档的渠道不参与路由，所以也不列出模型。
 		if upstream.Enabled != 1 || upstream.Archived != 0 {
 			return false, nil
 		}
@@ -1211,17 +1159,14 @@ func resolveEnabledUpstreamForModels(ctx context.Context, state *appstate.State,
 		}
 	}
 
-	// The message does not distinguish "does not exist" from "not in your
-	// group", so the filter cannot be used to probe other groups.
+	// 错误信息不区分「不存在」和「不在你的分组」，这样没法借这个参数试探其他分组。
 	return models.UpstreamRow{}, apperr.NotFound("upstream not found or disabled: " + selector)
 }
 
-// ListModelsHandler serves GET /v1/models, aggregating the model list from the
-// channels the caller's group can reach.
+// ListModelsHandler 处理 GET /v1/models，汇总调用方分组可用渠道的模型列表。
 //
-// An optional channel filter comes from X-WildToken-Upstream or ?upstream= (a
-// name or an id). A filtered response skips the cache, and model_prefixes never
-// expand into concrete ids.
+// 可以用 X-WildToken-Upstream 或 ?upstream= 限定为一个渠道（名称或 id）。限定
+// 后的响应不走缓存；model_prefixes 从不展开成具体的 id。
 func ListModelsHandler(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		auth, ok := middleware.DownstreamAuthFrom(r.Context())
@@ -1243,8 +1188,8 @@ func ListModelsHandler(state *appstate.State) http.HandlerFunc {
 			return
 		}
 
-		// The cache is per group, and tokens in one group can carry different
-		// allowlists, so a restricted token bypasses it.
+		// 缓存按分组保存，而同一分组的令牌可以有不同的白名单，所以受限的令牌
+		// 绕过缓存。
 		if len(auth.AllowedModels) > 0 {
 			upstreams, err := db.ListEnabledUpstreamsInGroup(r.Context(), state.DB, auth.GroupID)
 			if err != nil {
@@ -1269,7 +1214,7 @@ func ListModelsHandler(state *appstate.State) http.HandlerFunc {
 		}
 		response := OpenAIModelsListResponse(AggregateModelIDs(upstreams))
 
-		// Another concurrent miss may have already filled the cache.
+		// 另一个同时未命中的请求可能已经填好缓存。
 		if cached := state.ModelsCache.Get(auth.GroupID); cached != nil {
 			writeRawJSON(w, cached)
 			return
@@ -1294,8 +1239,8 @@ func containsFold(list []string, name string) bool {
 	return false
 }
 
-// resolveGroupName reads a group's name for an error message, falling back to
-// its id when the row is gone. Routing already decided; this only labels it.
+// resolveGroupName 读取分组名，供错误信息使用，行已不在时退回用 id。它不影响
+// 路由，只是给出称呼。
 func resolveGroupName(ctx context.Context, state *appstate.State, groupID int64) string {
 	group, ok, err := db.GetGroup(ctx, state.DB, groupID)
 	if err != nil || !ok {

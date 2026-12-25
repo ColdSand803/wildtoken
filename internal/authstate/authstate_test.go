@@ -9,10 +9,9 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/models"
 )
 
-// These fixtures were produced by the Rust `argon2` crate v0.5.3 with
-// `Argon2::default()`, the exact configuration the previous implementation
-// used. They are what proves an operator upgrading from the Rust build can
-// still sign in with their existing database.
+// 这组样本由 Rust 的 `argon2` crate v0.5.3 用 `Argon2::default()` 生成，和旧
+// 实现的配置完全一样。要证明从 Rust 版升级上来的管理员用原有数据库仍能登录，
+// 靠的就是它们。
 const (
 	rustHashStrongToken = "$argon2id$v=19$m=19456,t=2,p=1$MWM39sxqr7JgfYYAAWFYHg$csDRV3g35qzySidcgTxSmpnUQKnYE0dOk2yBpQ53030"
 	rustStrongToken     = "strong-admin-token-for-tests"
@@ -35,7 +34,7 @@ func TestVerifiesHashesProducedByTheRustImplementation(t *testing.T) {
 		}
 	}
 
-	// The two fixtures must not verify against each other's token.
+	// 两个样本不能用对方的令牌通过校验。
 	crossed := models.AdminCredential{CredentialHash: rustHashStrongToken, CredentialVersion: 1}
 	if VerifyAdminToken(crossed, rustChangeMe) {
 		t.Error("a hash verified against an unrelated token")
@@ -61,7 +60,7 @@ func TestOurOwnHashesUseTheSameParametersAndRoundTrip(t *testing.T) {
 			len(salt), len(key), argonSaltLen, argonKeyLen)
 	}
 
-	// Our parameters match the Rust defaults, so a fixture parses identically.
+	// 我们的参数和 Rust 的默认值一致，所以样本解析出的参数应当相同。
 	rustMemory, rustTime, rustThreads, _, _, err := parsePHC(rustHashStrongToken)
 	if err != nil {
 		t.Fatalf("parse the Rust fixture: %v", err)
@@ -76,7 +75,7 @@ func TestOurOwnHashesUseTheSameParametersAndRoundTrip(t *testing.T) {
 		t.Error("our own hash did not verify")
 	}
 
-	// A second hash of the same token differs, because the salt is random.
+	// 盐是随机的，同一个令牌再算一次，哈希应当不同。
 	other, err := HashAdminToken(rustStrongToken)
 	if err != nil {
 		t.Fatalf("second hash: %v", err)
@@ -91,13 +90,13 @@ func TestMalformedHashesAreRejectedRatherThanPanicking(t *testing.T) {
 		"",
 		"not-a-phc-string",
 		"$argon2id$v=19$m=19456,t=2,p=1$onlyfourfields",
-		// A different algorithm must not be silently accepted as argon2id.
+		// 别的算法不能当成 argon2id 悄悄放过。
 		"$argon2i$v=19$m=19456,t=2,p=1$MWM39sxqr7JgfYYAAWFYHg$csDRV3g35qzySidcgTxSmpnUQKnYE0dOk2yBpQ53030",
-		// An unsupported version.
+		// 不支持的版本。
 		"$argon2id$v=16$m=19456,t=2,p=1$MWM39sxqr7JgfYYAAWFYHg$csDRV3g35qzySidcgTxSmpnUQKnYE0dOk2yBpQ53030",
-		// Invalid base64 in the salt.
+		// 盐不是合法的 base64。
 		"$argon2id$v=19$m=19456,t=2,p=1$!!!!$csDRV3g35qzySidcgTxSmpnUQKnYE0dOk2yBpQ53030",
-		// An empty hash segment.
+		// 哈希段为空。
 		"$argon2id$v=19$m=19456,t=2,p=1$MWM39sxqr7JgfYYAAWFYHg$",
 	} {
 		credential := models.AdminCredential{CredentialHash: encoded, CredentialVersion: 1}
@@ -143,8 +142,7 @@ func TestLoopbackKeepsItsFreeAttemptsButNotAFreePass(t *testing.T) {
 	throttle := NewThrottle()
 	loopback := Client{Kind: ClientLoopback}
 
-	// An operator mistyping the token is not penalised for it: loopback has no
-	// address to track, so there is no per-client backoff to serve.
+	// 管理员输错令牌不受罚：本机没有可跟踪的地址，也就没有按客户端计的退避。
 	for range freeAttempts {
 		throttle.RecordFailure(loopback)
 		if !throttle.Admit(loopback) {
@@ -152,9 +150,8 @@ func TestLoopbackKeepsItsFreeAttemptsButNotAFreePass(t *testing.T) {
 		}
 	}
 
-	// A flood is another matter. Behind a same-host reverse proxy every caller
-	// in the world arrives as loopback, so exempting it from the gate left
-	// nothing but Argon2id's own cost bounding a guessing run.
+	// 大量失败就是另一回事了。网关前面有同机反向代理时，全世界的调用方都以本机
+	// 身份到达；原先本机不受闸门约束，拦着猜令牌的就只剩 Argon2id 自身的开销。
 	for range globalThreshold {
 		throttle.RecordFailure(loopback)
 	}
@@ -171,8 +168,8 @@ func TestARemoteFloodCannotLockOutTheLocalOperator(t *testing.T) {
 		throttle.RecordFailure(noisy)
 	}
 
-	// The gates are counted separately for exactly this: the console must stay
-	// reachable from the machine it runs on while it is under attack.
+	// 两道闸门分开计数，为的就是这个：控制台遭到攻击时，从它所在的机器上必须还
+	// 能进得去。
 	if !throttle.Admit(Client{Kind: ClientLoopback}) {
 		t.Error("a remote flood locked the local operator out")
 	}
@@ -275,7 +272,7 @@ func TestTheVerificationQueueRefusesSurplusWaiters(t *testing.T) {
 		}()
 	}
 
-	// Let every goroutine reach the queue before testing the overflow.
+	// 等所有 goroutine 都排进队列，再测溢出。
 	deadline := time.Now().Add(5 * time.Second)
 	for queue.waitingCount() < maxVerificationWaiters {
 		if time.Now().After(deadline) {
@@ -324,7 +321,7 @@ func TestAuthenticationCachesAVerifiedTokenAndInvalidatesOnRotation(t *testing.T
 		t.Fatalf("first authentication ran %d verifications, want 1", verifications)
 	}
 
-	// Repeat traffic is answered from the cache, without paying for Argon2id.
+	// 重复的请求由缓存应答，不再付出 Argon2id 的开销。
 	for range 10 {
 		if _, ok := credentials.Authenticate(rustStrongToken, client); !ok {
 			t.Fatal("a cached token was refused")
@@ -334,7 +331,7 @@ func TestAuthenticationCachesAVerifiedTokenAndInvalidatesOnRotation(t *testing.T
 		t.Errorf("cached authentications ran %d verifications, want 1", verifications)
 	}
 
-	// A rotation clears the cache, so the old token stops working immediately.
+	// 轮换凭证会清空缓存，旧令牌立即失效。
 	rotatedHash, err := HashAdminToken("a-different-admin-token-value")
 	if err != nil {
 		t.Fatalf("rotate hash: %v", err)
@@ -389,7 +386,7 @@ func TestThrottledClientsNeverReachVerification(t *testing.T) {
 	}
 	blockedAt := credentials.cache.argon2Verifications.Load()
 
-	// Once blocked, further attempts must not cost an Argon2id verification.
+	// 进入退避后继续尝试，不能再触发 Argon2id 校验。
 	for range 5 {
 		if _, ok := credentials.Authenticate("wrong-token", client); ok {
 			t.Fatal("a blocked client authenticated")
@@ -399,14 +396,14 @@ func TestThrottledClientsNeverReachVerification(t *testing.T) {
 		t.Errorf("a blocked client paid for %d verifications", after-blockedAt)
 	}
 
-	// The correct token is refused too while the backoff is in force.
+	// 退避期内，正确的令牌也要拒绝。
 	if _, ok := credentials.Authenticate(rustStrongToken, client); ok {
 		t.Error("a blocked client bypassed the backoff with a valid token")
 	}
 }
 
-// A failure streak quiet for clientResetAfter is over. Only a full map's
-// pruning forgot one before, so a client's old failures counted days later.
+// 距上次失败满 clientResetAfter，这轮连续失败就算结束。原先要等 map 满了去清理
+// 时才会忘掉它，客户端几天前的失败还会算进来。
 func TestAQuietFailureStreakIsForgotten(t *testing.T) {
 	throttle := NewThrottle()
 	now := time.Now()

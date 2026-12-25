@@ -31,7 +31,7 @@ test("Gojo defines a scoped Six Eyes theme without external assets", () => {
   ]) {
     assert.ok(css.includes(token), `missing ${token}`);
   }
-  // The rail opens with the name; the pack draws no product mark.
+  // 侧栏开头是名字；这个主题包不画产品标志。
   assert.match(css, /\.brand-mark \{\s*display: none;\s*\}/);
   assert.match(css, /body::before[\s\S]*repeating-radial-gradient/);
   assert.doesNotMatch(css, /url\(["']?https?:/);
@@ -47,10 +47,8 @@ test("Gojo covers every console view with a distinct domain mark", () => {
   assert.equal(new Set(marks).size, views.length);
 });
 
-/* The pack has to be registered in two places: the pre-paint script in
-   index.html, which runs before React and prevents a flash of the default
-   theme, and the runtime registry the theme menu reads. Missing either one
-   fails in a way that only shows up in a browser. */
+/* 主题包要在两处登记：index.html 里的预绘制脚本，它先于 React 运行，免得默认主题
+   闪一下；还有主题菜单读的运行时登记表。漏掉哪一处，都只有在浏览器里才看得出来。 */
 test("Gojo is registered for both pre-paint and runtime theme selection", () => {
   const cssHref = "/theme-packs/gojo/theme.css";
   assert.ok(themeModule.includes(`gojo: "${cssHref}"`), "missing runtime pack entry");
@@ -64,10 +62,9 @@ test("Gojo keeps the mobile dock stable and honors reduced motion", () => {
   assert.match(css, /animation:\s*none !important/);
 });
 
-/* The neighbouring packs all set `outline: none` on .status-switch:focus-visible
-   without putting anything back, which leaves the toggle invisible to a keyboard
-   user. This pack moves the ring onto the track instead, and that is easy to
-   undo by copying a block from another theme — so it is pinned here. */
+/* 相邻的几个主题包都给 .status-switch:focus-visible 设了 `outline: none`，却没补上
+   别的，键盘用户看不见焦点落在这个开关上。这个主题包把焦点环移到了轨道上；从别的
+   主题抄一段样式就很容易把它弄丢，所以在这里固定。 */
 test("Gojo gives the status switch a keyboard focus indicator", () => {
   const rule = css.match(
     /\.status-switch:focus-visible \.status-switch-track \{[^}]+\}/,
@@ -78,7 +75,7 @@ test("Gojo gives the status switch a keyboard focus indicator", () => {
   // 焦点不用阴影，避免被状态样式覆盖。
   assert.match(rule[0], /outline: 2px solid var\(--focus\)/);
 
-  // The switch itself may drop its outline only because the track carries it.
+  // 开关自己可以去掉轮廓，前提是轨道带着焦点环。
   const stripped = css.match(/\.status-switch:focus-visible \{[^}]+\}/);
   assert.ok(stripped, "expected an explicit :focus-visible rule on the switch");
 });

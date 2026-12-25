@@ -1,15 +1,14 @@
-/* ── Settings: deliberate control surface, not a generic form ─────────── */
+/* ── 设置：专门设计的操作界面，不是通用表单 ───────────────────────────── */
 
-/* .settings-hero carried its own 1120px cap and an 18px header gap, which is
-   why this page sat narrower than the other four and its title had more air
-   under it. Both are gone: width now comes from the shared content cap, and
-   the header spacing from .panel-head, so all five views agree.
+/* .settings-hero 原来自带 1120px 的宽度上限和 18px 的头部间距，所以这一页比另外
+   四个视图窄，标题下面也更空。两者都已去掉：宽度改用共用的内容宽度上限，头部
+   间距改用 .panel-head 的，五个视图就一致了。
 
    类名还留在元素上，但目前没有任何主题挂它了——原先挂它的 animal-island、
    demon-slayer、railgun 都已移除。主题包想单独定制设置页表头时仍可以用这个钩子。 */
 
-/* .eyebrow now labels every view's header, not just this one — it lives in
-   base.css next to .panel-head. */
+/* .eyebrow 现在用于每个视图的头部，不只这一页；它在 base.css 里，挨着
+   .panel-head。 */
 
 .settings-stack { display: grid; gap: 12px; }
 .settings-card {

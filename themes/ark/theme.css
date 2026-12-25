@@ -1,7 +1,7 @@
 /*
- * Ark / industrial-information theme
- * Original CSS-only reconstruction: real console data is kept in charge;
- * cyan marks only selection, focus, progress, and primary action.
+ * Ark：工业信息风主题。
+ * 只用 CSS 的原创重制：主角仍是控制台的真实数据。
+ * 青色只标选中、焦点、进度和主操作。
  */
 
 html[data-theme="ark"] {
@@ -123,7 +123,7 @@ html[data-theme="ark"] .aurora {
   display: none;
 }
 
-/* Desktop: an edge rail instruments the existing operations stage. */
+/* 桌面端：在原有的工作区边上加一条仪表式侧栏。 */
 html[data-theme="ark"] .app-shell {
   display: grid;
   grid-template-columns: var(--ark-rail-width) minmax(0, 1fr);
@@ -356,7 +356,7 @@ html[data-theme="ark"] .theme-menu button.is-selected {
   color: var(--ark-paper);
 }
 
-/* The content stays expansive; the grid and sector explain grouping only. */
+/* 内容区保持开阔；网格线和分区标记只用来说明分组。 */
 html[data-theme="ark"] .content {
   grid-column: 2;
   grid-row: 1;
@@ -461,11 +461,10 @@ html[data-theme="ark"] .view[data-view="debug"] > .panel > .panel-head::before {
 html[data-theme="ark"] .view[data-view="images"] > .panel > .panel-head::before { content: "07 / IMAGE PROBE"; }
 html[data-theme="ark"] .view[data-view="settings"] > .panel > .panel-head::before { content: "08 / CONSOLE CONFIG"; }
 
-/* The label above is this theme's own, numbered to line up with the rail and
-   the sector watermark. base.css gives every view header an .eyebrow saying
-   much the same thing in fewer words, which left the header labelled twice —
-   "01 / OPERATIONS MONITOR" beside "TRAFFIC OVERVIEW". The numbered one wins:
-   it carries the sector, so the generic one is what goes. */
+/* 上面的标签是本主题自己的，编号和侧栏、分区水印对得上。base.css 给每个视图头部
+   都配了 .eyebrow，说的内容差不多，字更少，头部于是有了两个标签：
+   "01 / OPERATIONS MONITOR" 旁边又是 "TRAFFIC OVERVIEW"。留下带编号的，因为它
+   标明了分区；去掉通用的那个。 */
 html[data-theme="ark"] .view > .panel > .panel-head .eyebrow {
   display: none;
 }
@@ -489,7 +488,7 @@ html[data-theme="ark"] .view > .panel > .panel-head p {
   max-width: 62ch;
 }
 
-/* Shared controls and operational data surfaces. */
+/* 通用控件与运行数据的底面。 */
 html[data-theme="ark"] button {
   border-radius: 0;
   box-shadow: none;
@@ -983,7 +982,7 @@ html[data-theme="ark"] .live-indicator:not([hidden]) .live-dot {
   50% { box-shadow: 0 0 0 5px rgb(167 216 64 / 3%); }
 }
 
-/* Portrait is re-directed into a header plus a real five-destination dock. */
+/* 竖屏改排成顶栏加一条真正的 dock，放五个入口。 */
 @media (max-width: 760px), (orientation: portrait) and (max-width: 960px) {
   html[data-theme="ark"] .app-shell {
     display: flex;

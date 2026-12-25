@@ -115,7 +115,7 @@ func TestDesktopConfigReadsTheUserDirectoryAndEnvironment(t *testing.T) {
 	if err := p.prepare(); err != nil {
 		t.Fatal(err)
 	}
-	// Register cwd restoration before the launch changes it.
+	// 先登记工作目录的还原，再让启动流程改动它。
 	t.Chdir(t.TempDir())
 	writeFixture(t, ".env", "ADMIN_TOKEN=wrong-working-directory\n")
 	writeFixture(t, filepath.Join(p.data, "config", "development.toml"), "[server]\nport = 3200\n")

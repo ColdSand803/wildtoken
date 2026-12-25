@@ -10,7 +10,7 @@ func TestLimiter_NoLimit(t *testing.T) {
 	limiter := NewLimiter()
 	defer limiter.Close()
 
-	// No limits configured, should always allow
+	// 没有配置限速，应始终放行
 	for range 100 {
 		if !limiter.Check(1, nil) {
 			t.Fatal("expected request to be allowed when no limits configured")
@@ -28,22 +28,22 @@ func TestLimiter_RequestsPerMinute(t *testing.T) {
 	rateLimit := &RateLimit{Requests: 10, Window: time.Minute}
 	tokenID := int64(1)
 
-	// First 10 requests should succeed
+	// 前 10 个请求应放行
 	for i := range 10 {
 		if !limiter.Check(tokenID, rateLimit) {
 			t.Fatalf("request %d should be allowed", i)
 		}
 	}
 
-	// 11th request should be rate limited
+	// 第 11 个请求应被限速
 	if limiter.Check(tokenID, rateLimit) {
 		t.Fatal("expected request to be rate limited")
 	}
 
-	// Wait for the window to slide
+	// 等窗口滑过去
 	time.Sleep(61 * time.Second)
 
-	// Should be allowed again
+	// 应重新放行
 	if !limiter.Check(tokenID, rateLimit) {
 		t.Fatal("expected request to be allowed after window expired")
 	}
@@ -56,14 +56,14 @@ func TestLimiter_RequestsPerHour(t *testing.T) {
 	rateLimit := &RateLimit{Requests: 5, Window: time.Hour}
 	tokenID := int64(2)
 
-	// First 5 requests should succeed
+	// 前 5 个请求应放行
 	for i := range 5 {
 		if !limiter.Check(tokenID, rateLimit) {
 			t.Fatalf("request %d should be allowed", i)
 		}
 	}
 
-	// 6th request should be rate limited
+	// 第 6 个请求应被限速
 	if limiter.Check(tokenID, rateLimit) {
 		t.Fatal("expected request to be rate limited")
 	}
@@ -73,18 +73,18 @@ func TestLimiter_CustomWindow(t *testing.T) {
 	limiter := NewLimiter()
 	defer limiter.Close()
 
-	// 50 requests per 10 seconds
+	// 每 10 秒 50 个请求
 	rateLimit := &RateLimit{Requests: 50, Window: 10 * time.Second}
 	tokenID := int64(3)
 
-	// First 50 requests should succeed
+	// 前 50 个请求应放行
 	for i := range 50 {
 		if !limiter.Check(tokenID, rateLimit) {
 			t.Fatalf("request %d should be allowed", i)
 		}
 	}
 
-	// 51st request should be rate limited
+	// 第 51 个请求应被限速
 	if limiter.Check(tokenID, rateLimit) {
 		t.Fatal("expected request to be rate limited")
 	}
@@ -96,7 +96,7 @@ func TestLimiter_MultipleTokens(t *testing.T) {
 
 	rateLimit := &RateLimit{Requests: 3, Window: time.Minute}
 
-	// Token 1 uses its quota
+	// 令牌 1 用完自己的额度
 	for i := range 3 {
 		if !limiter.Check(1, rateLimit) {
 			t.Fatalf("token 1 request %d should be allowed", i)
@@ -106,7 +106,7 @@ func TestLimiter_MultipleTokens(t *testing.T) {
 		t.Fatal("token 1 should be rate limited")
 	}
 
-	// Token 2 should have its own quota
+	// 令牌 2 应有自己的额度
 	for i := range 3 {
 		if !limiter.Check(2, rateLimit) {
 			t.Fatalf("token 2 request %d should be allowed", i)
@@ -147,7 +147,7 @@ func TestLimiter_Concurrent(t *testing.T) {
 		}
 	}
 
-	// First 100 should be allowed, rest blocked
+	// 前 100 个应放行，其余拦下
 	if allowedCount != 100 {
 		t.Fatalf("expected 100 allowed requests, got %d", allowedCount)
 	}
@@ -157,43 +157,41 @@ func TestLimiter_SlidingWindow(t *testing.T) {
 	limiter := NewLimiter()
 	defer limiter.Close()
 
-	// 3 requests per 2 seconds
+	// 每 2 秒 3 个请求
 	rateLimit := &RateLimit{Requests: 3, Window: 2 * time.Second}
 	tokenID := int64(5)
 
-	// Use all 3 requests
+	// 用完 3 次请求
 	for i := range 3 {
 		if !limiter.Check(tokenID, rateLimit) {
 			t.Fatalf("request %d should be allowed", i)
 		}
 	}
 
-	// 4th request should be blocked
+	// 第 4 个请求应被拦下
 	if limiter.Check(tokenID, rateLimit) {
 		t.Fatal("expected request to be rate limited")
 	}
 
-	// Wait 1 second (half the window)
+	// 等 1 秒（半个窗口）
 	time.Sleep(1 * time.Second)
 
-	// Still should be blocked (oldest request still in window)
+	// 仍应被拦下（最早的请求还在窗口内）
 	if limiter.Check(tokenID, rateLimit) {
 		t.Fatal("expected request to be rate limited after 1 second")
 	}
 
-	// Buckets are whole seconds and the window start is truncated to one, so a
-	// bucket can stay in scope up to a second past the nominal window. Wait far
-	// enough that the recording bucket has left even the widened window.
+	// 桶以整秒为单位，窗口起点也截到整秒，所以桶可能在名义窗口过后还留在范围内，
+	// 最多一秒。要等到记下请求的桶离开放宽后的窗口才行。
 	time.Sleep(2500 * time.Millisecond)
 
-	// Should be allowed again
+	// 应重新放行
 	if !limiter.Check(tokenID, rateLimit) {
 		t.Fatal("expected request to be allowed after window slid")
 	}
 }
 
-// age moves a window's recorded buckets into the past, standing in for elapsed
-// time so a day-long window can be tested without waiting one out.
+// age 把窗口里记下的桶往过去挪，代替真实流逝的时间，不用等上一天就能测试一天的窗口。
 func age(t *testing.T, limiter *Limiter, tokenID int64, by time.Duration) {
 	t.Helper()
 
@@ -216,9 +214,8 @@ func TestLimiter_CleanupKeepsLongWindowCounts(t *testing.T) {
 	limiter := NewLimiter()
 	defer limiter.Close()
 
-	// Cleanup used to drop every bucket older than a fixed span, regardless of
-	// the window the limit actually configured. A daily budget was handed out
-	// again every couple of hours, admitting several times what it allowed.
+	// 以前清理会丢掉所有早于固定时长的桶，不管限速实际配置的窗口是多长。一天的
+	// 次数每两小时左右就重新发放一遍，放行量是上限的好几倍。
 	rateLimit := &RateLimit{Requests: 3, Window: 24 * time.Hour}
 	tokenID := int64(11)
 
@@ -269,7 +266,7 @@ func TestLimiter_CleanupKeepsWindowInUse(t *testing.T) {
 		}
 	}
 
-	// Nothing has expired, so cleanup must leave the counts alone.
+	// 什么都没过期，清理不能动这些计数。
 	limiter.cleanup()
 
 	if limiter.Check(tokenID, rateLimit) {
@@ -290,8 +287,7 @@ func TestLimiter_ExpiryReleasesBuckets(t *testing.T) {
 		}
 	}
 
-	// Buckets that leave the window must be released rather than accumulating
-	// for as long as the token keeps making requests.
+	// 离开窗口的桶必须释放，不能只要令牌还在发请求，就一直积下去。
 	age(t, limiter, tokenID, time.Hour)
 	if !limiter.Check(tokenID, rateLimit) {
 		t.Fatal("expected a request after the window slid to be allowed")

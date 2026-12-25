@@ -8,7 +8,7 @@
 @import url("./css/enhancements.css");
 @import url("./css/dark-theme.css");
 @import url("./css/light-theme.css");
-/* After both, so the shared rail geometry wins where they overlap. */
+/* 放在两个主题文件之后，重叠的地方以共用的侧栏几何尺寸为准。 */
 @import url("./css/console-rail.css");
 @import url("./css/settings.css");
 @import url("./css/debug.css");

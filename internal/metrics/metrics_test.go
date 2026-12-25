@@ -8,9 +8,8 @@ import (
 func TestRecentDisconnectsAreCountedPerSecondNotPerEvent(t *testing.T) {
 	runtime := New()
 
-	// A client can open and abandon streams as fast as it likes. The window
-	// used to keep a timestamp for every one of them, so ten minutes of that
-	// was hundreds of megabytes behind a number rendered as one integer.
+	// 客户端反复打开又丢弃流的速度不受限制。以前窗口为每次断开存一个时间戳，
+	// 十分钟就有几百 MB，而界面上只显示成一个整数。
 	const disconnects = 20000
 	for range disconnects {
 		runtime.RecordSSEClientDisconnect()
@@ -28,8 +27,7 @@ func TestRecentDisconnectsAreCountedPerSecondNotPerEvent(t *testing.T) {
 	buckets := len(runtime.recentSSEDisconnects)
 	runtime.recentMu.Unlock()
 
-	// One bucket per second, so the window can never hold more than its own
-	// length however many disconnects land in it.
+	// 每秒一个桶，所以不论断开多少次，桶数都不会超过窗口长度。
 	if maxBuckets := int(sseRecentDisconnectWindow/time.Second) + 1; buckets > maxBuckets {
 		t.Errorf("held %d buckets for %d disconnects, want at most %d",
 			buckets, disconnects, maxBuckets)
@@ -40,7 +38,7 @@ func TestDisconnectsLeaveTheWindowWhenItSlides(t *testing.T) {
 	runtime := New()
 	runtime.RecordSSEClientDisconnect()
 
-	// Age the recorded bucket past the window rather than waiting one out.
+	// 直接把已记录的桶改旧，让它落到窗口之外，不用真等一个窗口的时间。
 	runtime.recentMu.Lock()
 	for i := range runtime.recentSSEDisconnects {
 		runtime.recentSSEDisconnects[i].second -= int64(sseRecentDisconnectWindow/time.Second) + 60
@@ -52,7 +50,7 @@ func TestDisconnectsLeaveTheWindowWhenItSlides(t *testing.T) {
 		t.Errorf("recent = %d, want the window to have slid past it",
 			snapshot.SSERecentDisconnects10m)
 	}
-	// The lifetime total is not a window and must survive.
+	// 累计总数不是窗口统计，必须保留。
 	if snapshot.SSEClientDisconnectsTotal != 1 {
 		t.Errorf("total = %d, want 1", snapshot.SSEClientDisconnectsTotal)
 	}

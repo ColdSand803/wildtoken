@@ -1,4 +1,4 @@
-// Package themes discovers external theme packs on disk.
+// Package themes 查找磁盘上的外部主题包。
 package themes
 
 import (
@@ -12,7 +12,7 @@ import (
 	"unicode"
 )
 
-// Pack is a theme the admin console can offer.
+// Pack 是控制台里可供选择的一个主题。
 type Pack struct {
 	ID          string    `json:"id"`
 	Label       string    `json:"label"`
@@ -33,8 +33,7 @@ type manifest struct {
 	Description *string  `json:"description"`
 }
 
-// ListPacks reads every valid theme pack under root. A missing root is not an
-// error; it simply yields no packs.
+// ListPacks 读取 root 下所有有效的主题包。root 缺失不算错误，只是没有主题包。
 func ListPacks(root string) ([]Pack, error) {
 	entries, err := os.ReadDir(root)
 	if err != nil {
@@ -123,8 +122,8 @@ type errString string
 
 func (e errString) Error() string { return string(e) }
 
-// cleanText trims a manifest string, drops control characters, and bounds its
-// length, so a hostile manifest cannot inject markup or unbounded text.
+// cleanText 去掉清单字符串的首尾空白和控制字符，并限制长度，恶意清单就无法注入
+// 标记或无限长的文本。
 func cleanText(value, fallback string, maxChars int) string {
 	var cleaned strings.Builder
 	count := 0
@@ -207,8 +206,8 @@ func isValidThemeID(value string) bool {
 	return true
 }
 
-// normalizeCSSPath accepts only a relative .css path built from plain segments,
-// so a manifest cannot escape its own directory.
+// normalizeCSSPath 只接受由普通路径段组成的 .css 相对路径，清单因此无法越出
+// 自己的目录。
 func normalizeCSSPath(value string) (string, bool) {
 	value = strings.TrimSpace(value)
 	if value == "" || !strings.HasSuffix(value, ".css") {

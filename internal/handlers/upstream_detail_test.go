@@ -48,7 +48,7 @@ func upstreamTestState(t *testing.T) *appstate.State {
 	}
 }
 
-// getUpstreamDetail runs the detail handler the console's edit form reads.
+// getUpstreamDetail 调用渠道详情的处理函数，控制台的编辑表单读的就是它。
 func getUpstreamDetail(t *testing.T, state *appstate.State, id int64) models.UpstreamDetailOut {
 	t.Helper()
 	router := chi.NewRouter()
@@ -73,10 +73,9 @@ func itoa(value int64) string {
 	return string([]byte{byte('0' + value)})
 }
 
-// TestTheDetailResponseCarriesTheChannelsGroups guards the regression that made
-// editing a channel silently drop its groups: the edit form fills itself from
-// this response, and an absent membership list reads as "no groups", which the
-// form renders as default only.
+// TestTheDetailResponseCarriesTheChannelsGroups 防止再出现编辑渠道就悄悄丢
+// 分组的问题：编辑表单由这个响应填充，缺了分组列表会读成「没有分组」，表单上就
+// 只剩默认分组。
 func TestTheDetailResponseCarriesTheChannelsGroups(t *testing.T) {
 	state := upstreamTestState(t)
 	ctx := context.Background()
@@ -100,8 +99,7 @@ func TestTheDetailResponseCarriesTheChannelsGroups(t *testing.T) {
 		t.Fatalf("detail group_ids = %v, want both groups", detail.GroupIDs)
 	}
 
-	// The list and the detail must agree, or the console shows one thing and
-	// saves another.
+	// 列表和详情必须一致，否则控制台显示的是一套，保存的是另一套。
 	listed, err := db.ListUpstreams(ctx, state.DB)
 	if err != nil {
 		t.Fatalf("list: %v", err)
@@ -122,8 +120,8 @@ func TestTheDetailResponseCarriesTheChannelsGroups(t *testing.T) {
 	}
 }
 
-// TestASingleGroupChannelKeepsItAfterAnEditRoundTrip walks the path the operator
-// took: open the form, change nothing about groups, save.
+// TestASingleGroupChannelKeepsItAfterAnEditRoundTrip 重走管理员当时的操作：打开
+// 表单，不动分组，保存。
 func TestASingleGroupChannelKeepsItAfterAnEditRoundTrip(t *testing.T) {
 	state := upstreamTestState(t)
 	ctx := context.Background()
@@ -142,13 +140,13 @@ func TestASingleGroupChannelKeepsItAfterAnEditRoundTrip(t *testing.T) {
 		t.Fatalf("create upstream: %v", err)
 	}
 
-	// The form is filled from the detail response.
+	// 表单由详情响应填充。
 	detail := getUpstreamDetail(t, state, created.ID)
 	if len(detail.GroupIDs) != 1 || detail.GroupIDs[0] != group.ID {
 		t.Fatalf("detail group_ids = %v, want [%d]", detail.GroupIDs, group.ID)
 	}
 
-	// Saving it back unchanged must not move the channel into default.
+	// 原样存回去，不能把渠道挪进默认分组。
 	update := models.UpstreamUpdate{UpstreamIn: models.DefaultUpstreamIn()}
 	update.Name = detail.Name
 	update.BaseURL = detail.BaseURL
@@ -162,8 +160,8 @@ func TestASingleGroupChannelKeepsItAfterAnEditRoundTrip(t *testing.T) {
 	}
 }
 
-// TestAChannelInNoGroupReportsAnEmptyListNotNull keeps the console able to tell
-// "no groups" apart from "the field is missing".
+// TestAChannelInNoGroupReportsAnEmptyListNotNull 保证控制台能区分「没有分组」和
+// 「缺少这个字段」。
 func TestAChannelInNoGroupReportsAnEmptyListNotNull(t *testing.T) {
 	state := upstreamTestState(t)
 	ctx := context.Background()
@@ -175,8 +173,8 @@ func TestAChannelInNoGroupReportsAnEmptyListNotNull(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	// An empty selection falls back to the default group at the store, so clear
-	// membership directly to reach the bare case.
+	// 没选分组时，存储层会退回默认分组，所以直接删掉分组归属，造出一个分组
+	// 都没有的情形。
 	if _, err := state.DB.Exec(
 		"DELETE FROM upstream_groups WHERE upstream_id = ?", created.ID); err != nil {
 		t.Fatalf("clear membership: %v", err)
@@ -219,9 +217,8 @@ func TestTogglingAChannelRefusesABodyThatNamesNothing(t *testing.T) {
 		return recorder.Code
 	}
 
-	// The field is not a pointer, so an absent one reads as false. Decoding
-	// loosely turned an empty body and a misspelled key into "disable this
-	// channel", with nothing reported to the caller who meant the opposite.
+	// 这个字段不是指针，没传就读成 false。原先解码不严，空正文和拼错的键都成了
+	// 「停用这个渠道」，而本意相反的调用方收不到任何提示。
 	if status := patch(`{}`); status != http.StatusBadRequest {
 		t.Errorf("an empty body got %d, want 400", status)
 	}

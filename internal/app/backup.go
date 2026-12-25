@@ -16,14 +16,14 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/db"
 )
 
-// backupName matches what takeBackup writes: wildtoken-20261104-050000.db.
+// backupName 匹配 takeBackup 写出的文件名，例如 wildtoken-20261104-050000.db。
 var backupName = regexp.MustCompile(`^wildtoken-(\d{8}-\d{6})\.db$`)
 
 const backupStamp = "20060102-150405"
 
-// runBackupLoop takes a backup every day at settings.At, local time, keeping
-// the newest settings.Keep. A start with none from the last day takes one a
-// minute in: a restart must not cost a day, nor a restart loop a backup each.
+// runBackupLoop 每天按本地时间 settings.At 备份一次，保留最新的 settings.Keep
+// 份。启动时如果最近一天没有备份，过一分钟先补一份：重启不该漏掉一天的备份，
+// 反复重启也不该每次都备份。
 func runBackupLoop(ctx context.Context, database *sql.DB, settings config.BackupSettings) {
 	if settings.Dir == "" {
 		slog.Warn("database backups are off: backup.dir is blank")
@@ -49,9 +49,9 @@ func runBackupLoop(ctx context.Context, database *sql.DB, settings config.Backup
 	}
 }
 
-// BackupNow takes one backup and returns its path: what `wildtoken backup`
-// runs before a migration or anything else worth a fresh restore point. It
-// opens the database beside a running server, which SQLite allows.
+// BackupNow 备份一次并返回文件路径。`wildtoken backup` 调的就是它，用在迁移之类
+// 值得先留个恢复点的操作之前。服务在跑时它会另外打开同一个数据库，SQLite 允许
+// 这样做。
 func BackupNow(ctx context.Context) (string, error) {
 	settings, err := config.Load()
 	if err != nil {
@@ -61,7 +61,7 @@ func BackupNow(ctx context.Context) (string, error) {
 		return "", errors.New("backup.dir is blank")
 	}
 
-	// Opening a path that is not there would make an empty database of it.
+	// 路径不存在时直接打开，会在那里建出一个空库。
 	path, err := databaseFile(settings.Database)
 	if err != nil {
 		return "", err
@@ -93,12 +93,10 @@ func backupAndLog(ctx context.Context, database *sql.DB, settings config.BackupS
 		"took", time.Since(started).Round(time.Millisecond))
 }
 
-// takeBackup writes one backup and prunes past settings.Keep.
+// takeBackup 写一份备份，并清理超出 settings.Keep 的旧备份。
 //
-// It writes a .part file and renames it only once the copy checks out, so one
-// cut short by a restart or a full disk is never taken for a usable one. It
-// prunes only after a success: a run of failures must not erode the history
-// standing in for them.
+// 先写 .part 文件，副本校验通过才改名；重启或磁盘写满造成的半截备份，不会当成
+// 可用的。只在成功后清理：连续失败时要靠以前的备份顶着，不能越清越少。
 func takeBackup(ctx context.Context, database *sql.DB, settings config.BackupSettings) (string, error) {
 	if err := os.MkdirAll(settings.Dir, 0o700); err != nil {
 		return "", err
@@ -121,8 +119,8 @@ func takeBackup(ctx context.Context, database *sql.DB, settings config.BackupSet
 	return final, nil
 }
 
-// removeStaleParts drops .part files a crash left behind. An hour old at
-// least: a younger one may be a backup another process is writing right now.
+// removeStaleParts 删掉崩溃留下的 .part 文件。不到一小时的不动，那可能是另一个
+// 进程正在写的备份。
 func removeStaleParts(dir string) {
 	parts, _ := filepath.Glob(filepath.Join(dir, "wildtoken-*.db.part"))
 	for _, part := range parts {
@@ -132,8 +130,8 @@ func removeStaleParts(dir string) {
 	}
 }
 
-// pruneBackups keeps the newest keep backups. The stamp is fixed width, so
-// name order is time order; mtime would not do, since a copy rewrites it.
+// pruneBackups 保留最新的 keep 份备份。文件名里的时间戳是定宽的，按名字排序就是
+// 按时间排序；不能用 mtime，复制文件会改写它。
 func pruneBackups(dir string, keep int) {
 	names := backupNames(dir)
 	for _, name := range names[:max(len(names)-keep, 0)] {
@@ -145,7 +143,7 @@ func pruneBackups(dir string, keep int) {
 	}
 }
 
-// backupNames lists the backups in dir, oldest first.
+// backupNames 列出 dir 里的备份，最旧的在前。
 func backupNames(dir string) []string {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -170,7 +168,7 @@ func newestBackup(dir string) (time.Time, bool) {
 	return taken, err == nil
 }
 
-// nextBackupAt is the first hour:minute after now, in now's zone.
+// nextBackupAt 返回 now 之后的第一个 hour:minute，时区与 now 相同。
 func nextBackupAt(now time.Time, hour, minute int) time.Time {
 	next := time.Date(now.Year(), now.Month(), now.Day(), hour, minute, 0, 0, now.Location())
 	if !next.After(now) {
@@ -187,7 +185,7 @@ func parseClock(value string) (int, int, error) {
 	return parsed.Hour(), parsed.Minute(), nil
 }
 
-// sleep waits d, reporting false if ctx ends first.
+// sleep 等待 d，ctx 先结束时返回 false。
 func sleep(ctx context.Context, d time.Duration) bool {
 	timer := time.NewTimer(d)
 	defer timer.Stop()

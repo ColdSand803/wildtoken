@@ -25,40 +25,36 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/themes"
 )
 
-// Version is the service version reported by the system endpoint.
+// Version 是系统信息接口返回的服务版本。
 //
-// The release workflow parses this line to check that a tag matches, so its
-// shape must stay `const Version = "..."`.
+// 发布流程会解析这一行，核对标签是否一致，所以写法必须保持
+// `const Version = "..."`。
 const Version = "0.2.6"
 
-// maxLogListOffset caps how deep the offset-paged log list may reach.
+// maxLogListOffset 限制按偏移分页的日志列表能翻到多深。
 const maxLogListOffset int32 = 100_000
 
-// maxLogSearchChars caps a log search term.
+// maxLogSearchChars 限制日志搜索词的字符数。
 const maxLogSearchChars = 200
 
-// decodeJSON reads a JSON request body, ignoring fields the target does not
-// declare.
+// decodeJSON 读取 JSON 请求体，忽略 target 没有声明的字段。
 //
-// This is the lenient default because several console forms post a superset of
-// what an endpoint reads. The channel form is the clearest case: it serves both
-// create and update, so it always sends `clear_api_key`, which only the update
-// payload declares.
+// 默认放宽，是因为控制台有几个表单提交的字段比接口要读的多。渠道表单最典型：
+// 新建和更新共用一张表单，所以总会带上 `clear_api_key`，而只有更新的载荷声明了
+// 这个字段。
 func decodeJSON(w http.ResponseWriter, r *http.Request, target any) error {
 	return decodeBody(w, r, target, false)
 }
 
-// decodeStrictJSON additionally rejects unknown fields, so a typo is reported
-// rather than silently ignored. It is reserved for payloads whose clients send
-// exactly the declared shape.
+// decodeStrictJSON 还会拒绝未知字段：拼错字段名会报错，不会悄悄忽略。它只用于
+// 客户端严格按声明的结构提交的载荷。
 func decodeStrictJSON(w http.ResponseWriter, r *http.Request, target any) error {
 	return decodeBody(w, r, target, true)
 }
 
 func decodeBody(w http.ResponseWriter, r *http.Request, target any, rejectUnknown bool) error {
-	// The writer is what lets MaxBytesReader mark the connection for closing
-	// when a body runs over. Passing nil left an oversized request reading on
-	// against a connection the server would go on to reuse.
+	// 传入 w，MaxBytesReader 才能在请求体超限时把连接标记为待关闭。以前传 nil，
+	// 请求超限后还会在这条连接上继续读，而服务端接着又要复用它。
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4*1024*1024))
 	if rejectUnknown {
 		decoder.DisallowUnknownFields()
@@ -69,7 +65,7 @@ func decodeBody(w http.ResponseWriter, r *http.Request, target any, rejectUnknow
 	return nil
 }
 
-// pathID reads the {id} path parameter.
+// pathID 读取路径参数 {id}。
 func pathID(r *http.Request) (int64, error) {
 	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	if err != nil {
@@ -78,11 +74,11 @@ func pathID(r *http.Request) (int64, error) {
 	return id, nil
 }
 
-// isUniqueViolation reports a UNIQUE constraint failure, which the console
-// should see as a bad request rather than an internal error.
+// isUniqueViolation 判断是否违反了 UNIQUE 约束。控制台看到的应当是请求有误，
+// 而不是内部错误。
 func isUniqueViolation(err error) bool { return db.IsUniqueViolation(err) }
 
-// HealthCheck reports that the service and its database are reachable.
+// HealthCheck 报告服务和数据库是否可用。
 func HealthCheck(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if _, err := state.DB.ExecContext(r.Context(), "SELECT 1"); err != nil {
@@ -95,7 +91,7 @@ func HealthCheck(state *appstate.State) http.HandlerFunc {
 	}
 }
 
-// ListPublicThemePacks serves the theme packs the console may offer.
+// ListPublicThemePacks 返回控制台可供选择的主题包。
 func ListPublicThemePacks(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		packs, err := themes.ListPacks(state.Settings.Themes.Dir)
@@ -107,7 +103,7 @@ func ListPublicThemePacks(state *appstate.State) http.HandlerFunc {
 	}
 }
 
-// AdminGetRuntimeSettings returns the current operator-editable policy.
+// AdminGetRuntimeSettings 返回管理员可修改的当前运行策略。
 func AdminGetRuntimeSettings(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		settings := state.Runtime.Get()
@@ -115,7 +111,7 @@ func AdminGetRuntimeSettings(state *appstate.State) http.HandlerFunc {
 	}
 }
 
-// AdminUpdateRuntimeSettings applies a policy edit under a revision check.
+// AdminUpdateRuntimeSettings 核对 revision 后应用策略修改。
 func AdminUpdateRuntimeSettings(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var input models.RuntimeSettingsIn
@@ -134,8 +130,7 @@ func AdminUpdateRuntimeSettings(state *appstate.State) http.HandlerFunc {
 			return
 		}
 
-		// A concurrent update that committed a newer revision must not be rolled
-		// back by this one's snapshot.
+		// 并发的修改可能已经提交了更高的 revision，不能用这次的快照把它退回去。
 		if current := state.Runtime.Get(); updated.Revision > current.Revision {
 			state.Runtime.Set(updated)
 		}
@@ -198,7 +193,7 @@ func AdminUpdateModelTestPromptTemplate(state *appstate.State) http.HandlerFunc 
 
 		template, found, err := db.UpdateModelTestPromptTemplate(r.Context(), state.DB, id, &input)
 		if err != nil {
-			// A rename onto another template's name, answered as creation does.
+			// 改名撞上别的模板，答复和新建时重名一样。
 			if isUniqueViolation(err) {
 				apperr.WriteError(w, apperr.BadRequest("prompt template name already exists"))
 				return
@@ -234,7 +229,7 @@ func AdminDeleteModelTestPromptTemplate(state *appstate.State) http.HandlerFunc 
 	}
 }
 
-// AdminRotateAdminToken replaces the admin credential under a version check.
+// AdminRotateAdminToken 核对版本后更换管理员凭证。
 func AdminRotateAdminToken(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		auth, ok := middleware.AdminAuthFrom(r.Context())
@@ -275,15 +270,14 @@ func AdminRotateAdminToken(state *appstate.State) http.HandlerFunc {
 			return
 		}
 
-		// The snapshot is published only after the credential transaction
-		// commits. Publication is monotonic even if concurrent rotations finish
-		// out of order.
+		// 凭证事务提交后才发布快照。即使并发的轮换没有按顺序完成，发布的版本也
+		// 只增不减。
 		state.Credentials.Publish(credential)
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
 
-// AdminSystemInfo reports service, database, and runtime status.
+// AdminSystemInfo 返回服务、数据库和运行时的状态。
 func AdminSystemInfo(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		_, err := state.DB.ExecContext(r.Context(), "SELECT 1")
@@ -300,7 +294,7 @@ func AdminSystemInfo(state *appstate.State) http.HandlerFunc {
 			}
 		}
 
-		// Unknown counts read as zero, as the rate below does.
+		// 查不出的计数按零算，下面的速率也一样。
 		totalLogCount, logCount24h, err := db.LogCounts(r.Context(), state.DB)
 		if err != nil {
 			totalLogCount, logCount24h = 0, 0
@@ -314,8 +308,7 @@ func AdminSystemInfo(state *appstate.State) http.HandlerFunc {
 		if err := state.DB.QueryRowContext(r.Context(),
 			"SELECT COALESCE(SUM(CASE WHEN enabled = 1 THEN 1 ELSE 0 END), 0), COUNT(*) FROM upstreams").
 			Scan(&enabledUpstreamCount, &totalUpstreamCount); err != nil {
-			// The page still renders, but the zeros it would otherwise show are
-			// indistinguishable from having no channels at all.
+			// 页面照常显示，但光看上面的零，分不清是没查到还是一个渠道都没有。
 			slog.Warn("could not count channels for the system info panel", "error", err)
 		}
 
@@ -323,8 +316,8 @@ func AdminSystemInfo(state *appstate.State) http.HandlerFunc {
 		apperr.WriteJSON(w, http.StatusOK, models.SystemInfoOut{
 			Service: "WildToken",
 			Version: Version,
-			// The startup value, not the effective one: the console shows this as
-			// what "inherit" means next to the editable runtime override.
+			// 启动时的值，不是实际生效的值：控制台把它显示在可编辑的运行时覆盖
+			// 值旁边，说明「沿用」指的是多少。
 			DefaultUpstreamTimeoutSeconds: state.Settings.Upstream.DefaultTimeoutSeconds,
 			UptimeSeconds:                 uint64(time.Since(state.StartedAt).Seconds()),
 			CurrentServerTime:             time.Now().Format(time.RFC3339),
@@ -346,7 +339,7 @@ func AdminSystemInfo(state *appstate.State) http.HandlerFunc {
 	}
 }
 
-// AdminRuntimeMetrics reports the in-process counters alone.
+// AdminRuntimeMetrics 只返回进程内的计数器。
 func AdminRuntimeMetrics(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		apperr.WriteJSON(w, http.StatusOK, runtimeMetricsOut(state.Metrics.Snapshot()))
@@ -382,7 +375,7 @@ func runtimeMetricsOut(snapshot metrics.Snapshot) models.RuntimeMetricsOut {
 	}
 }
 
-// AdminListTokens returns every downstream API token.
+// AdminListTokens 返回所有下游 API 令牌。
 func AdminListTokens(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		tokens, err := db.ListTokens(r.Context(), state.DB)
@@ -446,7 +439,7 @@ func AdminUpdateToken(state *appstate.State) http.HandlerFunc {
 			apperr.WriteError(w, err)
 			return
 		}
-		// Read once, decoded twice: the keys it names, then their values.
+		// 读一次，解码两次：先看写了哪些键，再取它们的值。
 		var body json.RawMessage
 		if err := decodeJSON(w, r, &body); err != nil {
 			apperr.WriteError(w, err)
@@ -457,8 +450,7 @@ func AdminUpdateToken(state *appstate.State) http.HandlerFunc {
 			apperr.WriteError(w, apperr.BadRequest("invalid request body: "+err.Error()))
 			return
 		}
-		// A full replacement: a field left out is refused rather than read as
-		// its most permissive value.
+		// 这是整体替换：漏写的字段直接拒绝，不会按最宽松的取值处理。
 		if missing := models.MissingTokenFields(fields); len(missing) > 0 {
 			apperr.WriteError(w, apperr.BadRequest("missing fields: "+strings.Join(missing, ", ")))
 			return
@@ -475,8 +467,8 @@ func AdminUpdateToken(state *appstate.State) http.HandlerFunc {
 			return
 		}
 
-		// UpdateToken reads the existing row to decide whether the expiry
-		// changed, and reports NotFound itself, so no separate check is needed.
+		// UpdateToken 会读取现有的行来判断过期时间有没有改，NotFound 也由它
+		// 返回，所以这里不用单独检查。
 		updated, err := db.UpdateToken(r.Context(), state.DB, id, &input)
 		if err != nil {
 			apperr.WriteError(w, err)
@@ -521,7 +513,7 @@ func AdminSetTokenEnabled(state *appstate.State) http.HandlerFunc {
 	}
 }
 
-// AdminResetTokenUsage clears a token's consumed total.
+// AdminResetTokenUsage 清零令牌的累计用量。
 func AdminResetTokenUsage(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := pathID(r)
@@ -558,15 +550,14 @@ func AdminDeleteToken(state *appstate.State) http.HandlerFunc {
 	}
 }
 
-// AdminListLogs serves one page of request logs.
+// AdminListLogs 返回一页请求日志。
 func AdminListLogs(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		query := r.URL.Query()
 		limit := clampInt32(queryInt32(query.Get("limit"), 50), 1, 200)
-		// SQLite reaches an OFFSET by scanning and discarding the rows before
-		// it, so an unbounded one lets a single request walk the whole log
-		// table and hold one of the few pooled connections for as long as that
-		// takes. Deep pages are what the cursor endpoint is for.
+		// SQLite 处理 OFFSET 的方式是把前面的行扫过再丢掉。不设上限的话，一个
+		// 请求就能走完整张日志表，期间一直占着连接池里为数不多的一个连接。要
+		// 翻得深，应该用游标分页。
 		offset := clampInt32(queryInt32(query.Get("offset"), 0), 0, maxLogListOffset)
 
 		term := func(key string) *string {
@@ -593,8 +584,7 @@ func AdminListLogs(state *appstate.State) http.HandlerFunc {
 			cursor = &db.LogCursor{CreatedAt: beforeCreatedAt, ID: *beforeID}
 		}
 
-		// One extra row is requested, so the page knows whether more follow
-		// without a second count query.
+		// 多取一行，不用再查一次总数，就知道后面还有没有。
 		items, err := db.ListLogs(r.Context(), state.DB, limit+1, offset, cursor, filter)
 		if err != nil {
 			apperr.WriteError(w, err)
@@ -618,9 +608,8 @@ func AdminListLogs(state *appstate.State) http.HandlerFunc {
 			return
 		}
 
-		// In-flight requests belong to the newest page only, and are left for the
-		// console to filter: they carry the same fields the filters read, and the
-		// stream already hands them over unfiltered.
+		// 在途请求只随最新一页返回，筛选留给控制台做：筛选要看的字段它们都带着，
+		// 而且实时流给出它们时本来就没筛过。
 		var active []models.ActiveRequestOut
 		var activeTotal int
 		if cursor == nil && offset == 0 {
@@ -640,15 +629,13 @@ func AdminListLogs(state *appstate.State) http.HandlerFunc {
 	}
 }
 
-// activePollInterval is how often the stream looks for a change to the
-// in-flight set.
+// activePollInterval 是实时流检查在途集合有无变化的间隔。
 //
-// Nothing is sent when the version has not moved, so an idle gateway costs one
-// comparison a second. The requests are not re-sent to advance their elapsed
-// time either: the console counts that up from what it was given.
+// 版本没变就什么都不发，所以空闲的网关每秒只做一次比较。也不会为了刷新已用时间
+// 而重发：控制台拿到起始值后自己往上计。
 const activePollInterval = time.Second
 
-// writeActiveRequests emits the in-flight set and reports the version it sent.
+// writeActiveRequests 发送在途集合，并返回所发的版本。
 func writeActiveRequests(w http.ResponseWriter, flusher http.Flusher,
 	state *appstate.State) uint64 {
 	snapshot := state.ActiveRequests.Snapshot()
@@ -656,15 +643,13 @@ func writeActiveRequests(w http.ResponseWriter, flusher http.Flusher,
 	if requests == nil {
 		requests = []models.ActiveRequestOut{}
 	}
-	// total travels with the list because the list is capped: concurrency is
-	// read from the count, not from how many rows fit.
+	// 列表有长度上限，所以 total 要一起发：并发数看这个计数，不看列表装下了多少行。
 	encoded, err := json.Marshal(map[string]any{
 		"requests": requests,
 		"total":    snapshot.Total,
 	})
 	if err != nil {
-		// The set is built from plain values, so this cannot fail without a
-		// programming error. An empty set is the safe reading of one.
+		// 集合里都是普通值，除非程序写错，编码不会失败。真失败了，当成空集合最稳妥。
 		encoded = []byte(`{"requests":[],"total":0}`)
 	}
 	fmt.Fprintf(w, "event: active\ndata: %s\n\n", encoded)
@@ -672,17 +657,15 @@ func writeActiveRequests(w http.ResponseWriter, flusher http.Flusher,
 	return snapshot.Version
 }
 
-// AdminStreamLogs streams lightweight list-row events for request logs that
-// have committed to SQLite, plus the set of requests still in flight.
+// AdminStreamLogs 推送已提交到 SQLite 的请求日志（轻量的列表行事件），以及仍
+// 在途的请求集合。
 //
-// The endpoint intentionally does not replay historical rows. A disconnected or
-// lagged client reloads the normal paginated endpoint, which remains the source
-// of truth and keeps cursor pagination stable. A lagged one learns it lagged
-// from a resync event, sent when rows it had no room for were dropped.
+// 这个接口有意不重放历史行。断线或落后的客户端重新加载普通的分页接口：数据以
+// 那里为准，游标分页也因此保持稳定。落后的客户端靠 resync 事件得知自己漏了：
+// 它的缓冲放不下、有行因此丢弃时就会发。
 //
-// In-flight requests are sent as a whole set rather than as per-request events.
-// The set is small and short-lived, and one snapshot cannot leave a console
-// holding a row for a request that ended while it was not listening.
+// 在途请求整个集合一起发，不为单个请求发事件。集合小，存在时间也短；而且每次
+// 都是完整快照，请求若在控制台没监听时结束，不会在那里留下一行。
 func AdminStreamLogs(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		auth, ok := middleware.AdminAuthFrom(r.Context())
@@ -706,14 +689,13 @@ func AdminStreamLogs(state *appstate.State) http.HandlerFunc {
 		w.WriteHeader(http.StatusOK)
 		flusher.Flush()
 
-		// The console starts with an empty list, so the opening snapshot is sent
-		// unconditionally; after that only a changed version is worth bytes.
+		// 控制台一开始是空列表，所以开头的快照无条件发送；之后只有版本变了才
+		// 值得发。
 		sentActiveVersion := writeActiveRequests(w, flusher, state)
 		activePoll := time.NewTicker(activePollInterval)
 		defer activePoll.Stop()
 
-		// Without it a console that fell behind kept a list with holes and no
-		// sign of them.
+		// 以前没有它，落后的控制台列表里缺了行，却看不出来。
 		resyncIfMissed := func() {
 			if subscription.TakeMissed() {
 				fmt.Fprint(w, "event: resync\ndata: {}\n\n")
@@ -721,13 +703,13 @@ func AdminStreamLogs(state *appstate.State) http.HandlerFunc {
 			}
 		}
 
-		// A rotation invalidates this stream, so a revoked operator stops
-		// receiving live logs without waiting for their connection to drop.
+		// 凭证轮换会让这条流失效，凭证已撤销的管理员不用等连接断开，就不再收到
+		// 实时日志。
 		authCheck := time.NewTicker(15 * time.Second)
 		defer authCheck.Stop()
 
-		// Rates travel with each log, so once traffic stopped the console kept
-		// showing the last log's figures long after the window had emptied.
+		// 速率随每条日志发送，所以以前流量一停，统计窗口早已清空，控制台还一直
+		// 显示最后一条日志带来的数字。
 		rateRefresh := time.NewTicker(rateRefreshInterval)
 		defer rateRefresh.Stop()
 		var sentRate db.RecentLogRate
@@ -758,10 +740,9 @@ func AdminStreamLogs(state *appstate.State) http.HandlerFunc {
 				flusher.Flush()
 				resyncIfMissed()
 
-				// A committed row is the one moment the two views are certain to
-				// disagree: the request left the in-flight set before its log was
-				// written, so without this the console shows it twice until the
-				// next poll.
+				// 日志行提交的这一刻，两边的视图必然对不上：请求在日志写入之前
+				// 就离开了在途集合，这里不补发的话，控制台会把它显示两遍，直到
+				// 下一次轮询。
 				if state.ActiveRequests.Version() != sentActiveVersion {
 					sentActiveVersion = writeActiveRequests(w, flusher, state)
 				}
@@ -790,8 +771,7 @@ func AdminStreamLogs(state *appstate.State) http.HandlerFunc {
 				if state.Credentials.Version() != auth.CredentialVersion {
 					return
 				}
-				// A comment frame keeps intermediaries from closing an idle
-				// connection.
+				// 发一帧注释，免得中间代理关掉空闲的连接。
 				fmt.Fprint(w, ": keepalive\n\n")
 				flusher.Flush()
 			}
@@ -799,32 +779,29 @@ func AdminStreamLogs(state *appstate.State) http.HandlerFunc {
 	}
 }
 
-// analyticsContext bounds a dashboard query as LogQueryTimeout bounds a log
-// listing. These scan whole windows of request_logs on the few pooled
-// connections the proxy's token lookups and the log writer wait for; left
-// unbounded on a large table, a dashboard load held them for as long as it
-// took.
+// analyticsContext 给看板查询限时，就像 LogQueryTimeout 给日志列表限时。这些
+// 查询要扫过 request_logs 的整个时间窗口，占用连接池里为数不多的连接，而转发时
+// 查令牌、日志写入器写库，也都在等这些连接。表很大又不限时的话，加载一次看板要
+// 多久，就占多久。
 func analyticsContext(r *http.Request) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(r.Context(), db.LogQueryTimeout)
 }
 
-// rateRefreshInterval is how often the live stream re-reads the one-minute
-// rates, which change as the window slides even when no log arrives. A var so
-// a test need not wait it out.
+// rateRefreshInterval 是实时流重新读取一分钟速率的间隔：即使没有新日志，速率也
+// 会随窗口滑动而变。声明成 var，测试就不必等满这么久。
 var rateRefreshInterval = 10 * time.Second
 
 const dashboardDateLayout = "2006-01-02"
 
-// dashboardRangeLayouts accepts a bare date or a wall-clock instant. The date
-// form is kept because that is what the stored console preference holds.
+// dashboardRangeLayouts 接受单独的日期，或带时分的本地时间。保留日期写法，是
+// 因为控制台保存的偏好里存的就是它。
 var dashboardRangeLayouts = []string{
 	"2006-01-02T15:04:05",
 	"2006-01-02T15:04",
 	dashboardDateLayout,
 }
 
-// parseDashboardBound reports whether the value named a whole day, which
-// decides if the upper bound is rounded up to the following midnight.
+// parseDashboardBound 判断取值是不是一整天，上界要不要推到次日零点由此决定。
 func parseDashboardBound(value string, zone *time.Location) (time.Time, bool, error) {
 	for _, layout := range dashboardRangeLayouts {
 		parsed, err := time.ParseInLocation(layout, value, zone)
@@ -835,13 +812,11 @@ func parseDashboardBound(value string, zone *time.Location) (time.Time, bool, er
 	return time.Time{}, false, errors.New("unrecognised timestamp")
 }
 
-// dashboardZone reads the console's UTC offset, tz_offset in minutes east of
-// UTC.
+// dashboardZone 读取控制台的 UTC 偏移，即 tz_offset，单位是分钟，UTC 以东为正。
 //
-// The dashboard's days are the operator's: "today", custom dates and bucket
-// edges all follow their browser. Read in the server's zone instead, a custom
-// range shifted by the difference between the two, and so did "today". A
-// caller that sends no offset gets the server's zone, as before.
+// 看板上的日期以管理员的为准："today"、自定义日期和分桶边界都跟随他的浏览器。
+// 以前按服务器的时区解读，自定义范围会差出两地的时差，"today" 也一样。调用方不
+// 传偏移时，仍用服务器的时区。
 func dashboardZone(value string) (*time.Location, error) {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -860,7 +835,7 @@ type dashboardRangeSelection struct {
 	Window  db.LogTopWindow
 	StartAt string
 	EndAt   string
-	// OffsetSeconds is the zone's current UTC offset, for bucket alignment.
+	// OffsetSeconds 是该时区当前的 UTC 偏移，用来对齐分桶。
 	OffsetSeconds int64
 }
 
@@ -903,16 +878,15 @@ func parseDashboardRange(value, startValue, endValue, fallback string,
 			return dashboardRangeSelection{}, apperr.BadRequest(
 				"start_date and end_date are required when range is custom")
 		}
-		// Only the upper bound cares whether it named a whole day; a start is
-		// taken at its own midnight either way.
+		// 只有上界在意写的是不是一整天；起点不管哪种写法，都从它自己的零点算起。
 		startDate, _, startErr := parseDashboardBound(startValue, zone)
 		endDate, endIsWholeDay, endErr := parseDashboardBound(endValue, zone)
 		if startErr != nil || endErr != nil {
 			return dashboardRangeSelection{}, apperr.BadRequest(
 				"start_date and end_date must use YYYY-MM-DD or YYYY-MM-DDTHH:MM[:SS]")
 		}
-		// A bare end date means the whole of that day, so the exclusive upper
-		// bound is the following midnight. A precise instant is used as given.
+		// 只写日期的终点包含那一整天，所以上界（不含）取次日零点；写了具体时刻
+		// 就照原样用。
 		endBound := endDate
 		if endIsWholeDay {
 			endBound = endDate.AddDate(0, 0, 1)
@@ -932,7 +906,7 @@ func parseDashboardRange(value, startValue, endValue, fallback string,
 	return selection, nil
 }
 
-// AdminTokenUsageStats reports token usage for the selected dashboard range.
+// AdminTokenUsageStats 返回看板所选时间范围内的 token 用量。
 func AdminTokenUsageStats(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		query := r.URL.Query()
@@ -948,8 +922,7 @@ func AdminTokenUsageStats(state *appstate.State) http.HandlerFunc {
 			return
 		}
 
-		// Five windows from stats_hourly, a few milliseconds each. "today"
-		// starts at the operator's midnight.
+		// 从 stats_hourly 取五个窗口，每个几毫秒。"today" 从管理员当地的零点算起。
 		ctx, cancel := analyticsContext(r)
 		defer cancel()
 		now := time.Now().In(zone)
@@ -964,7 +937,7 @@ func AdminTokenUsageStats(state *appstate.State) http.HandlerFunc {
 			return
 		}
 
-		// A chosen range goes in today; the console reads it there.
+		// 选定范围的结果放在 today 里，控制台就从那里读。
 		usage, err := db.QueryTokenUsage(ctx, state.DB, selection.Window,
 			selection.StartAt, selection.EndAt)
 		if err != nil {
@@ -979,10 +952,9 @@ func AdminTokenUsageStats(state *appstate.State) http.HandlerFunc {
 	}
 }
 
-// AdminLogOverview returns range-scoped dashboard aggregates: request and
-// error totals, status buckets, latency stats, and a time-bucketed latency
-// series. The dashboard's KPI cards and charts read this instead of doing
-// client-side math over whatever logs happen to be loaded.
+// AdminLogOverview 返回看板在所选时间范围内的汇总：请求总数和错误总数、各状态
+// 分档的计数、耗时统计，以及按时间分桶的耗时序列。看板的 KPI 卡片和图表直接读
+// 它，不再由前端拿碰巧加载到的日志自己算。
 func AdminLogOverview(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		query := r.URL.Query()
@@ -1012,22 +984,20 @@ func AdminLogOverview(state *appstate.State) http.HandlerFunc {
 	}
 }
 
-// dailyUsageDays is how far back the calendar reaches: 53 weeks, whatever
-// weekday today is.
+// dailyUsageDays 是日历往回覆盖的天数：53 周，与今天是周几无关。
 const dailyUsageDays = 53 * 7
 
 type dailyUsageResponse struct {
-	// Today is the console's date, which the calendar ends on.
+	// Today 是控制台所在时区的日期，日历到这一天为止。
 	Today string             `json:"today"`
 	Days  []db.DailyUsageOut `json:"days"`
 }
 
-// AdminDailyUsage returns per-day totals for the console's last 53 weeks.
-// They come from usage_hourly, so log retention does not thin them out.
+// AdminDailyUsage 返回控制台最近 53 周每天的合计。数据来自 usage_hourly，日志
+// 过了保留期清理掉，也不会让它变少。
 //
-// Days follow tz_offset as the rest of the dashboard does, applied to the
-// whole span: a zone with daylight saving folds the other half of the year an
-// hour off.
+// 日期和看板其他部分一样按 tz_offset 划分，整段时间都用这一个偏移：实行夏令时的
+// 时区，另外半年的日界会差一小时。
 func AdminDailyUsage(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		zone, err := dashboardZone(r.URL.Query().Get("tz_offset"))
@@ -1069,9 +1039,8 @@ type logClientTypesResponse struct {
 	ClientTypes []string `json:"client_types"`
 }
 
-// AdminListLogClientTypes lists the client types the logs hold, for the log
-// page's client filter. Imported history carries types this build does not
-// detect, such as axonhub; a fixed list could not offer them.
+// AdminListLogClientTypes 列出日志里出现过的客户端类型，供日志页的客户端筛选
+// 使用。导入的历史里有本版本认不出的类型，例如 axonhub，写死的清单选不到它们。
 func AdminListLogClientTypes(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		types, err := db.LogClientTypes(r.Context(), state.DB)
@@ -1083,7 +1052,7 @@ func AdminListLogClientTypes(state *appstate.State) http.HandlerFunc {
 	}
 }
 
-// AdminTopLogStats ranks models and channels over a window.
+// AdminTopLogStats 返回某个时间窗口内模型和渠道的排行。
 func AdminTopLogStats(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		query := r.URL.Query()
@@ -1112,8 +1081,8 @@ func AdminTopLogStats(state *appstate.State) http.HandlerFunc {
 	}
 }
 
-// AdminListLogAttempts lists the attempts of the request a log belongs to,
-// without their payloads, so the console can show the chain cheaply.
+// AdminListLogAttempts 列出一条日志所属请求的各次尝试，不带载荷，控制台因此能以
+// 很小的开销显示整条尝试链。
 func AdminListLogAttempts(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := pathID(r)
@@ -1130,7 +1099,7 @@ func AdminListLogAttempts(state *appstate.State) http.HandlerFunc {
 	}
 }
 
-// AdminGetLogDetail returns one log with its captured payloads.
+// AdminGetLogDetail 返回一条日志及其记录下来的载荷。
 func AdminGetLogDetail(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := pathID(r)
@@ -1151,8 +1120,7 @@ func AdminGetLogDetail(state *appstate.State) http.HandlerFunc {
 	}
 }
 
-// AdminGetLogSnapshot returns one captured payload of a log, or null when
-// that payload was never stored.
+// AdminGetLogSnapshot 返回某条日志记录下来的一份载荷，从没存过的返回 null。
 func AdminGetLogSnapshot(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := pathID(r)
@@ -1181,9 +1149,8 @@ func AdminGetLogSnapshot(state *appstate.State) http.HandlerFunc {
 	}
 }
 
-// AdminUpstreamHealthHistory reports per-channel hourly success rate and
-// latency over the trailing hours (default 24), for the channel cards' mini
-// health trend.
+// AdminUpstreamHealthHistory 返回各渠道最近若干小时（默认 24）每小时的成功率和
+// 耗时，供渠道卡片上的小型健康趋势图使用。
 func AdminUpstreamHealthHistory(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		hours := clampInt64(queryInt64(r.URL.Query().Get("hours"), 24), 1, 24*7)
@@ -1231,8 +1198,8 @@ func optionalQueryInt64(value string) *int64 {
 	return &parsed
 }
 
-// boundedQueryString trims a query value and caps its length, for values that
-// end up inside a query's cost rather than beside it.
+// boundedQueryString 去掉查询参数首尾的空白并限制长度，用于长度会直接影响查询
+// 开销的值。
 func boundedQueryString(value string, maxChars int) *string {
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" {
@@ -1248,13 +1215,13 @@ func clampInt32(value, low, high int32) int32 { return min(max(value, low), high
 
 func clampInt64(value, low, high int64) int64 { return min(max(value, low), high) }
 
-// upstreamSparklinePoint is one 30-minute request-count bucket.
+// upstreamSparklinePoint 是一个 30 分钟的请求数分桶。
 type upstreamSparklinePoint struct {
 	Bucket string `json:"bucket"`
 	Count  int64  `json:"count"`
 }
 
-// upstreamChannelStats is the per-channel block of the bulk stats response.
+// upstreamChannelStats 是批量统计响应里单个渠道的那部分。
 type upstreamChannelStats struct {
 	Sparkline      []upstreamSparklinePoint `json:"sparkline"`
 	TotalRequests  int64                    `json:"totalRequests"`
@@ -1262,11 +1229,9 @@ type upstreamChannelStats struct {
 	AvgTokensPer1M float64                  `json:"avgTokensPer1M"`
 }
 
-// AdminGetUpstreamsStats returns card statistics for every channel in one
-// response, keyed by upstream id. One request replaces the per-channel
-// endpoint the card view used before: with N channels that meant N HTTP
-// round trips and 4N queries firing together every time the console's stats
-// cache expired.
+// AdminGetUpstreamsStats 用一次响应返回所有渠道的卡片统计，以渠道 id 为键。它
+// 代替了卡片视图以前逐个渠道请求的接口：有 N 个渠道时，控制台的统计缓存每过期
+// 一次，就会同时发起 N 次 HTTP 往返和 4N 条查询。
 func AdminGetUpstreamsStats(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		stats := map[string]*upstreamChannelStats{}
@@ -1280,7 +1245,7 @@ func AdminGetUpstreamsStats(state *appstate.State) http.HandlerFunc {
 			return entry
 		}
 
-		// 6-hour sparkline: 30-minute buckets, grouped per channel.
+		// 最近 6 小时的迷你图：每 30 分钟一个桶，按渠道分组。
 		sixHoursAgo := time.Now().Add(-6 * time.Hour)
 		ctx, cancel := analyticsContext(r)
 		defer cancel()
@@ -1315,9 +1280,8 @@ func AdminGetUpstreamsStats(state *appstate.State) http.HandlerFunc {
 			return
 		}
 
-		// Lifetime totals per channel: request count, cache hit rate over
-		// prompt tokens, and average tokens per thousand requests (the
-		// cost proxy — no pricing data is stored anywhere in this project).
+		// 各渠道的历史累计：请求数、按 prompt token 算的缓存命中率，以及每千次
+		// 请求的平均 token 数（当作成本的近似指标，本项目不存任何价格数据）。
 		totals, err := db.ChannelTotals(r.Context(), state.DB)
 		if err != nil {
 			apperr.WriteError(w, apperr.Internal("failed to fetch channel totals"))

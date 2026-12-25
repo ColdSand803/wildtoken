@@ -33,30 +33,28 @@ const (
 	logRetentionCleanupInterval = 3600 * time.Second
 	incrementalVacuumMaxPages   = 4096
 
-	// logWriteBatchBytes caps the captured body bytes one batch carries, so a
-	// few large bodies do not hold the write lock for long.
+	// logWriteBatchBytes 限制一批日志携带的正文字节数，免得几份大正文长时间
+	// 占着写锁。
 	logWriteBatchBytes = 64 << 20
-	// logQueueBodyBudget caps the captured body bytes waiting in the queue. A
-	// queued snapshot keeps its request's buffer alive and the queue holds
-	// hundreds of entries, so past the budget a body keeps only its length.
+	// logQueueBodyBudget 限制排队日志的正文总字节数。排队的快照会让请求的缓冲区
+	// 一直占着内存，而队列能放几百条，所以超出之后正文只留长度。
 	logQueueBodyBudget = 256 << 20
-	// chunkCollectionInterval spaces out chunk collection, which reads every
-	// stored body record and every chunk id.
+	// chunkCollectionInterval 隔开相邻两次块回收，因为每次都要读完所有正文记录
+	// 和所有块的 id。
 	chunkCollectionInterval = 10 * time.Minute
 )
 
-// LogEntry is a structured record of one proxied request.
+// LogEntry 是一个转发请求的结构化记录。
 type LogEntry struct {
 	Method              string
 	Path                string
 	DownstreamTokenID   *int64
 	DownstreamTokenName *string
-	// ClientIP is the caller's address, resolved from the forwarded headers
-	// with the socket peer as fallback. nil when it could not be determined.
+	// ClientIP 是调用方的地址，从转发头里取，没有就退回 socket 对端的地址。确定
+	// 不了时为 nil。
 	ClientIP   *string
 	ClientType *string
-	// DeclaredClient is the client named in X-Real-Client; nil when the caller
-	// named none.
+	// DeclaredClient 是 X-Real-Client 里声明的客户端，调用方没声明时为 nil。
 	DeclaredClient            *string
 	UpstreamID                *int64
 	UpstreamName              *string
@@ -79,29 +77,29 @@ type LogEntry struct {
 	FirstTokenMs              *int32
 	DurationMs                *int32
 	Error                     *string
-	// RequestID ties together the rows of one downstream request: its failed
-	// attempts and the row that records how it ended. 0 leaves it unset.
+	// RequestID 把同一个下游请求的多行日志串在一起：失败的各次尝试，加上记录
+	// 最终结果的那一行。0 表示不设置。
 	RequestID int64
-	// Retried marks a failed attempt that another attempt replaced. Request
-	// counts skip it; the channel it hit still counts it.
+	// Retried 标记失败后由另一次尝试取代的那次尝试。统计请求数时跳过它，统计它
+	// 用过的渠道时仍然算上。
 	Retried bool
-	// The captured snapshots. One snapshot may fill several slots, and several
-	// entries: a retried request logs the same request on every attempt.
+	// 捕获的快照。一份快照可以填几个位置，也可以用在几条日志里：重试的请求，
+	// 每次尝试记的都是同一份请求。
 	DownstreamRequest  *logbody.Snapshot
 	UpstreamRequest    *logbody.Snapshot
 	UpstreamResponse   *logbody.Snapshot
 	DownstreamResponse *logbody.Snapshot
 }
 
-// snapshots lists the entry's snapshots in body record order.
+// snapshots 按正文记录的顺序列出这条日志的快照。
 func (e *LogEntry) snapshots() [logbody.SlotCount]*logbody.Snapshot {
 	return [logbody.SlotCount]*logbody.Snapshot{
 		e.DownstreamRequest, e.UpstreamRequest, e.UpstreamResponse, e.DownstreamResponse,
 	}
 }
 
-// bodyBytes is how many captured body bytes the entry keeps in memory. A
-// buffer two snapshots share — a request nothing rewrote — counts once.
+// bodyBytes 是这条日志在内存里占着多少字节的正文。两份快照共用的缓冲区只算一次，
+// 请求没改写时就是这样。
 func (e *LogEntry) bodyBytes() int {
 	total := 0
 	snapshots := e.snapshots()
@@ -127,9 +125,8 @@ func (e *LogEntry) bodyBytes() int {
 	return total
 }
 
-// withoutBodies returns a copy of the entry whose bodies keep only their
-// lengths. Slots that shared a snapshot still share its replacement; the
-// originals are left alone, since other entries may hold them.
+// withoutBodies 返回这条日志的副本，正文只留长度。原本共用一份快照的位置，替换
+// 后仍然共用；原来的快照不动，别的日志可能还在用。
 func (e LogEntry) withoutBodies() LogEntry {
 	replaced := map[*logbody.Snapshot]*logbody.Snapshot{}
 	strip := func(snapshot *logbody.Snapshot) *logbody.Snapshot {
@@ -149,18 +146,16 @@ func (e LogEntry) withoutBodies() LogEntry {
 	return e
 }
 
-// LogStreamEvent reports that a committed request-log row became available to
-// the admin console.
+// LogStreamEvent 通知控制台：有一行请求日志已经提交，可以查看了。
 //
-// The database remains the source of truth for pagination and details. The
-// event only carries the lightweight list row, without request/response bodies.
+// 分页和详情仍以数据库为准。事件只带列表用的精简行，不含请求和响应正文。
 type LogStreamEvent struct {
 	Log       models.RequestLogOut `json:"log"`
 	RecentRPM *int64               `json:"recent_rpm,omitempty"`
 	RecentTPM *int64               `json:"recent_tpm,omitempty"`
 }
 
-// LogMetricsRecorder is the metrics subset the writer reports to.
+// LogMetricsRecorder 是日志写入器要上报的那部分指标。
 type LogMetricsRecorder interface {
 	RecordLogEnqueue()
 	RecordLogDequeue(count uint64)
@@ -178,38 +173,34 @@ type persistedLogRecord struct {
 	second int64
 }
 
-// LogWriter batches request logs onto a single background writer, so proxy
-// requests never wait on SQLite's write lock.
+// LogWriter 把请求日志攒成批，交给单独一个后台写入器，转发请求因此永远不用等
+// SQLite 的写锁。
 type LogWriter struct {
 	entries chan LogEntry
 	metrics LogMetricsRecorder
 	events  *eventBroker
 	quotas  *quota.Tracker
 	done    chan struct{}
-	// closeMu orders closing the queue against scheduling onto it. Sending on a
-	// closed channel panics and a select's default case does not prevent that,
-	// so the two are made exclusive rather than left to race: a stream still
-	// running when the server stopped waiting for it schedules its log after
-	// shutdown has begun.
+	// closeMu 让关闭队列和往队列放日志互斥。往已关闭的 channel 发送会 panic，
+	// select 的 default 分支也防不住；而服务器不再等待、却还在跑的流，会在关停
+	// 开始之后才来放日志。
 	closeMu   sync.RWMutex
 	closed    bool
 	closeOnce sync.Once
 
-	// queuedBodyBytes counts the captured body bytes entries in the queue hold,
-	// against logQueueBodyBudget.
+	// queuedBodyBytes 统计队列里的日志占着多少字节的正文，上限是
+	// logQueueBodyBudget。
 	queuedBodyBytes atomic.Int64
 	liveRate        logRateWindow
 
-	// carried is usage whose row was dropped or failed to commit, per token.
-	// It is still owed to the stored total, so a later batch applies it on its
-	// own; until then it stays held against the quota.
+	// carried 按令牌记录结转的用量，它们的日志行已丢弃或提交失败。库里的累计值
+	// 还欠着这些用量，由后面的批单独补上；在那之前一直预占着额度。
 	carriedMu sync.Mutex
 	carried   map[int64]int64
 }
 
-// NewLogWriter starts the background writer. It stops when Close is called,
-// which is also what drains the queue: ctx bounds each write rather than
-// abandoning the rows still waiting to be made.
+// NewLogWriter 启动后台写入器。调用 Close 才会停，队列也由 Close 排空：ctx 约束
+// 的是每次写入，不会丢下还没写的行。
 func NewLogWriter(ctx context.Context, database *sql.DB, metrics LogMetricsRecorder,
 	queueCapacity int, quotas *quota.Tracker) *LogWriter {
 	writer := &LogWriter{
@@ -223,13 +214,13 @@ func NewLogWriter(ctx context.Context, database *sql.DB, metrics LogMetricsRecor
 	return writer
 }
 
-// Schedule queues a log entry, dropping it when the queue is full or closed.
+// Schedule 把日志放进队列，队列已满或已关闭时丢弃。
 //
-// A dropped log is preferable to blocking a proxied request on the writer.
+// 宁可丢一条日志，也不让转发请求等写入器。
 func (w *LogWriter) Schedule(entry LogEntry) {
 	w.metrics.RecordLogEnqueue()
 
-	// Held across the send so the queue cannot close underneath it.
+	// 发送期间一直持有这把锁，队列就不会中途关闭。
 	w.closeMu.RLock()
 	defer w.closeMu.RUnlock()
 
@@ -241,19 +232,16 @@ func (w *LogWriter) Schedule(entry LogEntry) {
 		return
 	}
 
-	// The usage is held against the token's quota until the row commits,
-	// because until then the stored total still understates it. The hold comes
-	// before the send: taken after it, a writer that committed at once settled
-	// a hold not yet there, and the hold then taken stayed for good, refusing
-	// the token early until a restart.
+	// 日志行提交之前，库里的累计值还少算这笔用量，所以先预占令牌的额度。预占要
+	// 在发送之前做：放在后面的话，写入器可能立刻就提交，去结清一笔还不存在的
+	// 预占；之后补上的预占就永远留着，令牌会提前被拒，直到重启。
 	tokenID, used, metered := quotaUsage(entry)
 	if metered {
 		w.quotas.Meter(tokenID, used)
 	}
 
-	// A burst of large requests must not pile their buffers up in memory while
-	// they wait for the writer. Past the budget the body keeps only its length;
-	// the row and the usage it carries are still written.
+	// 一下子来很多大请求时，不能让它们的缓冲区堆在内存里等写入器。超出上限后
+	// 正文只留长度，日志行和它带的用量照样写入。
 	size := int64(entry.bodyBytes())
 	if size > 0 && w.queuedBodyBytes.Add(size) > logQueueBodyBudget {
 		w.queuedBodyBytes.Add(-size)
@@ -268,17 +256,17 @@ func (w *LogWriter) Schedule(entry LogEntry) {
 		w.metrics.RecordLogDequeue(1)
 		w.metrics.RecordLogDrop()
 		slog.Warn("request log queue full; dropping request log")
-		// Held already; a later batch applies it and settles the hold.
+		// 已经预占过，由后面的批记入并结清。
 		if metered {
 			w.carry(tokenID, used)
 		}
 	}
 }
 
-// carryDropped keeps the usage of an entry that will not be written.
+// carryDropped 把不会写入的日志带的用量结转下来。
 //
-// Dropping it with its row let a token under load spend without the quota ever
-// seeing it: the busier the gateway, the more usage went uncounted.
+// 用量跟着日志行一起丢掉的话，令牌在高负载下照样花，额度却看不到：网关越忙，漏
+// 计越多。
 func (w *LogWriter) carryDropped(entry LogEntry) {
 	tokenID, used, ok := quotaUsage(entry)
 	if !ok {
@@ -314,7 +302,7 @@ func logQuotaTotals(entries []LogEntry, carried map[int64]int64) map[int64]int64
 	return totals
 }
 
-// takeCarried hands everything owed to one batch.
+// takeCarried 把欠着的用量全部交给一个批。
 func (w *LogWriter) takeCarried() map[int64]int64 {
 	w.carriedMu.Lock()
 	defer w.carriedMu.Unlock()
@@ -323,10 +311,9 @@ func (w *LogWriter) takeCarried() map[int64]int64 {
 	return carried
 }
 
-// quotaUsage reports the token and amount a log entry contributes to a quota.
+// quotaUsage 给出一条日志计入哪个令牌的额度、计多少。
 //
-// It is the single definition of what counts, so the hold taken at enqueue and
-// the increment applied at commit can never disagree.
+// 什么算用量只在这里定义，入队时的预占和提交时的增量因此绝不会对不上。
 func quotaUsage(entry LogEntry) (tokenID int64, used int64, ok bool) {
 	if entry.DownstreamTokenID == nil || entry.TotalTokens == nil || *entry.TotalTokens <= 0 {
 		return 0, 0, false
@@ -334,22 +321,20 @@ func quotaUsage(entry LogEntry) (tokenID int64, used int64, ok bool) {
 	return *entry.DownstreamTokenID, int64(*entry.TotalTokens), true
 }
 
-// Subscribe returns a feed of committed rows. Close releases it.
+// Subscribe 返回一份已提交日志行的订阅，由 Close 释放。
 func (w *LogWriter) Subscribe() *LogSubscription {
 	return w.events.subscribe()
 }
 
-// Close stops accepting entries and waits for the queued batch to drain.
+// Close 停止接收日志，并等排队的日志写完。
 func (w *LogWriter) Close() { w.CloseWithin(0) }
 
-// CloseWithin stops accepting entries and waits up to limit for the queue to
-// drain, reporting whether it finished. A limit of zero waits indefinitely.
+// CloseWithin 停止接收日志，最多等 limit 让队列排空，返回是否排完。limit 为
+// 0 时一直等下去。
 //
-// Shutdown needs the bound. Each batch may spend up to logWriteTimeout on a
-// database that has stopped answering, and a full queue is enough batches for
-// that to add up to minutes — long past the point where an operator expects the
-// process to be gone. Giving up loses the rows still queued, which is the same
-// outcome as being killed, and only after having tried.
+// 关停需要这个时限。数据库不再响应时，每批最多会耗掉一个 logWriteTimeout；队列
+// 满时批数很多，加起来要好几分钟，早就过了管理员以为进程该退出的时候。放弃等待
+// 会丢掉还在排队的行，结果和进程被杀一样，但至少先试过。
 func (w *LogWriter) CloseWithin(limit time.Duration) bool {
 	w.closeOnce.Do(func() {
 		w.closeMu.Lock()
@@ -378,8 +363,7 @@ func (w *LogWriter) CloseWithin(limit time.Duration) bool {
 func (w *LogWriter) run(ctx context.Context, database *sql.DB) {
 	defer close(w.done)
 
-	// Carried usage normally rides with the next batch; the tick applies it
-	// when no batch is coming.
+	// 结转的用量通常搭下一批写入；没有新的批时，由这个定时器触发。
 	carriedRetry := time.NewTicker(carriedUsageRetryInterval)
 	defer carriedRetry.Stop()
 
@@ -400,8 +384,7 @@ func (w *LogWriter) run(ctx context.Context, database *sql.DB) {
 		batch = append(batch, entry)
 		batchBytes := entry.bodyBytes()
 
-		// Collect further entries until the batch fills or the window closes, so
-		// bursts commit in one transaction.
+		// 继续收集日志，直到一批装满或窗口结束，让集中到来的日志在一个事务里提交。
 		flushDeadline := time.NewTimer(logWriteBatchInterval)
 		channelClosed := false
 	collect:
@@ -433,7 +416,7 @@ func (w *LogWriter) run(ctx context.Context, database *sql.DB) {
 func (w *LogWriter) flush(ctx context.Context, database *sql.DB, entries []LogEntry) {
 	entryCount := uint64(len(entries))
 	w.metrics.RecordLogDequeue(entryCount)
-	// Out of the queue, these bodies no longer count against its budget.
+	// 这些正文已经出队，不再计入队列的字节上限。
 	for i := range entries {
 		w.queuedBodyBytes.Add(-int64(entries[i].bodyBytes()))
 	}
@@ -443,10 +426,9 @@ func (w *LogWriter) flush(ctx context.Context, database *sql.DB, entries []LogEn
 		return
 	}
 
-	// Shutdown cancels the jobs context, but the batch it interrupts still has
-	// to reach the database: these rows carry the quota increments, so a write
-	// abandoned mid-shutdown hands that usage back for free. The deadline keeps
-	// a stuck write from holding shutdown open instead.
+	// 关停会取消后台任务的 context，但它打断的这一批仍要写进数据库：额度增量
+	// 就在这些行里，关停途中放弃写入，等于把用量白白还给令牌。写入卡住时由超时
+	// 兜底，不会一直拖着关停。
 	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), logWriteTimeout)
 	defer cancel()
 
@@ -458,13 +440,12 @@ func (w *LogWriter) flush(ctx context.Context, database *sql.DB, entries []LogEn
 		w.metrics.RecordLogWriteFailureCount(entryCount)
 		slog.Error("failed to persist request logs", "error", err, "entry_count", entryCount)
 
-		// The rows are lost; the usage they carry is not. It stays held and
-		// goes to a later batch, which applies it without them.
+		// 日志行丢了，但它们带的用量没丢：仍然预占着，交给后面的批单独记入。
 		for tokenID, used := range totals {
 			w.carry(tokenID, used)
 		}
 	} else {
-		// Committed, so the stored total carries it and the hold can go.
+		// 已经提交，库里的累计值包含了它，预占可以结清。
 		for tokenID, used := range totals {
 			w.quotas.Settle(tokenID, used)
 		}
@@ -476,11 +457,10 @@ func (w *LogWriter) flush(ctx context.Context, database *sql.DB, entries []LogEn
 	}
 }
 
-// publish notifies subscribers of committed rows.
+// publish 把已提交的日志行通知给订阅者。
 //
-// insertLogBatchWithRetry only returns after its SQLite transaction commits.
-// Never publish from Schedule, or a dropped or rolled-back row could appear in
-// the live console.
+// insertLogBatchWithRetry 要等 SQLite 事务提交后才返回。绝不要在 Schedule 里
+// 发布，否则丢弃或回滚的行可能出现在控制台的实时日志里。
 func (w *LogWriter) publish(ctx context.Context, database *sql.DB, records []persistedLogRecord) {
 	if len(records) == 0 {
 		return
@@ -509,17 +489,16 @@ func (w *LogWriter) publish(ctx context.Context, database *sql.DB, records []per
 	}
 }
 
-// prepareLogBatch cuts and hashes a batch's bodies and compresses the chunks
-// not stored yet. It runs before the write transaction, so only inserts happen
-// while the write lock is held; retries reuse its work.
+// prepareLogBatch 给一批日志的正文切块、算哈希，并压缩库里还没有的块。它在写
+// 事务之前运行，占着写锁时只做插入；重试时沿用它的结果。
 func prepareLogBatch(ctx context.Context, database *sql.DB, entries []LogEntry) []*logbody.Prepared {
 	chunks := logbody.NewBatch()
 	prepared := make([]*logbody.Prepared, len(entries))
 	for i := range entries {
 		prepared[i] = chunks.Prepare(entries[i].snapshots())
 	}
-	// The lookup is only a hint; the transaction compresses whatever it finds
-	// missing, so a failure here costs time, not rows.
+	// 这次查找只是提示：事务里发现缺哪些块，会当场压缩，所以这里失败只多花时间，
+	// 不会丢日志行。
 	if err := db.PackNewChunks(ctx, database, chunks.Chunks()); err != nil {
 		slog.Warn("looking up stored log chunks failed", "error", err)
 	}
@@ -549,7 +528,7 @@ func insertLogBatchWithRetry(ctx context.Context, database *sql.DB, entries []Lo
 	}
 }
 
-// isDatabaseLocked reports a contended write that is worth retrying.
+// isDatabaseLocked 判断写入失败是否因为抢不到锁，这种失败值得重试。
 func isDatabaseLocked(err error) bool {
 	var appErr *apperr.AppError
 	if errors.As(err, &appErr) {
@@ -562,9 +541,8 @@ func isDatabaseLocked(err error) bool {
 		strings.Contains(err.Error(), "SQLITE_BUSY")
 }
 
-// insertLogBatch writes a batch's rows, their snapshots and the quota usage
-// they carry in one transaction. prepared holds each entry's snapshots, cut by
-// prepareLogBatch.
+// insertLogBatch 在一个事务里写入一批日志行、它们的快照和额度用量。prepared 是
+// 每条日志的快照，已由 prepareLogBatch 切好块。
 func insertLogBatch(ctx context.Context, database *sql.DB, entries []LogEntry,
 	prepared []*logbody.Prepared, totals map[int64]int64) ([]persistedLogRecord, error) {
 	tx, err := database.BeginTx(ctx, nil)
@@ -577,7 +555,7 @@ func insertLogBatch(ctx context.Context, database *sql.DB, entries []LogEntry,
 
 	records := make([]persistedLogRecord, 0, len(entries))
 	usage := db.UsageTally{}
-	// The batch's ids, consecutive inside this transaction, for stats_hourly.
+	// 这一批的首尾 id，在本事务内连续，供 stats_hourly 用。
 	var firstID, lastID int64
 	for i, entry := range entries {
 		now := time.Now().UTC()
@@ -591,11 +569,9 @@ func insertLogBatch(ctx context.Context, database *sql.DB, entries []LogEntry,
 			clientType = *entry.ClientType
 		}
 
-		// The token and channel ids were resolved when the request began, and
-		// either row may have been deleted since. A dangling id failed the
-		// foreign key and rolled back the whole batch, other tokens' rows and
-		// quota increments with it, so a vanished parent is stored as NULL:
-		// what ON DELETE SET NULL would have left had the row been older.
+		// 令牌和渠道的 id 是请求开始时查到的，之后这两行都可能已经删除。悬空的 id
+		// 会违反外键，让整批回滚，连带其他令牌的日志行和额度增量。所以父行不在时
+		// 存 NULL：要是日志行写得早些，ON DELETE SET NULL 留下的也是 NULL。
 		result, err := tx.ExecContext(ctx, `INSERT INTO request_logs
         (method, path, downstream_token_id, downstream_token_name, client_ip,
          client_type, declared_client,
@@ -683,8 +659,7 @@ func insertLogBatch(ctx context.Context, database *sql.DB, entries []LogEntry,
 		return nil, err
 	}
 
-	// The calendar's and the dashboard's hourly totals commit with the rows
-	// they count.
+	// 用量日历和看板的每小时累计，跟它们统计的日志行一起提交。
 	if err := db.AddUsage(ctx, tx, usage); err != nil {
 		return nil, err
 	}
@@ -700,7 +675,7 @@ func insertLogBatch(ctx context.Context, database *sql.DB, entries []LogEntry,
 	return records, nil
 }
 
-// nullableID stores an unset id as NULL rather than 0.
+// nullableID 把未设置的 id 存成 NULL，不存 0。
 func nullableID(id int64) any {
 	if id == 0 {
 		return nil
@@ -715,19 +690,19 @@ func int64PtrOrNil(id int64) *int64 {
 	return &id
 }
 
-// eventBroker fans committed log rows out to the console's SSE subscribers.
+// eventBroker 把已提交的日志行分发给控制台的 SSE 订阅者。
 type eventBroker struct {
 	mu          sync.Mutex
 	subscribers map[int64]*LogSubscription
 	nextID      int64
 }
 
-// LogSubscription is one console's feed of committed rows.
+// LogSubscription 是一个控制台对已提交日志行的订阅。
 type LogSubscription struct {
 	broker *eventBroker
 	id     int64
 	events chan LogStreamEvent
-	// missed is set when publish drops an event this subscriber had no room for.
+	// missed 在 publish 因订阅者没有空位而丢弃事件时置位。
 	missed atomic.Bool
 }
 
@@ -755,14 +730,14 @@ func (b *eventBroker) subscribe() *LogSubscription {
 	return subscription
 }
 
-// Events delivers committed rows until Close.
+// Events 持续送出已提交的日志行，直到 Close。
 func (s *LogSubscription) Events() <-chan LogStreamEvent { return s.events }
 
-// TakeMissed reports whether rows were dropped since it last said so. A dropped
-// row is never sent late; the console reloads from the database instead.
+// TakeMissed 判断从上次调用到现在有没有丢过日志行。丢掉的行不会补发，控制台改为
+// 从数据库重新加载。
 func (s *LogSubscription) TakeMissed() bool { return s.missed.Swap(false) }
 
-// Close stops delivery and closes the Events channel. A repeat is a no-op.
+// Close 停止投递，并关闭 Events 返回的 channel。重复调用什么都不做。
 func (s *LogSubscription) Close() {
 	s.broker.mu.Lock()
 	defer s.broker.mu.Unlock()
@@ -772,9 +747,8 @@ func (s *LogSubscription) Close() {
 	}
 }
 
-// publish delivers without blocking. A subscriber that cannot keep up loses the
-// event rather than stalling the writer, and is marked to reload: the database
-// stays authoritative.
+// publish 投递时不阻塞。跟不上的订阅者会丢掉这个事件，不拖住写入器，并记下它
+// 需要重新加载：始终以数据库为准。
 func (b *eventBroker) publish(event LogStreamEvent) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -788,10 +762,10 @@ func (b *eventBroker) publish(event LogStreamEvent) {
 	}
 }
 
-// ── Snapshots ────────────────────────────────────────────────────────────────
+// ── 快照 ─────────────────────────────────────────────────────────────────────
 
-// SnapshotRequest captures a request: its method, url and redacted headers as
-// metadata, and up to bodyMaxBytes of its body.
+// SnapshotRequest 捕获一个请求：方法、url 和脱敏后的请求头作为元数据，正文最多
+// 留 bodyMaxBytes 字节。
 func SnapshotRequest(method, url string, headers map[string]string, body []byte,
 	bodyMaxBytes int) *logbody.Snapshot {
 	return requestSnapshot(method, url, headers, captureRequestBody(body, bodyMaxBytes))
@@ -805,8 +779,8 @@ func requestSnapshot(method, url string, headers map[string]string, body *logbod
 	})}
 }
 
-// SnapshotResponse captures a response: its status and redacted headers as
-// metadata, and up to bodyMaxBytes of its body.
+// SnapshotResponse 捕获一个响应：状态码和脱敏后的响应头作为元数据，正文最多留
+// bodyMaxBytes 字节。
 func SnapshotResponse(status int, headers map[string]string, body []byte,
 	bodyMaxBytes int) *logbody.Snapshot {
 	length := -1
@@ -816,9 +790,8 @@ func SnapshotResponse(status int, headers map[string]string, body []byte,
 	return SnapshotResponseWithBodyLength(status, headers, body, length, bodyMaxBytes)
 }
 
-// SnapshotResponseWithBodyLength captures a response from a bounded body
-// prefix while retaining the original response length. A negative
-// bodyByteLength means the prefix is the whole body.
+// SnapshotResponseWithBodyLength 用一段有上限的正文前缀捕获响应，同时保留原
+// 响应的长度。bodyByteLength 为负，表示前缀就是完整正文。
 func SnapshotResponseWithBodyLength(status int, headers map[string]string, body []byte,
 	bodyByteLength, bodyMaxBytes int) *logbody.Snapshot {
 	snapshot := &logbody.Snapshot{Meta: mustMarshalSnapshot(map[string]any{
@@ -836,9 +809,8 @@ func SnapshotResponseWithBodyLength(status int, headers map[string]string, body 
 	return snapshot
 }
 
-// mustMarshalSnapshot serializes snapshot metadata built from types that
-// always marshal. A failure here would mean a programming error, so it degrades
-// to an empty object rather than failing the request being logged.
+// mustMarshalSnapshot 序列化快照元数据，元数据只用一定能序列化的类型。这里失败
+// 只可能是代码写错，所以退回空对象，不让正在记日志的请求跟着失败。
 func mustMarshalSnapshot(snapshot map[string]any) json.RawMessage {
 	encoded, err := json.Marshal(snapshot)
 	if err != nil {
@@ -860,14 +832,13 @@ func redactHeaders(headers map[string]string) map[string]string {
 	return redacted
 }
 
-// ── Background cleanup ──────────────────────────────────────────────────────
+// ── 后台清理 ────────────────────────────────────────────────────────────────
 
-// RunCleanupLoop keeps full bodies near the configured row limit, collects the
-// chunks dropped bodies leave behind every ten minutes, and performs the
-// heavier retention work hourly.
+// RunCleanupLoop 让存有完整正文的日志维持在设定的条数附近，每十分钟回收一次清掉
+// 正文后没人用的块，每小时做一次较重的保留期清理。
 //
-// The runtime policy is read through a getter rather than a shared lock, so the
-// loop always sees the latest console edit without owning the settings.
+// 运行策略通过函数读取，不用共享锁：循环总能看到控制台最新的改动，又不必持有这
+// 份设置。
 func RunCleanupLoop(ctx context.Context, database *sql.DB, settings func() models.RuntimeSettings,
 	metrics LogMetricsRecorder) {
 	select {
@@ -904,27 +875,25 @@ func RunCleanupLoop(ctx context.Context, database *sql.DB, settings func() model
 	}
 }
 
-// CleanupSteps says which of the heavier steps a cleanup pass takes, besides
-// clearing the bodies past the keep count, which every pass does.
+// CleanupSteps 说明这一轮清理要做哪些较重的步骤。超出保留条数的正文每轮都清，不
+// 在此列。
 type CleanupSteps struct {
-	// Retention deletes logs past the retention window, with the snapshot
-	// metadata only they referred to.
+	// Retention 删除超过保留期的日志，连同只有它们引用的快照元数据。
 	Retention bool
-	// Chunks deletes the body chunks no stored log lists any more.
+	// Chunks 删除已经没有日志引用的正文块。
 	Chunks bool
 }
 
-// RunCleanupPass performs one cleanup cycle.
+// RunCleanupPass 执行一轮清理。
 func RunCleanupPass(ctx context.Context, database *sql.DB, settings *models.RuntimeSettings,
 	metrics LogMetricsRecorder, steps CleanupSteps) {
 	cleanupStartedAt := time.Now()
 	cleanupSucceeded := true
 	metrics.BeginCleanup()
 
-	// A pass interrupted by shutdown is neither a success nor a fault: it
-	// reports what stopped it and the next start picks the work up. Counting it
-	// as an error would make every restart look like a cleanup failure, and
-	// counting it as success would claim work that was not done.
+	// 被关停打断的一轮，既不算成功也不算故障：只记下停下的原因，剩下的活等下次
+	// 启动接着做。算成错误，每次重启都像清理失败；算成成功，就是把没做完的活
+	// 说成做完了。
 	if _, err := db.ClearOldLogBodies(ctx, database, settings.LogBodyKeepCount, metrics); err != nil {
 		if errors.Is(err, context.Canceled) {
 			slog.Info("log body cleanup stopped for shutdown")
@@ -944,8 +913,7 @@ func RunCleanupPass(ctx context.Context, database *sql.DB, settings *models.Runt
 			cleanupSucceeded = false
 			slog.Error("deleting old logs failed", "error", err)
 		}
-		// Snapshot metadata is shared between logs, so it goes only once the
-		// last log referring to it has.
+		// 快照元数据由多条日志共用，要等最后一条引用它的日志删掉，才能删它。
 		if _, err := db.CollectLogMetas(ctx, database); err != nil {
 			if errors.Is(err, context.Canceled) {
 				slog.Info("log metadata collection stopped for shutdown")
@@ -959,7 +927,7 @@ func RunCleanupPass(ctx context.Context, database *sql.DB, settings *models.Runt
 		}
 	}
 
-	// After clearing and retention, so it sees every body those just dropped.
+	// 放在清正文和保留期清理之后，这样它们刚丢掉的正文都能算进来。
 	if steps.Chunks {
 		collectStartedAt := time.Now()
 		collected, err := db.CollectLogChunks(ctx, database)

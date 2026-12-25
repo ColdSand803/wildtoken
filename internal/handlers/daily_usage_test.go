@@ -17,7 +17,7 @@ func TestDailyUsageCoversTheConsolesLast53Weeks(t *testing.T) {
 
 	tally := db.UsageTally{}
 	tally.Add(time.Now(), &ok, &tokens, false)
-	// A day past the calendar's first column.
+	// 早于日历第一列的一天。
 	tally.Add(time.Now().AddDate(0, 0, -dailyUsageDays-1), &ok, &tokens, false)
 	if err := db.AddUsage(context.Background(), state.DB, tally); err != nil {
 		t.Fatalf("add usage: %v", err)

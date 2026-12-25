@@ -1,12 +1,11 @@
-/* WildToken Admin — premium dual-theme ops console
-   Linear × Vercel × Cloudflare: glass, aurora, electric cyan
-*/
+/* WildToken 管理控制台，深浅两套主题。风格参考 Linear × Vercel × Cloudflare：
+   玻璃质感、极光、电光青。 */
 
 :root,
 html[data-theme="dark"] {
   color-scheme: dark;
 
-  /* Surfaces */
+  /* 底面 */
   --bg: #020617;
   --bg-elevated: #0b1220;
   --panel: rgb(15 23 42 / 72%);
@@ -17,18 +16,18 @@ html[data-theme="dark"] {
   --glass: rgb(15 23 42 / 55%);
   --glass-strong: rgb(15 23 42 / 78%);
 
-  /* Text */
+  /* 文字 */
   --text: #f8fafc;
   --text-secondary: #e2e8f0;
   --muted: #94a3b8;
   --muted-strong: #cbd5e1;
 
-  /* Borders */
+  /* 边框 */
   --line: rgb(51 65 85 / 75%);
   --line-strong: #475569;
   --line-soft: rgb(30 41 59 / 80%);
 
-  /* Accent — electric cyan */
+  /* 强调色：电光青 */
   --accent: #22d3ee;
   --accent-strong: #06b6d4;
   --accent-soft: rgb(34 211 238 / 12%);
@@ -37,7 +36,7 @@ html[data-theme="dark"] {
   --accent-on: #020617;
   --brand-ink: #020617;
 
-  /* Semantic */
+  /* 语义色 */
   --danger: #f87171;
   --danger-soft: rgb(248 113 113 / 12%);
   --danger-border: rgb(248 113 113 / 35%);
@@ -52,7 +51,7 @@ html[data-theme="dark"] {
   --warning-strong: #fcd34d;
   --warning-text: #fde68a;
 
-  /* Focus / elevation */
+  /* 焦点与阴影 */
   --focus: #67e8f9;
   --focus-ring: 0 0 0 3px rgb(34 211 238 / 28%);
   --shadow-xs: 0 1px 2px rgb(0 0 0 / 40%);
@@ -62,14 +61,14 @@ html[data-theme="dark"] {
   --shadow: var(--shadow-sm);
   --glow-accent: 0 0 0 1px rgb(34 211 238 / 20%), 0 0 24px rgb(34 211 238 / 18%);
 
-  /* Code frames (always dark-ish for contrast) */
+  /* 代码框（一律偏深，保证对比度） */
   --code-frame-bg: #01040d;
   --code-bg: #0b1220;
   --code-text: #e2e8f0;
   --code-muted: #64748b;
   --code-border: rgb(148 163 184 / 18%);
 
-  /* Interactive soft surfaces */
+  /* 交互用的淡色底面 */
   --row-hover: rgb(34 211 238 / 6%);
   --row-disabled: rgb(2 6 23 / 45%);
   --topbar-bg: rgb(2 6 23 / 72%);
@@ -77,19 +76,19 @@ html[data-theme="dark"] {
   --neutral-chip: rgb(51 65 85 / 55%);
   --toast-neutral: #64748b;
 
-  /* Aurora */
+  /* 极光背景 */
   --aurora-a: rgb(34 211 238 / 18%);
   --aurora-b: rgb(56 189 248 / 14%);
   --aurora-c: rgb(129 140 248 / 12%);
 
-  /* Radius */
+  /* 圆角 */
   --radius-sm: 6px;
   --radius: 8px;
   --radius-md: 12px;
   --radius-lg: 16px;
   --radius-full: 999px;
 
-  /* Spacing */
+  /* 间距 */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -98,7 +97,7 @@ html[data-theme="dark"] {
   --space-6: 24px;
   --space-8: 32px;
 
-  /* Type */
+  /* 字体字号 */
   --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "Fira Code", "SFMono-Regular", ui-monospace, Consolas, "Liberation Mono", Menlo, monospace;
   --font-secret: "JetBrains Mono", "Cascadia Mono", "Cascadia Code", "SFMono-Regular", ui-monospace, Consolas, "Liberation Mono", Menlo, monospace;
@@ -110,7 +109,7 @@ html[data-theme="dark"] {
   --text-xl: 18px;
   --text-2xl: 20px;
 
-  /* Layout */
+  /* 布局 */
   --topbar-height: 56px;
   --content-max: 1440px;
   --control-h: 34px;
@@ -118,9 +117,8 @@ html[data-theme="dark"] {
   --transition: 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
   --blur: 16px;
 
-  /* Native checkboxes, radios and progress bars follow each theme's accent:
-     declared once here, the property inherits everywhere while the var
-     resolves against whichever theme block is active. */
+  /* 原生复选框、单选框和进度条跟随各主题的强调色：只在这里声明一次，属性会继承
+     到各处，变量则按当前生效的主题块取值。 */
   accent-color: var(--accent);
 }
 
@@ -146,11 +144,9 @@ html[data-theme="light"] {
   --line-strong: #cbd5e1;
   --line-soft: #eef2f7;
 
-  /* Accent — the teal one step deeper than before: #0891b2 measured 3.68:1
-     both as text on white and under a primary button's white label, short of
-     AA for the 13px/600 the console sets everywhere. #0e7490 clears 5:1 in
-     both directions and already matched the deeper teal literals this theme's
-     rail was using. */
+  /* 强调色：青色比以前深一档。#0891b2 作白底上的文字，或作主按钮底色衬白字，
+     实测都是 3.68:1，控制台到处用的 13px/600 字达不到 AA。#0e7490 两种用法都过
+     5:1，也和本主题侧栏里原本写死的深青色一致。 */
   --accent: #0e7490;
   --accent-strong: #155e75;
   --accent-soft: rgb(14 116 144 / 10%);
@@ -159,10 +155,9 @@ html[data-theme="light"] {
   --accent-on: #ffffff;
   --brand-ink: #ffffff;
 
-  /* Semantic — text tones sit one Tailwind step deeper than the classic
-     600-on-50 pairing: #d97706 on its cream wash measured 3.07:1 and the
-     emerald 3.58:1, both under AA on the latency and status chips. The
-     700-level tones keep the same hue at 4.8:1 or better. */
+  /* 语义色：文字色比 Tailwind 常见的「600 配 50」深一档。#d97706 在它的淡黄底上
+     实测 3.07:1，翠绿是 3.58:1，用在延迟和状态 chip 上都不到 AA。700 档色相
+     不变，对比度至少 4.8:1。 */
   --danger: #b91c1c;
   --danger-soft: #fef2f2;
   --danger-border: #fecaca;
@@ -177,8 +172,8 @@ html[data-theme="light"] {
   --warning-strong: #92400e;
   --warning-text: #92400e;
 
-  /* Focus rides the same deepened teal: the old #22d3ee outline measured
-     1.6:1 on white — a focus ring that could not be seen. */
+  /* 焦点沿用同一个加深后的青色：原来的 #22d3ee 轮廓在白底上实测只有 1.6:1，焦点
+     环根本看不见。 */
   --focus: #0e7490;
   --focus-ring: 0 0 0 3px rgb(14 116 144 / 22%);
   --shadow-xs: 0 1px 2px rgb(15 23 42 / 4%);
@@ -237,7 +232,7 @@ body {
   position: relative;
 }
 
-/* ── Aurora mesh background ─────────────────────────────── */
+/* ── 极光渐变背景 ───────────────────────────────────────── */
 
 .aurora {
   position: fixed;
@@ -312,7 +307,7 @@ textarea {
   min-width: 0;
 }
 
-/* ── Buttons ─────────────────────────────────────────────── */
+/* ── 按钮 ────────────────────────────────────────────────── */
 
 button {
   align-items: center;
@@ -448,7 +443,7 @@ textarea:focus-visible {
   box-shadow: var(--focus-ring);
 }
 
-/* ── Form controls ───────────────────────────────────────── */
+/* ── 表单控件 ────────────────────────────────────────────── */
 
 input,
 select,
@@ -467,11 +462,10 @@ select {
   min-height: var(--control-h);
 }
 
-/* Native <select> keeps OS chrome (arrow + popup) unless restyled. Strip the
-   system arrow, paint a chevron with --muted so every theme stays consistent,
-   and give <option> the same surface/text tokens the closed field uses.
-   Theme overrides must set background-color (not the background shorthand)
-   so they don't wipe the chevron layers. */
+/* 原生 <select> 不重写样式，就一直是系统外观（箭头加弹出列表）。去掉系统箭头，
+   用 --muted 画一个，各主题就一致了；<option> 用和收起时的选择框相同的底面、
+   文字变量。主题要覆盖时必须写 background-color，不能用 background 简写，否则会
+   连画箭头的背景层一起清掉。 */
 select {
   -webkit-appearance: none;
   appearance: none;
@@ -493,9 +487,8 @@ select optgroup {
   color: var(--text);
 }
 
-/* Custom select popup — native <select> listboxes ignore border-radius.
-   JS builds .select-panel from the same options; keep the control itself
-   native so forms/required/change handlers stay untouched. */
+/* 自制的下拉弹层：原生 <select> 的列表框不理会 border-radius。JS 按同一组选项
+   生成 .select-panel；控件本身保持原生，表单、required 和 change 处理都不用动。 */
 .select-panel {
   backdrop-filter: blur(16px) saturate(1.2);
   -webkit-backdrop-filter: blur(16px) saturate(1.2);
@@ -660,10 +653,9 @@ textarea::placeholder {
   opacity: 0.85;
 }
 
-/* Checkboxes/radios are not text fields — without this, the rules above wrap
-   the native control in a full-width padded/bordered box (every theme's
-   per-type input override repeats the same background/border, so this must
-   win regardless of cascade order). */
+/* 复选框和单选框不是文本框：没有这段，上面的规则会给原生控件套一个通栏、带内
+   边距和边框的盒子。各主题按类型覆盖 input 时都会重复同样的背景和边框，所以不管
+   层叠顺序如何，这里都必须胜出。 */
 input[type="checkbox"],
 input[type="radio"] {
   background: none !important;
@@ -674,9 +666,8 @@ input[type="radio"] {
   width: auto !important;
 }
 
-/* A file input's outer box picks up the text-field rules above, but its inner
-   button keeps OS chrome no theme reaches. Paint it from the same tokens the
-   secondary buttons use so it follows every theme. */
+/* 文件输入框的外框会套用上面的文本框规则，里面的按钮却还是系统外观，哪个主题都
+   管不到。用次要按钮的那组变量来画，它就能跟随每个主题。 */
 input[type="file"] {
   align-items: center;
   display: flex;
@@ -713,7 +704,7 @@ code {
   letter-spacing: 0;
 }
 
-/* ── Shell / Topbar ──────────────────────────────────────── */
+/* ── 外壳 / 顶栏 ─────────────────────────────────────────── */
 
 .app-shell {
   display: flex;
@@ -878,9 +869,8 @@ html[data-theme="light"] .nav-link:hover {
   margin-left: auto;
 }
 
-/* Keep the view switcher anchored to the page centre rather than the space
-   left over by the brand and utility controls. The narrow layout retains its
-   flex/scroll behaviour below. */
+/* 视图切换按整页居中，而不是在品牌区和工具控件剩下的空间里居中。窄屏布局仍用
+   下面的 flex 加滚动。 */
 @media (min-width: 761px) {
   .topbar {
     display: grid;
@@ -917,7 +907,7 @@ html[data-theme="light"] .nav-link:hover {
   width: 16px;
 }
 
-/* Split swatch disc — shows the active theme's accent, works for any theme */
+/* 两色对分的圆片：显示当前主题的强调色，任何主题都适用 */
 .theme-toggle-icon::before {
   content: "";
   position: absolute;
@@ -932,7 +922,7 @@ html[data-theme="light"] .nav-link:hover {
   transform: rotate(24deg);
 }
 
-/* ── Theme dropdown (topbar) ─────────────────────────────── */
+/* ── 主题下拉菜单（顶栏） ────────────────────────────────── */
 
 .theme-menu-wrap {
   position: relative;
@@ -995,7 +985,7 @@ html[data-theme="light"] .nav-link:hover {
   width: 14px;
 }
 
-/* ── Content / Panels ────────────────────────────────────── */
+/* ── 内容区 / 面板 ───────────────────────────────────────── */
 
 .content {
   flex: 1 1 auto;
@@ -1091,8 +1081,7 @@ html[data-theme="light"] .nav-link:hover {
   justify-content: flex-end;
 }
 
-/* Kicker above a view's title. Every view header carries one, so the row of
-   them reads as a set when you move between views. */
+/* 视图标题上方的眉题。每个视图头部都有一个，来回切换视图时看得出它们是一套。 */
 .eyebrow {
   color: var(--accent);
   display: block;
@@ -1103,12 +1092,10 @@ html[data-theme="light"] .nav-link:hover {
   margin-bottom: 6px;
 }
 
-/* No view header holds buttons any more — they all moved to the filter row,
-   and the dashboard's refresh is gone — so the rule that re-centred them
-   against the kicker went with them. */
+/* 视图头部不再放按钮：都挪到了筛选行，看板的刷新按钮也已去掉，让按钮对着眉题
+   重新居中的那条规则随之删除。 */
 
-/* Sits between the header and the table, like .view-toolbar on the other
-   views, so it needs the same gap under it. */
+/* 夹在头部和表格之间，和其他视图的 .view-toolbar 一样，下方也要留同样的间距。 */
 .log-toolbar {
   --log-channel-width: 88px;
   align-items: flex-end;
@@ -1274,19 +1261,17 @@ html[data-theme="light"] .nav-link:hover {
   margin-bottom: 12px;
 }
 
-/* A view's primary buttons sit at the far end of the filter row, not in the
-   header, so the filters keep the left edge and the actions the right. The
-   auto margin does the pushing, which means it survives filters being added
-   or hidden — the batch group appears only with a selection.
+/* 视图的主要按钮放在筛选行最右端，不放在头部：筛选靠左，操作靠右。按钮由自动
+   外边距推过去，筛选项增加或隐藏都不影响，比如批量操作组只在有选中项时才出现。
 
-   Both toolbars align to flex-end, so the buttons land on the baseline of the
-   inputs rather than their labels. */
+   两种工具栏都按 flex-end 对齐，按钮落在输入框的基线上，而不是标签的基线上。 */
 .view-toolbar > .toolbar-actions,
 .log-toolbar > .toolbar-actions {
   margin-inline-start: auto;
 }
 
-/* .log-toolbar > button covered 刷新 before it was wrapped; keep the width. */
+/* 「刷新」按钮外面套上包装之前，宽度由 .log-toolbar > button 规定；这里保持
+   原来的宽度。 */
 .log-toolbar > .toolbar-actions > button {
   min-width: 72px;
 }
@@ -1325,7 +1310,7 @@ html[data-theme="light"] .nav-link:hover {
   }
 }
 
-/* ── Status / Summary ────────────────────────────────────── */
+/* ── 状态 / 汇总 ─────────────────────────────────────────── */
 
 .status {
   background: var(--panel-subtle);

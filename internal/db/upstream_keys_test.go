@@ -50,8 +50,7 @@ func keyValues(t *testing.T, db *sql.DB, id int64) map[string]bool {
 	return values
 }
 
-// An upgrade turns the one key a channel had into its first entry, and running
-// again adds nothing.
+// 升级会把渠道原有的单个 Key 变成 Key 列表的第一项，再跑一次不会多加。
 func TestASingleKeyBecomesTheFirstEntryOnUpgrade(t *testing.T) {
 	db := memoryDB(t)
 	ctx := context.Background()
@@ -81,8 +80,8 @@ func TestKeysAreReplacedAsListed(t *testing.T) {
 		models.UpstreamKeyIn{Name: "a", APIKey: "sk-a"},
 		models.UpstreamKeyIn{Name: "b", APIKey: "sk-b"},
 		models.UpstreamKeyIn{Name: "c", APIKey: "sk-c", Enabled: off()},
-		models.UpstreamKeyIn{APIKey: "sk-a"}, // repeats a: dropped
-		models.UpstreamKeyIn{Name: "blank"},  // no value: dropped
+		models.UpstreamKeyIn{APIKey: "sk-a"}, // 与 a 重复，丢弃
+		models.UpstreamKeyIn{Name: "blank"},  // 没有值，丢弃
 	)
 	if channel.KeyCount != 3 || channel.EnabledKeyCount != 2 || !channel.APIKeySet {
 		t.Fatalf("counts %d/%d, set %v; want 3 keys, 2 enabled", channel.KeyCount, channel.EnabledKeyCount, channel.APIKeySet)
@@ -90,8 +89,7 @@ func TestKeysAreReplacedAsListed(t *testing.T) {
 	listed, _ := ListUpstreamKeys(ctx, db, channel.ID)
 	a, b, c := listed[0], listed[1], listed[2]
 
-	// a renamed with its value kept, b dropped, c switched on, d added; e
-	// repeats a and is dropped.
+	// a 改名、值不变，b 删掉，c 打开，新增 d；e 与 a 重复，丢弃。
 	if err := updateKeys(db, channel.ID, []models.UpstreamKeyIn{
 		{ID: a.ID, Name: "a2"},
 		{ID: c.ID, Name: "c"},
@@ -129,8 +127,8 @@ func TestKeysAreReplacedAsListed(t *testing.T) {
 	}
 }
 
-// upstreams.api_key follows the first enabled key, which is what probes use
-// and what a rollback to a build without keys signs in with.
+// upstreams.api_key 跟随第一个启用的 Key：探测用的是它；回滚到还没有多 Key 的
+// 版本时，向上游认证也靠它。
 func TestTheFirstEnabledKeyIsCopiedOntoTheChannel(t *testing.T) {
 	db := memoryDB(t)
 	ctx := context.Background()
@@ -158,7 +156,7 @@ func TestTheFirstEnabledKeyIsCopiedOntoTheChannel(t *testing.T) {
 		t.Errorf("with the first disabled, copy = %q, want sk-second", got)
 	}
 
-	// The older single-key field rewrites the first key.
+	// 旧的单 Key 字段改写的是第一个 Key。
 	input := models.UpstreamUpdate{UpstreamIn: models.DefaultUpstreamIn()}
 	input.Name, input.BaseURL, input.Enabled = "multi", "https://api.example.com", true
 	legacy := "sk-rewritten"
@@ -173,8 +171,8 @@ func TestTheFirstEnabledKeyIsCopiedOntoTheChannel(t *testing.T) {
 	}
 }
 
-// A channel whose keys are all disabled cannot sign in, so it leaves routing; one
-// with no keys at all signs in through its headers and stays.
+// Key 全部停用的渠道没法向上游认证，所以退出路由；一个 Key 都没有的渠道靠请求头
+// 认证，继续参与路由。
 func TestAChannelWithOnlyDisabledKeysDoesNotRoute(t *testing.T) {
 	db := memoryDB(t)
 	ctx := context.Background()

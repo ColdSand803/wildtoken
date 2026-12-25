@@ -6,7 +6,7 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/models"
 )
 
-// Schema statements, kept verbatim so an existing wildtoken.db opens unchanged.
+// 建表语句，逐字保留，已有的 wildtoken.db 才能原样打开。
 
 const createUpstreams = `
 CREATE TABLE IF NOT EXISTS upstreams (
@@ -21,9 +21,8 @@ CREATE TABLE IF NOT EXISTS upstreams (
     weight          INTEGER NOT NULL DEFAULT 100 CHECK (weight BETWEEN 0 AND 10000),
     auto_weight_enabled INTEGER NOT NULL DEFAULT 1 CHECK (auto_weight_enabled IN (0, 1)),
     enabled         INTEGER NOT NULL DEFAULT 1,
-    -- Archiving parks a channel out of routing without deleting it. The table
-    -- keeps one column for the fact and one for what enabled was before, so
-    -- unarchiving restores that rather than assuming it was on.
+    -- 归档让渠道退出路由但不删除。一列记是否归档，另一列记归档前的 enabled，
+    -- 取消归档时照它恢复，不假定原先是启用的。
     archived             INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1)),
     archived_prev_enabled INTEGER,
     extra_headers   TEXT NOT NULL DEFAULT '{}',
@@ -32,12 +31,11 @@ CREATE TABLE IF NOT EXISTS upstreams (
     updated_at      TEXT NOT NULL DEFAULT (datetime('now'))
 );`
 
-// createUpstreamKeys holds each channel's API keys, used in id order. A
-// channel with none signs in through its headers alone.
+// createUpstreamKeys 建的表存放各渠道的 Key，按 id 顺序使用。一把 Key 都没有的
+// 渠道只靠自己的请求头鉴权。
 //
-// upstreams.api_key stays as a copy of the first enabled key, NULL when there
-// is none: probes read it, and so does a build from before this table, which
-// a rollback may run.
+// upstreams.api_key 保留下来，存第一把启用的 Key 的副本，没有就是 NULL：探测要
+// 读它，早于这张表的版本也读它，而回滚后跑的可能就是那样的版本。
 const createUpstreamKeys = `
 CREATE TABLE IF NOT EXISTS upstream_keys (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -86,8 +84,8 @@ CREATE TABLE IF NOT EXISTS request_logs (
     path                TEXT NOT NULL,
     downstream_token_id INTEGER REFERENCES api_tokens(id) ON DELETE SET NULL,
     downstream_token_name TEXT,
-    -- Client address, as resolved from X-Forwarded-For / X-Real-IP with the
-    -- socket peer as fallback. NULL on rows written before the column existed.
+    -- 客户端地址，取自 X-Forwarded-For / X-Real-IP，都没有时以连接对端的地址
+    -- 兜底。加这一列之前写入的行是 NULL。
     client_ip           TEXT,
     client_type         TEXT NOT NULL DEFAULT 'unknown',
     upstream_id         INTEGER REFERENCES upstreams(id) ON DELETE SET NULL,
@@ -110,13 +108,11 @@ CREATE TABLE IF NOT EXISTS request_logs (
     error               TEXT
 );`
 
-// Log bodies are stored by content (see package logbody): a snapshot's
-// metadata once per distinct value, its body as chunks each stored once, and
-// per log row a record of which chunks make up which body.
+// 日志正文按内容存储（见 logbody 包）：快照元数据相同的只存一份，正文切成块，每
+// 块也只存一份，每个日志行另有一条记录，写明哪些块组成哪份正文。
 
-// Snapshot metadata — method, url and headers, or status and headers. A gateway
-// forwards the same few header sets on most requests: stored per row they took
-// 11 MB for 208 distinct values.
+// 快照元数据：method、url 和请求头，或状态码和响应头。网关转发的请求大多就用
+// 那么几套头，按行存时占了 11 MB，不同的值却只有 208 个。
 const createLogMetas = `
 CREATE TABLE IF NOT EXISTS log_metas (
     id    INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -126,10 +122,9 @@ CREATE TABLE IF NOT EXISTS log_metas (
     data  BLOB NOT NULL
 );`
 
-// Body chunks. No foreign key points here: a chunk is shared by many bodies,
-// and CollectLogChunks removes the ones nothing lists any more. AUTOINCREMENT
-// keeps an id from ever naming a second chunk, and lets the collector tell the
-// chunks stored after it looked from the ones before.
+// 正文块。没有外键指向这张表：一个块由多份正文共用，没有正文再列出的块由
+// CollectLogChunks 删掉。AUTOINCREMENT 保证一个 id 不会再指向第二个块，回收时也
+// 靠它区分哪些块是查找之后才存的。
 const createLogChunks = `
 CREATE TABLE IF NOT EXISTS log_chunks (
     id    INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -139,9 +134,8 @@ CREATE TABLE IF NOT EXISTS log_chunks (
     data  BLOB NOT NULL
 );`
 
-// A log row's four snapshots by metadata id, NULL where the row has no such
-// snapshot. The row lives as long as its log; bodies_cleared marks one whose
-// bodies the keep-count policy dropped.
+// 一个日志行的四份快照，存的是元数据 id，没有某份快照时为 NULL。这行随日志一起
+// 保留、一起删除；bodies_cleared 标记正文已按保留条数清掉的行。
 const createRequestLogSnapshots = `
 CREATE TABLE IF NOT EXISTS request_log_snapshots (
     request_log_id INTEGER PRIMARY KEY
@@ -154,9 +148,8 @@ CREATE TABLE IF NOT EXISTS request_log_snapshots (
         CHECK (bodies_cleared IN (0, 1))
 );`
 
-// A log row's bodies, as a logbody record. Deleting the row is what clears
-// the bodies and lets their chunks go; rewriting a smaller value in place, as
-// before, left the pages half empty.
+// 一个日志行的正文，存成一条 logbody 记录。删掉这行就是清掉正文，它的块也随之
+// 可以回收；以前是原地改写成更小的值，页会空出一半。
 const createRequestLogBodies = `
 CREATE TABLE IF NOT EXISTS request_log_bodies (
     request_log_id INTEGER PRIMARY KEY
@@ -164,9 +157,9 @@ CREATE TABLE IF NOT EXISTS request_log_bodies (
     record BLOB NOT NULL
 );`
 
-// Request, failure and token totals per UTC hour, kept apart from the logs so
-// retention cannot empty them. hour_start is the hour's first second in unix
-// time: 1762257600 is 2025-11-04 12:00:00 UTC.
+// 按 UTC 小时累计的请求数、失败数和 token 总量，与日志分开存，保留期清理不会把
+// 它们清空。hour_start 是该小时第一秒的 unix 时间：1762257600 是 2025-11-04
+// 12:00:00 UTC。
 const createUsageHourly = `
 CREATE TABLE usage_hourly (
     hour_start   INTEGER PRIMARY KEY,
@@ -176,9 +169,8 @@ CREATE TABLE usage_hourly (
     cancelled    INTEGER NOT NULL DEFAULT 0
 );`
 
-// Fills a new usage_hourly from the logs still on disk. Failure is the test
-// the overview applies; 499 counts apart as cancelled. Retried attempts add
-// tokens, not requests.
+// 用还在磁盘上的日志填充新建的 usage_hourly。失败的口径与概览相同，499 单独算作
+// 取消。被重试取代的尝试只加 token，不加请求数。
 const backfillUsageHourly = `
 INSERT INTO usage_hourly (hour_start, requests, errors, cancelled, total_tokens)
 SELECT CAST(strftime('%s', created_at) AS INTEGER) / 3600 * 3600 AS hour,
@@ -198,31 +190,27 @@ CREATE TABLE IF NOT EXISTS api_tokens (
     token       TEXT NOT NULL UNIQUE,
     token_hash  TEXT NOT NULL,
     token_preview TEXT NOT NULL,
-    -- The token in the clear, so the console can hand an operator back a
-    -- credential it already issued. Nullable and without a UNIQUE constraint
-    -- because rows written before this column existed keep it NULL forever —
-    -- their plaintext was never kept and cannot be recovered from the digest.
+    -- 令牌明文，控制台靠它把已签发的凭证再交给管理员。允许为 NULL，也不设
+    -- UNIQUE 约束，因为加这一列之前写入的行永远是 NULL：它们的明文从未留存，也
+    -- 无法从摘要还原。
     token_plain TEXT,
     enabled     INTEGER NOT NULL DEFAULT 1,
-    -- NULL means the token never expires. Stored in the same
-    -- 'YYYY-MM-DD HH:MM:SS' UTC shape as created_at so authentication
-    -- can compare it against datetime('now') in SQL.
+    -- NULL 表示令牌永不过期。格式与 created_at 相同，都是 'YYYY-MM-DD HH:MM:SS'
+    -- 的 UTC 时间，鉴权时可以在 SQL 里直接与 datetime('now') 比较。
     expires_at  TEXT,
-    -- Running total of tokens this credential has consumed. Maintained here
-    -- rather than aggregated from request_logs, because those are pruned by the
-    -- retention policy and a quota must not refill when its usage ages out.
+    -- 这个凭证累计消耗的 token。记在这里而不从 request_logs 汇总，因为日志会按
+    -- 保留期清理，额度不能因为用量过期就恢复。
     used_tokens  INTEGER NOT NULL DEFAULT 0,
-    -- NULL means no limit.
+    -- NULL 表示没有上限。
     limit_tokens INTEGER,
     created_at  TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );`
 
-// Groups scope which channels a downstream token may reach.
+// 分组限定下游令牌能用哪些渠道。
 //
-// The default group is seeded and protected: a token whose group was deleted
-// would otherwise silently reach nothing, so the schema keeps one group that
-// always exists.
+// 默认分组随建表写入并受保护：否则令牌所在的分组删掉后，它会悄无声息地什么渠道
+// 都用不了，所以库里始终留着一个分组。
 const createGroups = `
 CREATE TABLE IF NOT EXISTS groups (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -232,18 +220,17 @@ CREATE TABLE IF NOT EXISTS groups (
     updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );`
 
-// DefaultGroupName is the group every channel and token falls back to.
+// DefaultGroupName 是所有渠道和令牌兜底归入的分组。
 const DefaultGroupName = "default"
 
-// OR IGNORE rather than a named conflict target, because either unique column
-// can be the one already taken. Naming only `name` meant a database whose id 1
-// belonged to some other group failed Init on the primary key instead, and the
-// service could not start to let anyone fix it.
+// 用 OR IGNORE，不指定冲突目标，因为两个唯一列都可能已被占用。以前只指定
+// `name`，库里 id 1 若属于别的分组，就会改在主键上冲突，Init 失败，服务起不来，
+// 也就没人能进去修。
 const seedDefaultGroup = `INSERT OR IGNORE INTO groups (id, name, description)
     VALUES (1, 'default', '默认分组')`
 
-// A channel may serve several groups, so membership is a join table. A token
-// belongs to exactly one group, which is a column on api_tokens instead.
+// 一个渠道可以服务多个分组，所以归属关系用关联表。一个令牌只属于一个分组，直接
+// 用 api_tokens 上的一列。
 const createUpstreamGroups = `
 CREATE TABLE IF NOT EXISTS upstream_groups (
     upstream_id INTEGER NOT NULL REFERENCES upstreams(id) ON DELETE CASCADE,
@@ -254,28 +241,25 @@ CREATE TABLE IF NOT EXISTS upstream_groups (
 const createUpstreamGroupsIndex = `CREATE INDEX IF NOT EXISTS idx_upstream_groups_group
     ON upstream_groups(group_id, upstream_id);`
 
-// Existing channels join the default group, so an upgraded database routes
-// exactly as it did before groups existed.
+// 已有的渠道并入默认分组，升级后的库路由方式与没有分组时完全一样。
 const backfillUpstreamGroups = `INSERT INTO upstream_groups (upstream_id, group_id)
     SELECT id, 1 FROM upstreams
     WHERE id NOT IN (SELECT upstream_id FROM upstream_groups)`
 
-// A token with no group would reach no channel at all, so the column is
-// backfilled to the default group and kept NOT NULL by the application.
+// 没有分组的令牌什么渠道都用不了，所以这一列回填成默认分组，之后由应用保证
+// NOT NULL。
 const backfillTokenGroups = `UPDATE api_tokens SET group_id = 1 WHERE group_id IS NULL`
 
-// keepCountCheck and maxBytesCheck are the two log limits as their CHECK
-// constraints read, shared by the table definition and by the test that tells
-// a table still carrying the old, narrower limits.
+// keepCountCheck 和 maxBytesCheck 是两个日志上限在 CHECK 约束里的写法，建表定义
+// 用它们，判断一张表是否还带着更窄的旧上限时也用它们。
 var (
 	keepCountCheck = fmt.Sprintf("log_body_keep_count BETWEEN 1 AND %d", models.MaxLogBodyKeepCount)
 	maxBytesCheck  = fmt.Sprintf("log_body_max_bytes BETWEEN 0 AND %d", models.MaxLogBodyMaxBytes)
 )
 
-// runtimeSettingsTable defines the settings table under the name it is given:
-// Init creates it, and widenRuntimeSettingsLimits builds it under another name
-// to replace a table whose constraints SQLite cannot alter in place. It lists
-// every column, including those older databases gained through ensureColumn.
+// runtimeSettingsTable 用给定的表名定义设置表：Init 直接建它；
+// widenRuntimeSettingsLimits 用另一个名字建，用来替换旧表，因为 SQLite 不能原地
+// 修改约束。所有列都列在这里，包括旧库经 ensureColumn 补上的列。
 func runtimeSettingsTable(name string) string {
 	return `
 CREATE TABLE IF NOT EXISTS ` + name + ` (

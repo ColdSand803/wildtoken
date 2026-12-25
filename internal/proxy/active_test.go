@@ -6,8 +6,7 @@ import (
 	"testing"
 )
 
-// The in-flight row shows the declared client as the log row will; a caller
-// that named none leaves it null.
+// 在途请求那一行显示调用方声明的客户端，和之后的日志行一致；没声明就留 null。
 func TestActiveRequestCarriesTheDeclaredClient(t *testing.T) {
 	registry := NewActiveRegistry()
 	named := registry.Begin("POST", "responses")
@@ -79,8 +78,7 @@ func TestActiveRegistryTracksRequestUntilRelease(t *testing.T) {
 	if entry.UpstreamID == nil || *entry.UpstreamID != 3 {
 		t.Fatalf("upstream was not recorded: %+v", entry.UpstreamID)
 	}
-	// The forwarded model wins over the requested one, the same way the log row
-	// reports it.
+	// Model 取转发的模型，不取请求的模型，和日志行的口径一致。
 	if entry.Model == nil || *entry.Model != forward {
 		t.Fatalf("expected the forwarded model, got %+v", entry.Model)
 	}
@@ -91,9 +89,8 @@ func TestActiveRegistryTracksRequestUntilRelease(t *testing.T) {
 		t.Fatalf("unexpected timing: started=%q elapsed=%d", entry.StartedAt, entry.ElapsedMs)
 	}
 
-	// Both efforts are known before the upstream is called, which is the whole
-	// point: a request that spends minutes thinking should show what it is
-	// spending them at while it spends them.
+	// 两个思考强度在调用上游之前就已知道，要的就是这一点：请求思考好几分钟时，
+	// 思考期间就该看得到用的是什么强度。
 	requested, rewritten := "high", "xhigh"
 	request.SetReasoningEffort(&requested, &rewritten)
 	requests = registry.Snapshot().Requests
@@ -123,7 +120,7 @@ func TestActiveRegistryCountsRetriedChannels(t *testing.T) {
 		t.Fatalf("key was not recorded: %d %q", requests[0].UpstreamKeyID, requests[0].UpstreamKeyName)
 	}
 
-	// The second channel has no keys: the first one's must not stay on show.
+	// 第二个渠道没有 Key，不能还显示着第一个渠道的 Key。
 	request.SetUpstream(2, "second", nil)
 	request.SetKey(0, "")
 
@@ -142,8 +139,8 @@ func TestActiveRegistryCountsRetriedChannels(t *testing.T) {
 	}
 }
 
-// A late update from a goroutine that has not noticed the request ended must not
-// put the entry back, or a console would show a row that never clears.
+// 有的 goroutine 还没发现请求已经结束，它迟到的更新不能把条目放回来，否则控制台
+// 会一直挂着一行清不掉的请求。
 func TestActiveRegistryIgnoresUpdatesAfterRelease(t *testing.T) {
 	registry := NewActiveRegistry()
 
@@ -187,7 +184,7 @@ func TestActiveRegistryOrdersNewestFirst(t *testing.T) {
 
 	older := registry.Begin("POST", "chat/completions")
 	newer := registry.Begin("POST", "messages")
-	// Same-instant arrivals fall back to the id, which is assigned in order.
+	// 同一瞬间到达的按 id 排，id 是按到达顺序分配的。
 	requests := registry.Snapshot().Requests
 	if len(requests) != 2 {
 		t.Fatalf("expected 2 in-flight requests, got %d", len(requests))
@@ -200,8 +197,7 @@ func TestActiveRegistryOrdersNewestFirst(t *testing.T) {
 	newer.Release()
 }
 
-// The list is capped but the count is not: a console reading concurrency off
-// the list length would report exactly the cap and stop moving.
+// 列表有上限，总数没有：控制台若拿列表长度当并发数，到了上限就停在那里不动了。
 func TestActiveSnapshotReportsTheTotalBehindTheCappedList(t *testing.T) {
 	registry := NewActiveRegistry()
 
@@ -220,8 +216,8 @@ func TestActiveSnapshotReportsTheTotalBehindTheCappedList(t *testing.T) {
 	}
 }
 
-// Begin, the setters, Release, and Snapshot all run on different goroutines in
-// the gateway: one per request, plus one per console connection.
+// 在网关里，Begin、各个 Set 方法、Release 和 Snapshot 跑在不同的 goroutine 上：
+// 每个请求一个，每条控制台连接再加一个。
 func TestActiveRegistryIsSafeUnderConcurrency(t *testing.T) {
 	registry := NewActiveRegistry()
 
@@ -255,7 +251,7 @@ func TestActiveRegistryIsSafeUnderConcurrency(t *testing.T) {
 	}
 }
 
-// A registry that was never assembled must not force its callers to branch.
+// 没有装配登记表时，调用方也不必为此多写分支。
 func TestNilActiveRegistryIsInert(t *testing.T) {
 	var registry *ActiveRegistry
 

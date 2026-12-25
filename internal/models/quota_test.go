@@ -16,10 +16,10 @@ func TestParseQuotaExpressionAcceptsTheFormsOperatorsType(t *testing.T) {
 		{"100M", 100_000_000},
 		{"1B", 1_000_000_000},
 		{"1T", 1_000_000_000_000},
-		// Lower case and surrounding space are what a paste usually looks like.
+		// 粘贴进来的内容常是小写，首尾带空格。
 		{"100m", 100_000_000},
 		{"  50M  ", 50_000_000},
-		// A limit is a rounded quantity, so a decimal is accepted.
+		// 上限是个约数，所以接受小数。
 		{"1.5M", 1_500_000},
 		{"2.5K", 2_500},
 	} {
@@ -35,7 +35,7 @@ func TestParseQuotaExpressionAcceptsTheFormsOperatorsType(t *testing.T) {
 }
 
 func TestAnEmptyQuotaMeansUnlimited(t *testing.T) {
-	// Clearing the console field must remove the limit, not set it to zero.
+	// 清空控制台的输入框必须是去掉上限，不是设成零。
 	for _, input := range []string{"", "   "} {
 		limit, err := ParseQuotaExpression(input)
 		if err != nil {
@@ -50,14 +50,14 @@ func TestAnEmptyQuotaMeansUnlimited(t *testing.T) {
 func TestParseQuotaExpressionRejectsWhatCannotBeAQuota(t *testing.T) {
 	for _, input := range []string{
 		"abc",
-		"M",        // a unit with no amount
-		"100X",     // an unknown unit
-		"-5M",      // negative
-		"1e9",      // scientific notation is not an operator-facing form
-		"100 M",    // an inner space would let a typo pass as two values
-		"0",        // would block every request
-		"0.0001K",  // rounds down to zero
-		"9999999T", // beyond the storable range
+		"M",        // 只有单位，没有数量
+		"100X",     // 未知单位
+		"-5M",      // 负数
+		"1e9",      // 科学计数法不是给管理员用的写法
+		"100 M",    // 中间允许空格的话，笔误会当成两个值通过
+		"0",        // 会挡住所有请求
+		"0.0001K",  // 舍入后为零
+		"9999999T", // 超出可存储的范围
 	} {
 		if limit, err := ParseQuotaExpression(input); err == nil {
 			t.Errorf("ParseQuotaExpression(%q) = %v, want an error", input, limit)
@@ -77,8 +77,8 @@ func TestFormatQuotaRoundTripsTheShortestExactForm(t *testing.T) {
 		{1_000_000_000_000, "1T"},
 		{1_500_000, "1.5M"},
 		{2_500, "2.5K"},
-		// Not a whole or single-decimal multiple, so the exact count is shown
-		// rather than a rounded value that would not parse back.
+		// 既不是整数倍，也不是一位小数能表示的，所以显示准确数字；取近似值的话，
+		// 解析不回原值。
 		{1_234_567, "1234567"},
 		{999, "999"},
 	} {
@@ -93,8 +93,8 @@ func TestFormatQuotaRoundTripsTheShortestExactForm(t *testing.T) {
 }
 
 func TestFormattedQuotaParsesBackToTheSameValue(t *testing.T) {
-	// The console shows FormatQuota output in an editable field, so saving an
-	// untouched form must not change the stored limit.
+	// 控制台把 FormatQuota 的输出放在可编辑的输入框里，所以表单没动就保存，
+	// 存储的上限不能变。
 	for _, limit := range []int64{
 		1, 999, 1_000, 2_500, 1_000_000, 1_500_000, 100_000_000,
 		1_000_000_000, 1_234_567, 1_000_000_000_000,
@@ -125,7 +125,7 @@ func TestQuotaStateReportsRemainingAndExhaustion(t *testing.T) {
 		t.Errorf("limit expression = %q, want 1M", partial.LimitExpression)
 	}
 
-	// Reaching the limit exactly exhausts it; the next request is refused.
+	// 正好用到上限就算用完，拒绝下一个请求。
 	exact := NewQuotaState(1_000_000, &limit)
 	if !exact.Exhausted {
 		t.Error("a token at its limit was not reported as exhausted")
@@ -134,8 +134,8 @@ func TestQuotaStateReportsRemainingAndExhaustion(t *testing.T) {
 		t.Errorf("remaining = %v, want 0", exact.RemainingTokens)
 	}
 
-	// The final request may overshoot, because its cost is only known after it
-	// completes. Remaining is floored at zero rather than going negative.
+	// 最后一个请求可以超支，因为它的花费要等完成后才知道。剩余量最低为零，不会
+	// 变成负数。
 	over := NewQuotaState(1_200_000, &limit)
 	if over.RemainingTokens == nil || *over.RemainingTokens != 0 {
 		t.Errorf("remaining = %v, want it floored at 0", over.RemainingTokens)
@@ -174,8 +174,8 @@ func TestValidateBaseURLRejectsWhatTheProxyCannotDial(t *testing.T) {
 		}
 	}
 
-	// A self-hosted model server is a first-class use of this gateway, so a
-	// local or private address is deliberately not on this list.
+	// 自建模型服务是这个网关本来就要支持的用法，所以本机和内网地址特意不在这个
+	// 列表里。
 	for _, value := range []string{
 		"",
 		"   ",
@@ -191,7 +191,7 @@ func TestValidateBaseURLRejectsWhatTheProxyCannotDial(t *testing.T) {
 		}
 	}
 
-	// The stored value is trimmed, so the console echoes back what it will dial.
+	// 存储的值去掉了首尾空白，控制台显示的就是实际要连的地址。
 	normalized, err := ValidateBaseURL("  https://api.example.com/v1  ")
 	if err != nil {
 		t.Fatalf("validate: %v", err)
@@ -204,9 +204,8 @@ func TestValidateBaseURLRejectsWhatTheProxyCannotDial(t *testing.T) {
 func TestNameLengthIsMeasuredAfterTrimmingLikeStorageDoes(t *testing.T) {
 	padding := strings.Repeat(" ", 40)
 
-	// The stores trim before writing, so a name padded past the limit with
-	// spaces was refused for a length it would never have had — the emptiness
-	// check was already trimming while the length check beside it was not.
+	// 存储层写入前会去掉首尾空白。以前判空时去了空白，旁边量长度时却没去，于是
+	// 拒绝了靠空格撑过上限的名称，而存下来的名称根本没有那么长。
 	token := APITokenIn{Name: padding + "caller" + padding, Enabled: true}
 	if err := token.Validate(); err != nil {
 		t.Errorf("a padded token name was refused: %v", err)
@@ -223,21 +222,21 @@ func TestNameLengthIsMeasuredAfterTrimmingLikeStorageDoes(t *testing.T) {
 		t.Errorf("group normalized to %q / %q", group.Name, group.Description)
 	}
 
-	// A name that is genuinely too long is still refused.
+	// 真正超长的名称仍然拒绝。
 	long := APITokenIn{Name: strings.Repeat("x", APITokenNameMaxChars+1), Enabled: true}
 	if err := long.Validate(); err == nil {
 		t.Error("a name past the limit was accepted")
 	}
 
-	// And one that is only whitespace is still empty.
+	// 只有空白的名称仍然算空。
 	blank := APITokenIn{Name: padding, Enabled: true}
 	if err := blank.Validate(); err == nil {
 		t.Error("a whitespace-only name was accepted")
 	}
 }
 
-// 8.2 × 1e6 is 8199999.999… in floating point; truncated, the limit was one
-// token short and showed back as a raw count.
+// 8.2 × 1e6 的浮点结果是 8199999.999…；截断的话，上限会少一个 token，显示出来也
+// 成了一长串数字。
 func TestADecimalLimitIsRoundedNotTruncated(t *testing.T) {
 	for expression, want := range map[string]int64{"8.2M": 8_200_000, "8.2B": 8_200_000_000} {
 		limit, err := ParseQuotaExpression(expression)

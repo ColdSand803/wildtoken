@@ -1,5 +1,5 @@
-/* ── Light theme refinement ─────────────────────────────────
-   Kept deliberately scoped: the dark console retains its existing atmosphere. */
+/* ── 浅色主题细化 ───────────────────────────────────────────
+   有意限定作用域：深色控制台保持原有氛围。 */
 html[data-theme="light"] body {
   background:
     radial-gradient(900px 460px at 8% -10%, rgb(88 163 181 / 9%), transparent 68%),
@@ -12,15 +12,13 @@ html[data-theme="light"] .aurora-blob {
   opacity: 0.72;
 }
 
-/* ── Shell: left rail ────────────────────────────────────────
-   Navigation lives in a vertical rail; the work stage takes the rest and
-   scrolls on its own. Matches the layout the theme packs use, in this
-   theme's own frosted-glass language.
+/* ── 外壳：左侧栏 ────────────────────────────────────────────
+   导航放在竖排侧栏里，其余空间归工作区，工作区自己滚动。布局和各主题包一致，
+   外观用本主题自己的磨砂玻璃风格。
 
-   --lt-rail-width holds the widest row in the rail: 14px indent, a 16px icon,
-   the 9px gap, a two-glyph label at 13px, and 10px of trailing air. That is
-   75px, so 118px leaves the labels slack rather than sitting them against the
-   edge. It also clears "WildToken" at the reduced brand size below. */
+   --lt-rail-width 按侧栏里最宽的一行来定：14px 缩进、16px 图标、9px 间隙、两个
+   13px 的字、右侧 10px 留白，共 75px。取 118px，标签有余量，不会贴着边；下面
+   缩小了字号的「WildToken」也放得下。 */
 html[data-theme="light"] {
   --lt-rail-width: 118px;
 }
@@ -61,13 +59,13 @@ html[data-theme="light"] .topbar {
   top: 0;
   width: auto;
   z-index: 30;
-  /* Safe on desktop: the rail has no fixed descendants. The mobile block
-     below must clear it, or the dock anchors to the bar, not the viewport. */
+  /* 桌面端可以用：侧栏里没有 fixed 后代。下面的移动端块必须清掉它，否则 dock 会
+     锚到顶栏而不是视口。 */
   backdrop-filter: saturate(1.2) blur(22px);
   -webkit-backdrop-filter: saturate(1.2) blur(22px);
 }
 
-/* The accent hairline turns with the rail. */
+/* 强调色细线跟着侧栏转成竖向。 */
 html[data-theme="light"] .topbar::after {
   background: linear-gradient(180deg, transparent 0%, rgb(8 127 155 / 0%) 14%, rgb(8 127 155 / 28%) 50%, rgb(8 127 155 / 0%) 86%, transparent 100%);
   bottom: 0;
@@ -100,9 +98,8 @@ html[data-theme="light"] .topbar-brand h1 {
   letter-spacing: -0.02em;
 }
 
-/* Stacked under the wordmark this sits on its own line and is read, not just
-   glanced at. The inherited accent measured 3.41:1 on the pale rail — below
-   AA for text this size — so it steps down to a darker teal at 5.09:1. */
+/* 叠在字标下面时，它单独占一行，是让人读的，不只是扫一眼。继承来的强调色在浅色
+   侧栏上实测 3.41:1，这个字号下不到 AA，所以换成更深的青色，达到 5.09:1。 */
 html[data-theme="light"] .brand-label {
   color: #0e7590;
   display: block;
@@ -110,8 +107,7 @@ html[data-theme="light"] .brand-label {
   margin-top: 3px;
 }
 
-/* One control per line at the foot of the rail: status, density, theme, then
-   the destructive action last. */
+/* 侧栏底部一行一个控件：状态、密度、主题，破坏性操作放最后。 */
 html[data-theme="light"] .topbar-actions {
   align-items: center;
   display: flex;
@@ -136,9 +132,7 @@ html[data-theme="light"] .live-label {
   display: none;
 }
 
-/* Density and theme toggle each get their own line — no more side-by-side
-   pairing. The status line is still on its own, and the destructive action
-   remains full-width at the foot. */
+/* 密度和主题切换各占一行，不再并排。状态仍单独一行，破坏性操作仍在最底下占满整行。 */
 html[data-theme="light"] .topbar-actions .density-toggle,
 html[data-theme="light"] .topbar-actions .theme-menu-wrap {
   flex: 1 0 100%;
@@ -150,13 +144,11 @@ html[data-theme="light"] .topbar-actions .nav-logout {
   width: 100%;
 }
 
-/* Bordered and filled, these three read as a stack of cards wedged under the
-   navigation — the heaviest thing in the rail, for its least important
-   controls. As borderless rows they sit in the same column as the nav above
-   and only take a surface when pointed at. Their icons carry the weight the
-   borders were carrying.
+/* 带边框和底色时，这三个按钮像塞在导航下面的一摞卡片：最不重要的控件，成了侧栏
+   里最重的东西。改成无边框的行，就和上面的导航排成同一列，指上去才显出底面。
+   边框原来承担的分量，现在由图标承担。
 
-   #5d6d82 measures 5.2:1 on the rail, clearing AA for the 11px label. */
+   #5d6d82 在侧栏上实测 5.2:1，11px 的标签也过 AA。 */
 html[data-theme="light"] .topbar-actions .theme-toggle,
 html[data-theme="light"] .topbar-actions .density-toggle,
 html[data-theme="light"] .topbar-actions .nav-logout {
@@ -179,8 +171,8 @@ html[data-theme="light"] .topbar-actions .density-toggle:hover {
   color: #1b3242;
 }
 
-/* Logging out is the one destructive thing in the rail, so it is the one row
-   that answers in a different colour. #b42318 measures 6.7:1 on the tint. */
+/* 退出是侧栏里唯一的破坏性操作，所以只有这一行在悬停时换另一种颜色。#b42318 在
+   这层底色上实测 6.7:1。 */
 html[data-theme="light"] .topbar-actions .nav-logout:hover {
   background: rgb(220 38 38 / 8%);
   border: 0;
@@ -188,7 +180,7 @@ html[data-theme="light"] .topbar-actions .nav-logout:hover {
   color: #b42318;
 }
 
-/* The rail is narrower than the menu, so it opens alongside instead of below. */
+/* 侧栏比菜单窄，所以菜单在旁边展开，不在下方展开。 */
 html[data-theme="light"] .theme-menu {
   bottom: 0;
   left: calc(100% + 12px);
@@ -198,7 +190,7 @@ html[data-theme="light"] .theme-menu {
   top: auto;
 }
 
-/* Text selection answers in the console's teal instead of the browser blue. */
+/* 选中文字的底色用控制台的深青色，不用浏览器默认的蓝色。 */
 html[data-theme="light"] ::selection {
   background: rgb(14 116 144 / 18%);
 }
@@ -217,10 +209,9 @@ html[data-theme="light"] .content {
   width: 100%;
 }
 
-/* .content stays full-bleed so it can own the scrollbar, which then sits on
-   the edge of the stage rather than floating at the end of the text column.
-   The cap goes on the views inside it, so every one of them — settings
-   included — measures the same and centres in whatever is left over. */
+/* .content 保持通栏，滚动条才归它管：滚动条贴在工作区边缘，而不是悬在文字栏
+   右侧。宽度上限加在里面的各个视图上，包括设置页在内，每个视图宽度一致，并在
+   剩余空间里居中。 */
 html[data-theme="light"] .content > .view {
   margin-inline: auto;
   max-width: var(--content-max);
@@ -231,10 +222,9 @@ html[data-theme="light"] .brand-mark {
   filter: drop-shadow(0 3px 5px rgb(8 127 155 / 18%));
 }
 
-/* base.css styles this as a horizontal pill: a --radius-full track holding the
-   links. Stood on end that becomes a long lozenge with 41px half-circles at
-   each cap, which is why the rail read as clumsy. A vertical nav needs no
-   track at all — the items sit directly on the rail. */
+/* base.css 把它做成横向胶囊：一条 --radius-full 的轨道装着所有链接。竖起来就
+   成了一根长条，两头各一个 41px 的半圆，侧栏显得笨重就是这个原因。竖排导航根本
+   不需要轨道，各项直接放在侧栏上。 */
 html[data-theme="light"] .topbar-nav {
   background: none;
   border: 0;
@@ -268,10 +258,9 @@ html[data-theme="light"] .nav-link:hover {
   background: rgb(15 23 42 / 5%);
 }
 
-/* Selection reads as a marker in the gutter rather than a filled capsule —
-   the convention for vertical navigation, and it leaves the label sitting on
-   the same baseline whether or not it is active. The marker itself is drawn in
-   console-rail.css, which owns ::before for the icon and ::after for this. */
+/* 选中态是左缘的一条竖标，而不是填满的胶囊：这是竖排导航的惯例，标签选中与否都
+   停在同一条基线上。竖标画在 console-rail.css 里，那里 ::before 归图标，::after
+   归竖标。 */
 html[data-theme="light"] .nav-link.active,
 html[data-theme="light"] .nav-link.active:hover {
   background: rgb(8 127 155 / 9%);
@@ -422,7 +411,7 @@ html[data-theme="light"] .command-palette-dialog::backdrop {
   -webkit-backdrop-filter: blur(8px) saturate(0.85);
 }
 
-/* Keep dense data surfaces deliberately solid: the glass lives around the work. */
+/* 数据密集的底面有意做成实色：玻璃效果只留在内容外围。 */
 html[data-theme="light"] .table-wrap table,
 html[data-theme="light"] .table-wrap tbody,
 html[data-theme="light"] .table-wrap td {
@@ -439,9 +428,8 @@ html[data-theme="light"] textarea {
   background-color: rgb(255 255 255 / 92%);
 }
 
-/* Landscape phones and short desktop windows keep the rail, but at full size
-   its footer controls fall past the fold — the rail never scrolls, because
-   that would clip the theme menu opening out of its right edge. */
+/* 横屏手机和很矮的桌面窗口仍用侧栏，但按原尺寸，底部控件会掉到可视区之外：侧栏
+   从不滚动，因为一滚动就会裁掉从它右缘展开的主题菜单。 */
 @media (min-width: 761px) and (max-height: 580px) {
   html[data-theme="light"] .topbar {
     gap: 8px;
@@ -473,9 +461,8 @@ html[data-theme="light"] textarea {
   }
 }
 
-/* ── Mobile ──────────────────────────────────────────────────
-   The rail unfolds into a six-slot dock pinned to the bottom of the
-   viewport. Theme and density stay reachable from Settings. */
+/* ── 移动端 ──────────────────────────────────────────────────
+   侧栏展开成六格的 dock，固定在视口底部。主题和密度仍可在设置里改。 */
 @media (max-width: 760px), (orientation: portrait) and (max-width: 960px) {
   html[data-theme="light"] .app-shell {
     display: flex;
@@ -499,9 +486,8 @@ html[data-theme="light"] textarea {
     min-height: 52px;
     padding: 6px 12px;
     width: 100%;
-    /* Must be none: a non-none backdrop-filter makes the bar a containing
-       block for fixed descendants, which would anchor the dock below to the
-       bar instead of the viewport. */
+    /* 必须是 none：backdrop-filter 只要不是 none，顶栏就成为 fixed 后代的包含
+       块，下面的 dock 会锚到顶栏而不是视口。 */
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
@@ -584,8 +570,7 @@ html[data-theme="light"] textarea {
     text-align: center;
   }
 
-  /* No gutter to mark in a six-column dock; the fill and the accented icon
-     carry the selection. */
+  /* 六列的 dock 没有左缘可标，选中态由底色和强调色图标表示。 */
   html[data-theme="light"] .nav-link.active::after {
     display: none;
   }

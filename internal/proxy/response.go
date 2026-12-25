@@ -8,8 +8,8 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/models"
 )
 
-// ResponseCredentialDigest detects an edited account or base URL before a
-// stored response is sent there. Only the digest is persisted.
+// ResponseCredentialDigest 用来在接续已存响应的请求发出之前，查出账号或 base
+// URL 有没有改过。只有摘要会落库。
 func ResponseCredentialDigest(upstream *models.UpstreamRow, headers map[string]string) string {
 	credentials := map[string]string{}
 	for name, value := range headers {

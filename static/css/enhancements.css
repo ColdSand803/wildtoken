@@ -1,4 +1,4 @@
-/* ── Admin UX Round 2: density / columns / batch / charts / live ── */
+/* ── 管理控制台体验改进第二轮：密度 / 列 / 批量 / 图表 / 实时 ───── */
 
 html[data-density="compact"] th,
 html[data-density="compact"] td {
@@ -196,7 +196,7 @@ html[data-density="compact"] button:not(.nav-link):not(.status-switch):not(.toas
   opacity: 0.75;
 }
 
-/* Column visibility via data-col */
+/* 按 data-col 控制列的显隐 */
 .upstream-table.col-hide-base_url [data-col="base_url"],
 .upstream-table.col-hide-models [data-col="models"],
 .upstream-table.col-hide-groups [data-col="groups"],

@@ -9,8 +9,8 @@ sqlite_cache_size_kib = 2048
 sqlite_statement_cache_capacity = 32
 sqlite_mmap_size_bytes = 0
 idle_timeout_seconds = 60
-# Seals channel API keys and token copies at rest. Prefer ENCRYPTION_KEY in the
-# environment; blank uses wildtoken.key beside the database, made on first start.
+# 加密存储渠道 Key 和令牌副本用的密钥。建议用环境变量 ENCRYPTION_KEY 设置；留空
+# 时用数据库旁边的 wildtoken.key，首次启动自动生成。
 # encryption_key = ""
 
 [logging]
@@ -21,20 +21,18 @@ default_timeout_seconds = 300.0
 
 [admin]
 token = "change-me"
-# Header carrying the real client address when running behind a reverse proxy.
-# Leave unset unless the proxy overwrites it — the header is caller-controlled,
-# and trusting one no proxy rewrites lets callers shed their failure history.
+# 放在反向代理后面时，带真实客户端地址的请求头。只有代理确实会覆写它时才设：
+# 这个头由调用方控制，没有代理覆写就信任它，等于让调用方随意甩掉失败记录。
 # client_ip_header = "x-forwarded-for"
 
 [themes]
 dir = "themes"
 
-# Generated images extracted from logged responses. Size cap is a runtime
-# setting (console → 设置).
+# 从响应日志里提取出来的生图结果。总大小上限在运行时设置里调（控制台 → 设置）。
 [images]
 dir = "images"
 
-# Daily database backup, without log bodies. Blank dir turns it off.
+# 每日数据库备份，不含日志正文。dir 留空则关闭。
 [backup]
 dir = "backups"
 at = "05:00"

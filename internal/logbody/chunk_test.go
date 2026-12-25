@@ -22,8 +22,7 @@ func TestSplitPartsUsesTheSameBoundaries(t *testing.T) {
 	}
 }
 
-// randomBody stands in for a request body: random bytes cut the way real text
-// does, seeded so a failure reproduces.
+// randomBody 充当请求正文：随机字节的切法和真实文本一样，种子固定，失败可以重现。
 func randomBody(n int, seed uint64) []byte {
 	r := rand.New(rand.NewPCG(seed, seed))
 	b := make([]byte, n)
@@ -53,9 +52,8 @@ func TestSplitRebuildsTheInput(t *testing.T) {
 	}
 }
 
-// The cut points are part of the stored format: a change to the gear table or
-// the cut rule stops new bodies sharing chunks with every body already stored.
-// This pins them, so such a change is a decision rather than an accident.
+// 切点属于存储格式：改了 gear 表或切分规则，新正文就不能再与任何已存的正文共用
+// 块。这里把切点固定下来，要改只能是有意的决定，不会是失手。
 func TestSplitCutsWhereItAlwaysHas(t *testing.T) {
 	var offsets []int
 	position := 0
@@ -74,9 +72,8 @@ func TestSplitCutsWhereItAlwaysHas(t *testing.T) {
 	}
 }
 
-// The property the package exists for: a conversation that grows by one turn,
-// or has a byte changed in the middle, shares nearly every chunk with the one
-// before it.
+// 这个包就为这条性质而存在：对话多了一轮，或者中间改了一个字节，几乎每个块都和
+// 之前那份相同。
 func TestSplitSurvivesLocalEdits(t *testing.T) {
 	base := randomBody(1<<20, 11)
 
@@ -97,15 +94,14 @@ func TestSplitSurvivesLocalEdits(t *testing.T) {
 				fresh++
 			}
 		}
-		// The changed chunk, plus at most one more where the cut moved.
+		// 改动所在的块，加上切点移动后最多再多一块。
 		if fresh > 3 {
 			t.Errorf("%s: %d new chunks, want at most 3", name, fresh)
 		}
 	}
 }
 
-// Storage was sized on this average; drifting far from it would quietly change
-// how much a resent conversation costs.
+// 存储空间是按这个平均值估算的；偏离太多，重发一段对话要占的空间就会悄悄改变。
 func TestSplitAveragesNearTarget(t *testing.T) {
 	in := randomBody(8<<20, 3)
 	average := len(in) / len(Split(in))

@@ -8,8 +8,7 @@ import (
 	"strings"
 )
 
-// RequestBody caches request fields and raw JSON offsets shared by routing,
-// request rewriting and response routing.
+// RequestBody 缓存请求字段和原始 JSON 里的偏移，供路由、改写请求和响应路由共用。
 type RequestBody struct {
 	raw                []byte
 	model              *string
@@ -23,8 +22,7 @@ type RequestBody struct {
 	closing            int
 }
 
-// ParseRequestBody extracts metadata and member offsets reused by routing and
-// upstream preparation.
+// ParseRequestBody 提取元数据和各成员的偏移，供路由和准备上游请求时复用。
 func ParseRequestBody(headers http.Header, raw []byte) (*RequestBody, error) {
 	boundary, multipartBody, err := requestBoundary(headers)
 	if err != nil {
@@ -45,8 +43,7 @@ func ParseRequestBody(headers http.Header, raw []byte) (*RequestBody, error) {
 	parsed.closing = closing
 	parsed.previousResponseID = previousResponseID(raw, members)
 	parsed.storeDisabled = storeDisabled(raw, members)
-	// map[string]any decoding failed on such a body, and routing read
-	// neither field from it.
+	// 这样的正文，以前解码成 map[string]any 会失败，路由读不到下面这两个字段。
 	if !numbersFit {
 		return parsed, nil
 	}
@@ -55,19 +52,19 @@ func ParseRequestBody(headers http.Header, raw []byte) (*RequestBody, error) {
 	return parsed, nil
 }
 
-// Model returns the model used for upstream selection.
+// Model 返回用来选上游的模型名。
 func (b *RequestBody) Model() *string { return b.model }
 
-// ReasoningEffort returns the effort named in the request.
+// ReasoningEffort 返回请求里指定的思考强度。
 func (b *RequestBody) ReasoningEffort() *string { return b.reasoningEffort }
 
-// PreviousResponseID returns the valid response continuation identifier.
+// PreviousResponseID 返回要接续的那个响应的有效标识。
 func (b *RequestBody) PreviousResponseID() string { return b.previousResponseID }
 
-// StoreDisabled reports whether the request explicitly disabled response storage.
+// StoreDisabled 判断请求是否明确关闭了响应存储。
 func (b *RequestBody) StoreDisabled() bool { return b.storeDisabled }
 
-// Prepare rewrites the body for the selected upstream.
+// Prepare 按选中的上游改写正文。
 func (b *RequestBody) Prepare(forwardModel *string, path string,
 	mappings map[string]string) ([]byte, error) {
 	sent, _, err := b.prepare(forwardModel, path, mappings)

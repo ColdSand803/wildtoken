@@ -16,8 +16,8 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/models"
 )
 
-// memoryDB returns an initialized in-memory database. A shared cache keeps the
-// single logical database alive across pooled connections.
+// memoryDB 返回初始化好的内存数据库。共享缓存让连接池里的各个连接看到同一个库，
+// 换连接时库也不会消失。
 func memoryDB(t *testing.T) *sql.DB {
 	t.Helper()
 	db, err := sql.Open("sqlite", "file:"+t.Name()+"?mode=memory&cache=shared")
@@ -110,7 +110,7 @@ func TestUpdateRuntimeSettingsUsesRevisionCompareAndSwap(t *testing.T) {
 		t.Errorf("unexpected updated settings: %+v", updated)
 	}
 
-	// Replaying the same revision must lose the compare-and-swap.
+	// 重放同一个 revision，CAS 必须失败。
 	if _, err := UpdateRuntimeSettings(context.Background(), db, &input); err == nil {
 		t.Error("stale revision was accepted")
 	}
@@ -144,7 +144,7 @@ func TestCredentialBootstrapPreservesExistingAndRotationIncrementsVersion(t *tes
 		t.Errorf("unexpected rotation result: %+v", rotated)
 	}
 
-	// A replayed version is a compare-and-swap miss, not an error.
+	// 重放旧版本号只算 CAS 未命中，不是错误。
 	if _, ok, err := RotateAdminCredential(ctx, db, "third-hash", 1); err != nil || ok {
 		t.Errorf("stale rotation: ok=%v err=%v", ok, err)
 	}
@@ -154,7 +154,7 @@ func TestTokenPreviewNeverContainsAShortTokenInFull(t *testing.T) {
 	for _, testCase := range []struct{ token, want string }{
 		{"", "…"},
 		{"x", "…"},
-		// A quarter, not a half: half of a five-character token is most of it.
+		// 露四分之一，不露一半：令牌一共才五个字符，露一半就差不多全露了。
 		{"short", "s…"},
 		{"long-enough-token", "long…"},
 	} {
@@ -239,7 +239,7 @@ func TestRowsPredatingPlaintextStorageReportAnEmptyToken(t *testing.T) {
 	db := memoryDB(t)
 	ctx := context.Background()
 
-	// A row as an older WildToken wrote it: digest and preview only.
+	// 旧版 WildToken 写的行：只有摘要和预览。
 	digest := TokenDigest("legacy-plaintext")
 	result, err := db.Exec(
 		`INSERT INTO api_tokens (name, token, token_hash, token_preview)
@@ -270,8 +270,8 @@ func TestRowsPredatingPlaintextStorageReportAnEmptyToken(t *testing.T) {
 	}
 }
 
-// A database created before token_plain existed must gain the column on the
-// next startup, with its rows left readable rather than failing the query.
+// token_plain 出现之前建的库，下次启动必须补上这一列；原有的行要照常读得出来，
+// 不能让查询失败。
 func TestAnOlderDatabaseGainsThePlaintextColumn(t *testing.T) {
 	db := memoryDB(t)
 	ctx := context.Background()
@@ -308,7 +308,7 @@ func TestAnOlderDatabaseGainsThePlaintextColumn(t *testing.T) {
 		t.Errorf("upgraded rows read as %+v, want one row with an empty token", listed)
 	}
 
-	// Tokens minted after the upgrade are copyable.
+	// 升级后新建的令牌可以复制。
 	created, err := CreateToken(ctx, db, &models.APITokenIn{Name: "fresh", Enabled: true})
 	if err != nil {
 		t.Fatalf("create after upgrade: %v", err)
@@ -322,9 +322,8 @@ func TestAnOlderDatabaseGainsThePlaintextColumn(t *testing.T) {
 	}
 }
 
-// Repair runs whenever a row lacks a digest. Only those rows hold plaintext: a
-// migrated row's token column holds its digest, and hashing that a second time
-// broke every existing token at once.
+// 有行缺摘要就会触发修补，而只有这些行存的是明文：迁移过的行，token 列里已经是
+// 摘要。以前把它们也再哈希一遍，现有令牌一下子全部失效。
 func TestRepairingOneLegacyRowLeavesTheMigratedOnesAlone(t *testing.T) {
 	ctx := context.Background()
 	db, err := sql.Open("sqlite", "file:"+t.Name()+"?mode=memory&cache=shared")
@@ -334,7 +333,7 @@ func TestRepairingOneLegacyRowLeavesTheMigratedOnesAlone(t *testing.T) {
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { db.Close() })
 
-	// The pre-hashing table, as an old database has it.
+	// 改存摘要之前的表，旧库里就是这个样子。
 	if _, err := db.Exec(`CREATE TABLE api_tokens (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT NOT NULL UNIQUE,
@@ -349,7 +348,7 @@ func TestRepairingOneLegacyRowLeavesTheMigratedOnesAlone(t *testing.T) {
 		t.Fatalf("first migration: %v", err)
 	}
 
-	// A row that arrives without a digest, as an older binary writes one.
+	// 再插入一行没有摘要的，旧版程序写出来就是这样。
 	if _, err := db.Exec(`INSERT INTO api_tokens (name, token) VALUES ('late', 'late-plaintext')`); err != nil {
 		t.Fatal(err)
 	}
@@ -369,8 +368,7 @@ func TestRepairingOneLegacyRowLeavesTheMigratedOnesAlone(t *testing.T) {
 	}
 }
 
-// An operator who deleted every starting template does not want them back at
-// the next restart.
+// 管理员把初始模板全删了，下次重启就不该再冒出来。
 func TestDeletedPromptTemplatesStayDeleted(t *testing.T) {
 	ctx := context.Background()
 	db := memoryDB(t)
@@ -389,9 +387,8 @@ func TestDeletedPromptTemplatesStayDeleted(t *testing.T) {
 	}
 }
 
-// The legacy migration runs on every startup and rewrites the compatibility
-// `token` column. It must leave token_plain alone, or a restart would silently
-// strip every copyable credential.
+// 旧版令牌的迁移每次启动都会跑，并重写兼容用的 `token` 列。它不能碰
+// token_plain，否则重启一次，能复制的凭证就悄悄全没了。
 func TestRerunningTheLegacyMigrationKeepsThePlaintext(t *testing.T) {
 	db := memoryDB(t)
 	ctx := context.Background()
@@ -414,7 +411,7 @@ func TestRerunningTheLegacyMigrationKeepsThePlaintext(t *testing.T) {
 		}
 	}
 
-	// The compatibility column still holds the digest, not the plaintext.
+	// 兼容列里存的仍是摘要，不是明文。
 	var legacyToken, storedPlain string
 	err = db.QueryRow("SELECT token, token_plain FROM api_tokens WHERE id = ?", created.ID).
 		Scan(&legacyToken, &storedPlain)
@@ -429,7 +426,7 @@ func TestRerunningTheLegacyMigrationKeepsThePlaintext(t *testing.T) {
 	}
 }
 
-// None of the mutating paths name token_plain, so none of them may blank it.
+// 这几条修改路径都不涉及 token_plain，所以哪条都不能把它清空。
 func TestMutatingATokenNeverClearsThePlaintext(t *testing.T) {
 	db := memoryDB(t)
 	ctx := context.Background()
@@ -470,7 +467,7 @@ func TestMutatingATokenNeverClearsThePlaintext(t *testing.T) {
 	}
 }
 
-// Reopening the database file replays Init, which is the real restart path.
+// 重新打开数据库文件会再跑一遍 Init，和真正重启走的是同一条路。
 func TestPlaintextSurvivesReopeningTheDatabaseFile(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "wildtoken.db")
@@ -507,7 +504,7 @@ func TestPlaintextSurvivesReopeningTheDatabaseFile(t *testing.T) {
 		t.Errorf("token after reopen = %q, want %q", reopened.Token, created.Token)
 	}
 
-	// Authentication still resolves the credential by digest alone.
+	// 认证仍然只凭摘要就能查到凭证。
 	var authenticated int64
 	err = second.QueryRow(
 		"SELECT COUNT(*) FROM api_tokens WHERE token_hash = ? AND enabled = 1",
@@ -552,8 +549,7 @@ func TestCreationHonorsEnabledAndKeepsTheCompatibilityColumnsHashed(t *testing.T
 		t.Fatalf("read back: %v", err)
 	}
 	digest := TokenDigest(plaintext)
-	// The plaintext belongs in token_plain only: the startup migration rewrites
-	// the compatibility column from token_hash on every boot.
+	// 明文只该放在 token_plain：启动时的迁移每次都用 token_hash 重写兼容列。
 	if storedToken != digest || storedHash != digest {
 		t.Error("the compatibility columns hold something other than the digest")
 	}
@@ -599,8 +595,7 @@ func TestCreationStoresANormalizedExpiryAndRefusesAPastOne(t *testing.T) {
 	}
 }
 
-// tokenColumnsOf reads the four columns a credential lives in, so a test can
-// tell an edit that rewrote them from one that left them alone.
+// tokenColumnsOf 读出存放凭证的四列，测试靠它分辨一次编辑有没有改写它们。
 func tokenColumnsOf(t *testing.T, db *sql.DB, id int64) [4]string {
 	t.Helper()
 	var columns [4]string
@@ -613,9 +608,8 @@ func tokenColumnsOf(t *testing.T, db *sql.DB, id int64) [4]string {
 	return columns
 }
 
-// Replacing the value must retire the old one at once. Authentication resolves
-// token_hash per request with nothing cached, so the digest lookups below are
-// exactly what the proxy does.
+// 换掉令牌值，旧值必须立刻失效。认证每个请求都查 token_hash，中间没有缓存，所以
+// 下面的摘要查询和代理的做法完全一样。
 func TestReplacingATokenValueRetiresTheOldOneImmediately(t *testing.T) {
 	db := memoryDB(t)
 	ctx := context.Background()
@@ -666,7 +660,7 @@ func TestReplacingATokenValueRetiresTheOldOneImmediately(t *testing.T) {
 		}
 	}
 
-	// The compatibility column tracks the new digest, as it does on creation.
+	// 兼容列跟着换成新摘要，和新建时一样。
 	columns := tokenColumnsOf(t, db, created.ID)
 	digest := TokenDigest(replacement)
 	if columns[0] != digest || columns[1] != digest || columns[3] != replacement {
@@ -674,7 +668,7 @@ func TestReplacingATokenValueRetiresTheOldOneImmediately(t *testing.T) {
 	}
 }
 
-// The console echoes the current value back on every save.
+// 控制台每次保存都会把当前值原样传回来。
 func TestResubmittingTheSameTokenIsNotAChange(t *testing.T) {
 	db := memoryDB(t)
 	ctx := context.Background()
@@ -741,8 +735,8 @@ func TestAnAbsentOrBlankTokenLeavesTheCredentialAlone(t *testing.T) {
 	}
 }
 
-// openContendedDB returns a file database with a real pool and the connection
-// parameters the server builds, which is what makes two writers able to overlap.
+// openContendedDB 返回文件数据库，带真实的连接池，连接参数和服务端用的一样，两
+// 个写者才可能撞到一起。
 func openContendedDB(t *testing.T, txLock string) *sql.DB {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "wildtoken.db")
@@ -759,13 +753,12 @@ func openContendedDB(t *testing.T, txLock string) *sql.DB {
 	return database
 }
 
-// SQLiteTxLock is what makes a read-then-write transaction safe, and nothing in
-// the store would fail visibly if the DSN lost it — so it is asserted here.
+// 先读后写的事务靠 SQLiteTxLock 才安全；DSN 里漏了它，存储层却不会有明显的报错，
+// 所以在这里断言。
 //
-// Under deferred locking a transaction that reads before it writes holds a
-// snapshot another commit can invalidate, and the write then fails with
-// SQLITE_BUSY_SNAPSHOT, which busy_timeout cannot wait out. That surfaces as a
-// database error rather than the collision report the store means to send.
+// 用延迟加锁时，先读后写的事务拿着一份快照，别的提交会让它作废，接下来的写入就
+// 报 SQLITE_BUSY_SNAPSHOT，busy_timeout 等多久都没用。外面看到的是数据库错误，
+// 而不是存储层本想给出的冲突提示。
 func TestTheConfiguredTxLockSerializesAReadThenWriteTransaction(t *testing.T) {
 	ctx := context.Background()
 	database := openContendedDB(t, SQLiteTxLock)
@@ -775,7 +768,7 @@ func TestTheConfiguredTxLockSerializesAReadThenWriteTransaction(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 
-	// Hold a transaction that has read but not yet written.
+	// 占住一个已经读过、还没写的事务。
 	holder, err := database.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatalf("begin holder: %v", err)
@@ -785,8 +778,8 @@ func TestTheConfiguredTxLockSerializesAReadThenWriteTransaction(t *testing.T) {
 		t.Fatalf("holder read: %v", err)
 	}
 
-	// A second edit must wait for the holder instead of invalidating itself
-	// against it. With deferred locking this is the interleaving that fails.
+	// 第二次编辑必须等占着的事务结束，不能因为撞上它而作废。换成延迟加锁，
+	// 失败的正是这种交错顺序。
 	competing := make(chan error, 1)
 	go func() {
 		_, err := UpdateToken(ctx, database, created.ID,
@@ -820,10 +813,9 @@ func TestTheConfiguredTxLockSerializesAReadThenWriteTransaction(t *testing.T) {
 	}
 }
 
-// Two operators claiming one value at once must not both win, and the loser must
-// get the same business error a sequential collision produces. This needs a file
-// database with a real connection pool: the shared-cache helper serializes
-// everything onto one connection and would never let the two overlap.
+// 两个管理员同时抢一个令牌值，不能都成功；没抢到的，要拿到和先后相撞时一样的
+// 业务错误。这里必须用文件数据库加真实的连接池：共享缓存的辅助函数把所有操作
+// 排在一个连接上，两次编辑永远撞不到一起。
 func TestTwoEditsClaimingOneValueLeaveExactlyOneWinner(t *testing.T) {
 	ctx := context.Background()
 	database := openContendedDB(t, SQLiteTxLock)
@@ -919,7 +911,7 @@ func TestTakingAValueAnotherTokenOwnsIsReportedAsABadRequest(t *testing.T) {
 		t.Fatal("a value another token owns was accepted")
 	}
 
-	// A raw constraint failure would surface as a 500 with a generic message.
+	// 约束错误原样冒出去，就成了 500 加一句笼统的提示。
 	var appErr *apperr.AppError
 	if !errors.As(err, &appErr) {
 		t.Fatalf("error %v is not an AppError", err)
@@ -978,15 +970,15 @@ func TestUpdatingCanRenewOrClearAnExpiryAndLeavesALapsedOneEditable(t *testing.T
 		t.Fatalf("create: %v", err)
 	}
 
-	// Backdate the row the way time would have.
+	// 把这行改成已经过期，就像时间真的过去了一样。
 	if _, err := db.Exec(
 		"UPDATE api_tokens SET expires_at = '2000-01-01 00:00:00' WHERE id = ?",
 		created.ID); err != nil {
 		t.Fatalf("backdate: %v", err)
 	}
 
-	// Renaming an expired token resends its own past expiry unchanged. That must
-	// not be rejected, or the row could never be edited again.
+	// 给过期令牌改名，会把它已经过去的到期时间原样带上。这种请求不能拒绝，否则
+	// 这行再也没法编辑。
 	lapsed := "2000-01-01 00:00:00"
 	renamed, err := UpdateToken(ctx, db, created.ID, &models.APITokenUpdateIn{
 		Name: "renamed", ExpiresAt: &lapsed,
@@ -998,7 +990,7 @@ func TestUpdatingCanRenewOrClearAnExpiryAndLeavesALapsedOneEditable(t *testing.T
 		t.Errorf("unexpected rename result: %+v", renamed)
 	}
 
-	// Moving it to a different past instant is a real change, so it is not.
+	// 改成另一个过去的时刻就是真的改动，必须拒绝。
 	otherPast := "2001-01-01 00:00:00"
 	if _, err := UpdateToken(ctx, db, created.ID, &models.APITokenUpdateIn{
 		Name: "renamed", ExpiresAt: &otherPast,
@@ -1017,7 +1009,7 @@ func TestUpdatingCanRenewOrClearAnExpiryAndLeavesALapsedOneEditable(t *testing.T
 		t.Errorf("expires_at = %v, want %q", renewed.ExpiresAt, renewal)
 	}
 
-	// An absent expiry clears it — the update endpoint is a full replacement.
+	// 不带到期时间就是清空它：更新接口是整体替换。
 	if _, err := UpdateToken(ctx, db, created.ID, &models.APITokenUpdateIn{
 		Name: "renamed",
 	}); err != nil {
@@ -1049,7 +1041,7 @@ func TestUpstreamRoundTripsItsJSONColumns(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	// 0 is the service default, resolved per request.
+	// 0 表示沿用服务默认值，处理请求时才取。
 	if created.TimeoutSeconds != 0 {
 		t.Errorf("timeout = %v, want 0 for the service default", created.TimeoutSeconds)
 	}
@@ -1062,7 +1054,7 @@ func TestUpstreamRoundTripsItsJSONColumns(t *testing.T) {
 		t.Error("api_key_set is true for an upstream created without a key")
 	}
 
-	// An update without an api_key keeps the stored one; clear_api_key removes it.
+	// 更新时不带 api_key 就保留已存的；要删掉，得用 clear_api_key。
 	key := "sk-secret"
 	update := models.UpstreamUpdate{UpstreamIn: input}
 	update.APIKey = &key
@@ -1099,8 +1091,7 @@ func TestUpstreamRateLimitRoundTrips(t *testing.T) {
 	raw := "  100/m  "
 	input.RateLimit = &raw
 
-	// The stored shape is the trimmed expression, so the console echoes back
-	// exactly what the operator wrote.
+	// 存的是去掉首尾空白的表达式，控制台回显的正是管理员写的内容。
 	created, err := CreateUpstream(ctx, db, &input)
 	if err != nil {
 		t.Fatalf("create: %v", err)
@@ -1120,7 +1111,7 @@ func TestUpstreamRateLimitRoundTrips(t *testing.T) {
 		t.Errorf("rate_limit = %v, want 50/10s", updated.RateLimit)
 	}
 
-	// A blank expression stores NULL — the update endpoint is a full replacement.
+	// 空白表达式存成 NULL：更新接口是整体替换。
 	blank := "   "
 	update.RateLimit = &blank
 	cleared, err := UpdateUpstream(ctx, db, created.ID, &update)
@@ -1131,7 +1122,7 @@ func TestUpstreamRateLimitRoundTrips(t *testing.T) {
 		t.Errorf("rate_limit = %q, want nil", *cleared.RateLimit)
 	}
 
-	// An invalid expression never reaches storage.
+	// 无效的表达式不会存进库。
 	invalid := "not-a-rate"
 	update.RateLimit = &invalid
 	if _, err := UpdateUpstream(ctx, db, created.ID, &update); err == nil {
@@ -1148,7 +1139,7 @@ func TestDeletingAGroupRehomesTheChannelsItWasTheLastGroupOf(t *testing.T) {
 		t.Fatalf("create group: %v", err)
 	}
 
-	// One channel serves only the doomed group; the other also serves default.
+	// 一个渠道只属于要删的分组，另一个还属于默认分组。
 	only := models.DefaultUpstreamIn()
 	only.Name = "only-in-team-a"
 	only.BaseURL = "https://api.example.com"
@@ -1171,8 +1162,8 @@ func TestDeletingAGroupRehomesTheChannelsItWasTheLastGroupOf(t *testing.T) {
 		t.Fatalf("delete group: %v", err)
 	}
 
-	// The cascade alone left this channel in no group at all: still enabled,
-	// still listed, and reachable by no token in the system.
+	// 以前只靠级联删除，这个渠道就不属于任何分组了：仍然启用，仍在列表里，
+	// 却没有一个令牌到得了它。
 	groups, err := ListUpstreamGroupIDs(ctx, db, onlyCreated.ID)
 	if err != nil {
 		t.Fatalf("list groups: %v", err)
@@ -1181,7 +1172,7 @@ func TestDeletingAGroupRehomesTheChannelsItWasTheLastGroupOf(t *testing.T) {
 		t.Errorf("channel groups = %v, want the default group", groups)
 	}
 
-	// A channel that had somewhere else to go is left where it was.
+	// 还有别的分组的渠道，原来在哪就留在哪。
 	sharedGroups, err := ListUpstreamGroupIDs(ctx, db, sharedCreated.ID)
 	if err != nil {
 		t.Fatalf("list shared groups: %v", err)
@@ -1219,17 +1210,15 @@ func TestCreatingATokenRejectsAGroupThatDoesNotExist(t *testing.T) {
 }
 
 func TestTokenPreviewNeverShowsMostOfAShortToken(t *testing.T) {
-	// A generated token is 32 characters and still shows eight, which is what
-	// tells two credentials apart in a list.
+	// 生成的令牌有 32 个字符，仍然露出前八个，列表里靠这几个字符分清两个凭证。
 	if preview := TokenPreview("abcdefghijklmnopqrstuvwxyz012345"); preview != "abcdefgh…" {
 		t.Errorf("preview = %q, want the first eight characters", preview)
 	}
 
-	// A custom one can be much shorter, and half of a short token is most of
-	// it: nine characters used to reveal eight of them.
+	// 自定义的令牌可能短得多，露一半就差不多全露了：九个字符的令牌以前会露出八个。
 	for _, token := range []string{"a", "abcd", "abcdefgh", "abcdefghi", "abcdefghijklmnop"} {
 		preview := TokenPreview(token)
-		shown := len([]rune(preview)) - 1 // the ellipsis
+		shown := len([]rune(preview)) - 1 // 去掉省略号
 		if shown*4 > len([]rune(token)) {
 			t.Errorf("preview of a %d-character token showed %d of them",
 				len([]rune(token)), shown)
@@ -1240,9 +1229,8 @@ func TestTokenPreviewNeverShowsMostOfAShortToken(t *testing.T) {
 func TestInitSurvivesAGroupsTableThatAlreadyUsesTheDefaultSlot(t *testing.T) {
 	ctx := context.Background()
 
-	// Either unique column can be the one already taken, and Init has to start
-	// the service either way — it is the only thing that could let an operator
-	// in to fix the row.
+	// 两个唯一列都可能已被占用，哪种情况 Init 都得让服务启动：服务起不来，
+	// 管理员就没法进去修这一行。
 	for name, occupy := range map[string]string{
 		"id 1 belongs to another group": `INSERT INTO groups (id, name, description)
              VALUES (1, 'not-default', '')`,

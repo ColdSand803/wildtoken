@@ -15,8 +15,8 @@ func validUpstreamIn() UpstreamIn {
 	return input
 }
 
-// The proxy looks a request's effort up in lower case, so a table written with
-// any other casing has to be normalized on the way in or it never matches.
+// 代理按小写查找请求的思考强度，所以用其他大小写写成的表必须在存入时规整，否则
+// 永远匹配不上。
 func TestValidateNormalizesEffortMappingKeys(t *testing.T) {
 	input := validUpstreamIn()
 	input.EffortMappings = map[string]string{"  MAX  ": "  xhigh  "}
@@ -29,8 +29,7 @@ func TestValidateNormalizesEffortMappingKeys(t *testing.T) {
 	}
 }
 
-// The console posts the whole table on every save, so a row the operator has
-// only half typed must not refuse the rest of the form.
+// 控制台每次保存都提交整张表，不能因为管理员有一行只填了一半，就拒绝表单的其余部分。
 func TestValidateDropsHalfWrittenEffortMappings(t *testing.T) {
 	input := validUpstreamIn()
 	input.EffortMappings = map[string]string{"max": "xhigh", "high": "", "": "low"}
@@ -69,9 +68,8 @@ func TestValidateRejectsUnusableEffortMappings(t *testing.T) {
 	}
 }
 
-// Every field of a replacing update is either required or has a meaning when
-// left out. A field added to the struct and to neither list would be filled
-// with a default on every PUT that predates it.
+// 整体替换的更新里，每个字段要么必填，要么缺失时有明确含义。结构体新增了字段却
+// 没放进任何一个列表的话，早于它的 PUT 请求每次都会把它填成默认值。
 func TestEveryUpdateFieldIsClassified(t *testing.T) {
 	var fields []string
 	var collect func(reflect.Type)
@@ -98,7 +96,7 @@ func TestEveryUpdateFieldIsClassified(t *testing.T) {
 	}
 }
 
-// jsonFields lists a struct's json names, embedded structs flattened.
+// jsonFields 列出结构体的 json 字段名，内嵌结构体会摊平。
 func jsonFields(kind reflect.Type) []string {
 	var fields []string
 	for i := range kind.NumField() {
@@ -115,8 +113,7 @@ func jsonFields(kind reflect.Type) []string {
 	return fields
 }
 
-// Every field of a token edit is either required or has a meaning when left
-// out, for the same reason as a channel's.
+// 令牌编辑的每个字段要么必填，要么缺失时有明确含义，原因与渠道相同。
 func TestEveryTokenUpdateFieldIsClassified(t *testing.T) {
 	fields := jsonFields(reflect.TypeFor[APITokenUpdateIn]())
 	classified := slices.Concat(tokenUpdateRequired, tokenUpdateOptional)

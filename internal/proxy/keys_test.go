@@ -43,7 +43,7 @@ func TestARefusedKeyIsNeverPickedAgainForTheRequest(t *testing.T) {
 	}
 }
 
-// A key sitting out is used only when every other is too.
+// 冷却中的 Key，只有其他 Key 也都在冷却时才会用。
 func TestAKeySittingOutComesLast(t *testing.T) {
 	picker := NewKeyPicker()
 	picker.Bench(1, 0)

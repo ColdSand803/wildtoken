@@ -77,13 +77,13 @@ func TestDailyUsageFoldsHoursIntoTheReadersDays(t *testing.T) {
 	database := memoryDB(t)
 	ctx := context.Background()
 
-	// One request in each hour, and the hour's position as its token count.
+	// 每个小时一个请求，token 数由该小时的位次决定（1 << i）。
 	tally := UsageTally{}
 	for i, at := range []string{
-		"2026-11-03 15:00", // 23:00 in +08, 10:00 in -05
-		"2026-11-03 16:00", // 00:00 in +08
-		"2026-11-04 03:00", // 22:00 in -05
-		"2026-11-04 05:00", // 00:00 in -05
+		"2026-11-03 15:00", // +08 的 23:00，-05 的 10:00
+		"2026-11-03 16:00", // +08 的 00:00
+		"2026-11-04 03:00", // -05 的 22:00
+		"2026-11-04 05:00", // -05 的 00:00
 	} {
 		tally.Add(utc(at), int32p(200), int32p(int32(1)<<i), false)
 	}
@@ -105,7 +105,7 @@ func TestDailyUsageFoldsHoursIntoTheReadersDays(t *testing.T) {
 			{Day: "2026-11-03", Requests: 3, TotalTokens: 1 + 2 + 4},
 			{Day: "2026-11-04", Requests: 1, TotalTokens: 8},
 		}},
-		// Midnight of 11-04 in +08 is 16:00 UTC on 11-03.
+		// +08 的 11-04 零点，是 UTC 的 11-03 16:00。
 		{"since the reader's midnight", "2026-11-03 16:00", 8 * 3600, []DailyUsageOut{
 			{Day: "2026-11-04", Requests: 3, TotalTokens: 2 + 4 + 8},
 		}},
@@ -138,8 +138,7 @@ func TestDailyUsageOfAnEmptyTableIsAnEmptyList(t *testing.T) {
 	}
 }
 
-// An upgraded database starts with the history its logs still hold, and a
-// restart does not count it twice.
+// 升级后的库，要从日志里还留着的历史起算，重启也不会重复计数。
 func TestUsageHourlyIsFilledOnceFromTheLogsOnDisk(t *testing.T) {
 	database := memoryDB(t)
 	ctx := context.Background()

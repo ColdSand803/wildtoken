@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// A PNG header is enough for the extension sniff; the bytes after it are filler.
+// PNG 文件头就足以识别扩展名，后面的字节只是填充。
 var pngBytes = append([]byte("\x89PNG\r\n\x1a\n"), bytes.Repeat([]byte{7}, 64)...)
 var pngBase64 = base64.StdEncoding.EncodeToString(pngBytes)
 
@@ -26,7 +26,7 @@ func testStore(t *testing.T, enabled bool) *Store {
 	return store
 }
 
-// savedFile resolves a marker URL back to the file it names.
+// savedFile 由标记里的 URL 找回它指向的文件。
 func savedFile(t *testing.T, store *Store, url string) []byte {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(store.dir, strings.TrimPrefix(url, URLPrefix)))
@@ -49,7 +49,7 @@ func TestRewriteSavesJSONImagesAndLeavesTheRestAlone(t *testing.T) {
 	if !bytes.Equal(savedFile(t, store, match[1]), pngBytes) {
 		t.Error("saved file differs from the decoded image")
 	}
-	// Numbers keep their written form and HTML stays unescaped.
+	// 数字保持原来的写法，HTML 不转义。
 	for _, want := range []string{`"created":1790149989`, `"revised_prompt":"a <cat>"`} {
 		if !strings.Contains(rewritten, want) {
 			t.Errorf("rewritten body lost %s: %s", want, rewritten)
@@ -114,7 +114,7 @@ func writeAged(t *testing.T, path string, size int, age time.Duration) {
 	os.Chtimes(path, stamp, stamp)
 }
 
-// storedFileName is a name in the shape save writes.
+// storedFileName 返回与 save 所写格式相同的文件名。
 func storedFileName(digit string) string {
 	return strings.Repeat(digit, 32) + ".png"
 }
@@ -142,14 +142,14 @@ func TestEnforceDeletesOldestFirstAndDropsEmptyDays(t *testing.T) {
 		t.Error("an emptied date directory was left behind")
 	}
 
-	// A cap of zero empties the directory.
+	// 上限为 0 时清空目录。
 	if removed, _, _ := store.Enforce(0); removed != 1 {
 		t.Errorf("cap 0 removed %d files, want 1", removed)
 	}
 }
 
-// The directory is whatever the operator configured. Pointed at one that also
-// holds the database, the cap must not delete it and the route must not serve it.
+// 目录由管理员任意配置。指向同时放着数据库的目录时，容量上限不能删掉数据库，
+// 路由也不能把它给出去。
 func TestEnforceAndHandlerLeaveForeignFilesAlone(t *testing.T) {
 	store := testStore(t, true)
 	database := filepath.Join(store.dir, "wildtoken.db")
@@ -217,9 +217,8 @@ func TestHandlerServesImagesButNoListingsOrPartialFiles(t *testing.T) {
 	}
 }
 
-// Content save could not recognise is stored as .bin. Sniffed, HTML there was
-// served as text/html from the console's origin; it is now a sandboxed
-// download.
+// save 认不出的内容存成 .bin。以前靠嗅探，里面的 HTML 会以 text/html 从控制台的
+// 源发出；现在改为带 sandbox 的下载。
 func TestUnrecognisedContentIsServedAsASandboxedDownload(t *testing.T) {
 	store := testStore(t, true)
 	html := base64.StdEncoding.EncodeToString([]byte("<html><script>alert(1)</script></html>"))

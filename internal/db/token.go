@@ -18,23 +18,20 @@ import (
 const tokenPreviewChars = 8
 
 const (
-	// apiTokenPrefix follows the convention downstream clients already expect
-	// from OpenAI-shaped keys, so a wildtoken value can be pasted anywhere one
-	// of those is accepted.
+	// apiTokenPrefix 沿用 OpenAI 式 Key 的惯例，下游客户端本来就认这种格式，能
+	// 填那类 Key 的地方都能直接粘贴 wildtoken 的令牌。
 	apiTokenPrefix      = "sk-"
 	apiTokenRandomChars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 	apiTokenRandomLen   = 32
-	// apiTokenRandomCutoff is the largest multiple of the alphabet size that
-	// still fits in a byte; see GenerateAPIToken for why it matters.
+	// apiTokenRandomCutoff 取字符表长度的倍数中一个字节放得下的最大值，作用见
+	// GenerateAPIToken。
 	apiTokenRandomCutoff = byte(256 - 256%len(apiTokenRandomChars))
 )
 
-// tokenColumns lists every column of a token row, in the order APITokenRow
-// declares them.
+// tokenColumns 列出令牌行的所有列，顺序与 APITokenRow 的声明一致。
 //
-// token_plain is folded to an empty string here rather than carried as a NULL:
-// a row created before plaintext was stored has no recoverable value, and the
-// console reads the empty string as "cannot be copied".
+// token_plain 在这里折成空串，不把 NULL 带出去：开始存明文之前建的行没有可
+// 还原的值，控制台把空串读作「无法复制」。
 const tokenColumns = `t.id, t.name, t.description, t.token_preview,
     COALESCE(t.token_plain, ''), t.enabled,
     t.expires_at, t.created_at, t.updated_at,
@@ -43,16 +40,14 @@ const tokenColumns = `t.id, t.name, t.description, t.token_preview,
     COALESCE(t.used_tokens, 0), t.limit_tokens, t.rate_limit,
     COALESCE(t.allowed_models, '[]')`
 
-// tokenFrom is the FROM clause matching tokenColumns.
+// tokenFrom 是与 tokenColumns 配套的 FROM 子句。
 const tokenFrom = " FROM api_tokens AS t"
 
-// GenerateAPIToken mints a fresh downstream token.
+// GenerateAPIToken 生成一个新的下游令牌。
 //
-// The random half is drawn by rejection sampling rather than by folding each
-// byte with a plain modulo: 256 is not a multiple of the 62-character alphabet,
-// so a modulo would hand the first eight characters extra weight and shave
-// entropy off every token. Bytes landing above the last whole multiple are
-// discarded instead, which costs a reroll on roughly 3% of draws.
+// 随机部分用拒绝采样，不直接对每个字节取模：字符表有 62 个字符，256 不是它的
+// 倍数，取模会让前八个字符出现得偏多，每个令牌的熵都少一点。落在最后一个整倍数
+// 以上的字节直接丢弃，代价是约 3% 的抽取要重来。
 func GenerateAPIToken() (string, error) {
 	random := make([]byte, 0, apiTokenRandomLen)
 	buffer := make([]byte, apiTokenRandomLen)
@@ -73,26 +68,22 @@ func GenerateAPIToken() (string, error) {
 	return apiTokenPrefix + string(random), nil
 }
 
-// TokenDigest is the form authentication matches against, and the only form
-// every token row is guaranteed to carry. Rows issued since the console gained
-// a copy button also keep the plaintext in `token_plain`, but nothing on the
-// request path reads it.
+// TokenDigest 是鉴权时比对的形式，也是唯一保证每个令牌行都有的形式。控制台有了
+// 复制按钮之后签发的行，在 `token_plain` 里还留着明文，但请求路径上没有地方读它。
 func TokenDigest(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
 }
 
-// TokenPreview renders the console hint, never revealing a short token in full.
+// TokenPreview 生成控制台显示的令牌提示，短令牌也不会整个露出来。
 func TokenPreview(token string) string {
 	runes := []rune(token)
 	visible := len(runes) / 2
 	if len(runes) > tokenPreviewChars {
 		visible = tokenPreviewChars
 	}
-	// Half of a short token is most of it: the previous rule showed eight of a
-	// nine-character value. A preview exists to tell two credentials apart in a
-	// list, which a few characters do, so it never shows more than a quarter of
-	// a short one.
+	// 短令牌的一半就是它的大部分：以前的规则会把九个字符的值露出八个。预览只是
+	// 为了在列表里分清两个凭证，几个字符就够，所以短令牌最多露出四分之一。
 	if quarter := len(runes) / 4; visible > quarter {
 		visible = quarter
 	}
@@ -146,9 +137,8 @@ func tokenOut(row models.APITokenRow, groupName string) models.APITokenOut {
 	}
 }
 
-// decodeAllowedModels reads the stored array. A malformed value, only possible
-// through an out-of-band edit, reads as unrestricted — the same verdict the
-// auth middleware reaches — so the console shows what the proxy enforces.
+// decodeAllowedModels 读取存着的数组。格式不对的值只可能来自绕过服务改库，按不
+// 限制处理，与鉴权中间件的判断相同，所以控制台显示的就是代理实际执行的。
 func decodeAllowedModels(raw string) []string {
 	var allowed []string
 	if err := json.Unmarshal([]byte(raw), &allowed); err != nil || allowed == nil {
@@ -157,7 +147,7 @@ func decodeAllowedModels(raw string) []string {
 	return allowed
 }
 
-// encodeAllowedModels renders a normalized list for storage.
+// encodeAllowedModels 把规范化后的列表编码成存储形式。
 func encodeAllowedModels(allowed []string) (string, error) {
 	if allowed == nil {
 		allowed = []string{}
@@ -169,13 +159,11 @@ func encodeAllowedModels(allowed []string) (string, error) {
 	return string(encoded), nil
 }
 
-// rejectPastExpiry refuses an expiry that has already passed.
+// rejectPastExpiry 拒绝已经过去的到期时间。
 //
-// Compared as text rather than as parsed instants: expires_at and SQLite's
-// datetime('now') share one fixed-width UTC shape, so this reaches the same
-// verdict as the authentication SQL in the auth middleware. Parsing here instead
-// would open a window where the console accepts an expiry the proxy already
-// treats as dead.
+// 按文本比较，不解析成时间点：expires_at 和 SQLite 的 datetime('now') 是同一种
+// 定长 UTC 格式，所以结论与鉴权中间件里的 SQL 一致。这里若改成解析，就会留出
+// 一个空档：控制台接受了代理已经当作过期的时间。
 func rejectPastExpiry(expiresAt *string) error {
 	if expiresAt == nil {
 		return nil
@@ -187,15 +175,12 @@ func rejectPastExpiry(expiresAt *string) error {
 	return nil
 }
 
-// MigrateLegacyTokenStorage brings a token table up to the current column set
-// in one transaction.
+// MigrateLegacyTokenStorage 在一个事务里把令牌表补齐到当前的列。
 //
-// The legacy `token` column is retained because its NOT NULL/UNIQUE constraints
-// are part of deployed databases. Its values are overwritten with the same
-// SHA-256 digest stored in `token_hash`, so nothing readable survives the commit
-// in that column — which is exactly why the plaintext the console copies lives
-// in `token_plain` instead. Reusing `token` for it would work until the next
-// startup, when the cleanup below would overwrite it with the digest again.
+// 旧的 `token` 列保留，因为部署出去的库里已经有它的 NOT NULL/UNIQUE 约束。它的
+// 值改写成与 `token_hash` 相同的 SHA-256 摘要，提交后这一列里没有任何可读的
+// 内容，正因如此，控制台复制用的明文另放在 `token_plain`。借用 `token` 的话只能
+// 撑到下次启动，下面的清理会再次用摘要覆盖它。
 func MigrateLegacyTokenStorage(ctx context.Context, db *sql.DB) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -226,8 +211,8 @@ func MigrateLegacyTokenStorage(ctx context.Context, db *sql.DB) error {
 			return err
 		}
 	}
-	// Nullable and undefaulted: existing rows have no plaintext to backfill, and
-	// NULL says that honestly where '' would read as an empty credential.
+	// 允许 NULL，不设默认值：已有的行没有明文可以回填，NULL 如实说明了这一点，
+	// '' 则会读成空凭证。
 	if !hasTokenPlain {
 		if _, err := tx.ExecContext(ctx,
 			"ALTER TABLE api_tokens ADD COLUMN token_plain TEXT"); err != nil {
@@ -235,11 +220,9 @@ func MigrateLegacyTokenStorage(ctx context.Context, db *sql.DB) error {
 		}
 	}
 
-	// Driven by the rows that actually need repair rather than by whether the
-	// column had to be added. The two agree only on a first migration: a
-	// database whose column already exists but whose rows were left without a
-	// digest — added by hand, restored from a partial copy — never reached the
-	// repair and failed the check below on every start, with no way out.
+	// 看的是有没有行需要修复，不是这一列是否刚加上。两者只在第一次迁移时一致：
+	// 如果列已存在而行里没有摘要（手工加的列，或从残缺的副本恢复），以前走不到
+	// 修复，每次启动都过不了下面的检查，没有出路。
 	missingHashes, err := countMissingTokenHashes(ctx, tx)
 	if err != nil {
 		return err
@@ -256,8 +239,7 @@ func MigrateLegacyTokenStorage(ctx context.Context, db *sql.DB) error {
 		return errors.New("api_tokens contains rows without a token digest")
 	}
 
-	// Clear compatibility-column plaintext after every startup. This is also a
-	// repair guard for databases whose legacy column was modified out of band.
+	// 每次启动都清掉兼容列里的明文。有人绕过服务改过旧列的库，也由这一步修复。
 	if _, err := tx.ExecContext(ctx,
 		"UPDATE api_tokens SET token = token_hash WHERE token <> token_hash"); err != nil {
 		return err
@@ -289,7 +271,7 @@ func tableColumns(ctx context.Context, tx *sql.Tx, table string) (map[string]boo
 	return columns, rows.Err()
 }
 
-// countMissingTokenHashes reports how many rows still lack a digest.
+// countMissingTokenHashes 返回还缺摘要的行数。
 func countMissingTokenHashes(ctx context.Context, tx *sql.Tx) (int64, error) {
 	var missing int64
 	err := tx.QueryRowContext(ctx,
@@ -297,11 +279,11 @@ func countMissingTokenHashes(ctx context.Context, tx *sql.Tx) (int64, error) {
 	return missing, err
 }
 
-// hashLegacyPlaintextTokens replaces every plaintext value with its digest,
-// using a collision-free marker for the legacy UNIQUE column.
+// hashLegacyPlaintextTokens 把每个明文值换成它的摘要，旧的 UNIQUE 列则填上不会
+// 冲突的标记。
 //
-// Only rows without a digest hold plaintext. A migrated row's token column
-// holds its digest, and hashing that again broke every such token at once.
+// 只有缺摘要的行里才是明文。迁移过的行，token 列存的已经是摘要，以前对它再取
+// 一次摘要，这类令牌一下子全部失效。
 func hashLegacyPlaintextTokens(ctx context.Context, tx *sql.Tx) error {
 	rows, err := tx.QueryContext(ctx,
 		"SELECT id, token FROM api_tokens WHERE token_hash IS NULL ORDER BY id")
@@ -374,8 +356,8 @@ func ListTokens(ctx context.Context, db *sql.DB) ([]models.APITokenOut, error) {
 	return tokens, nil
 }
 
-// GetToken returns ok=false when no row carries the id. It takes a Queryer so an
-// edit can read the row it is about to rewrite from inside its own transaction.
+// GetToken 在没有这个 id 的行时返回 ok=false。参数是 Queryer，编辑时可以在
+// 自己的事务里读到即将改写的行。
 func GetToken(ctx context.Context, db Queryer, id int64) (models.APITokenOut, bool, error) {
 	row := db.QueryRowContext(ctx, "SELECT "+tokenColumns+tokenFrom+" WHERE t.id = ?", id)
 	entry, groupName, err := scanTokenRow(row)
@@ -438,12 +420,10 @@ func CreateToken(ctx context.Context, db *sql.DB, input *models.APITokenIn) (mod
 	}
 	defer tx.Rollback()
 
-	// The group is checked inside the transaction that writes the reference to
-	// it. api_tokens.group_id carries no foreign key, so nothing but this
-	// ordering stops a group deleted between the check and the insert from
-	// leaving a token pointing at one that no longer exists — a token that then
-	// authenticates but reaches no channel at all, with nothing in the console
-	// to say why. UpdateToken already reads it this way.
+	// 分组在写入引用的同一个事务里检查。api_tokens.group_id 没有外键，分组若在
+	// 检查和插入之间删除，令牌就会指向不存在的分组，只有这个顺序能防住。那样的
+	// 令牌能通过鉴权，却用不了任何渠道，控制台上也看不出原因。UpdateToken 原本
+	// 就是这样读的。
 	groupID, err := resolveTokenGroup(ctx, tx, input.GroupID)
 	if err != nil {
 		return models.APITokenCreatedOut{}, err
@@ -463,9 +443,8 @@ func CreateToken(ctx context.Context, db *sql.DB, input *models.APITokenIn) (mod
 		return models.APITokenCreatedOut{}, apperr.Database(err)
 	}
 
-	// Read back inside the transaction: it describes the row this insert made,
-	// where a read after the commit could pick up a later edit and report it as
-	// this one's result.
+	// 在事务里回读，得到的就是这次插入的行；提交之后再读，可能读到后来的编辑，
+	// 却当成这次的结果返回。
 	created, ok, err := GetToken(ctx, tx, id)
 	if err != nil {
 		return models.APITokenCreatedOut{}, err
@@ -496,10 +475,10 @@ func CreateToken(ctx context.Context, db *sql.DB, input *models.APITokenIn) (mod
 	}, nil
 }
 
-// resolveTokenGroup validates a requested group, defaulting when absent.
+// resolveTokenGroup 校验请求指定的分组，没指定就用默认分组。
 //
-// A token must always name a group that exists: with no group it would reach no
-// channel, which reads as a routing bug rather than a configuration choice.
+// 令牌必须始终指向一个存在的分组：没有分组就用不了任何渠道，看上去像路由出错，
+// 而不是有意这样配置。
 func resolveTokenGroup(ctx context.Context, db Queryer, requested *int64) (int64, error) {
 	groupID := models.DefaultGroupID
 	if requested != nil && *requested > 0 {
@@ -515,15 +494,12 @@ func resolveTokenGroup(ctx context.Context, db Queryer, requested *int64) (int64
 	return groupID, nil
 }
 
-// UpdateToken applies a console edit, replacing the credential itself when the
-// payload carries a new one.
+// UpdateToken 应用控制台的编辑，载荷里带了新的令牌值时，连凭证本身一起替换。
 //
-// Everything from reading the row to reading it back runs in one transaction.
-// The token value is the reason: deciding whether a requested value is free and
-// then claiming it are only sound as one step, and outside a transaction another
-// edit could take the value in between. The write lock is held from BEGIN (see
-// db.SQLiteTxLock), so a concurrent edit waits and then observes the committed
-// state rather than racing this one.
+// 从读出这一行到最后回读，都在一个事务里。原因在令牌值：判断某个值是否空闲、再
+// 占用它，必须一步完成才可靠，不在事务里，中间就可能被另一次编辑抢走。写锁从
+// BEGIN 起就持有（见 db.SQLiteTxLock），并发的编辑会先等待，再看到提交后的状态，
+// 不会与这次形成竞态。
 func UpdateToken(ctx context.Context, db *sql.DB, id int64, input *models.APITokenUpdateIn) (models.APITokenOut, error) {
 	if err := input.Validate(); err != nil {
 		return models.APITokenOut{}, apperr.BadRequest(err.Error())
@@ -547,9 +523,8 @@ func UpdateToken(ctx context.Context, db *sql.DB, id int64, input *models.APITok
 		return models.APITokenOut{}, apperr.NotFound("token not found")
 	}
 
-	// Only a changed expiry has to be in the future. Editing a token that has
-	// already lapsed sends its own past expiry back unchanged, and rejecting
-	// that would make renaming an expired token impossible without renewing it.
+	// 只有改动过的到期时间才必须在将来。编辑已过期的令牌时，它过去的到期时间会
+	// 原样传回来，若连这也拒绝，过期的令牌不续期就没法改名。
 	if !equalOptionalString(expiresAt, existing.ExpiresAt) {
 		if err := rejectPastExpiry(expiresAt); err != nil {
 			return models.APITokenOut{}, err
@@ -594,9 +569,8 @@ func UpdateToken(ctx context.Context, db *sql.DB, id int64, input *models.APITok
 		args = append(args, boolToInt64(*input.Enabled))
 	}
 	if replacement != "" {
-		// The same four columns CreateToken writes, kept in step: the legacy
-		// `token` column takes the digest because the startup migration
-		// overwrites it from token_hash anyway.
+		// 与 CreateToken 写的是同样四列，保持同步：旧的 `token` 列写摘要，因为
+		// 启动时的迁移反正会用 token_hash 覆盖它。
 		digest := TokenDigest(replacement)
 		sealed, err := sealSecret(replacement)
 		if err != nil {
@@ -609,19 +583,16 @@ func UpdateToken(ctx context.Context, db *sql.DB, id int64, input *models.APITok
 	args = append(args, id)
 
 	if _, err := tx.ExecContext(ctx, query, args...); err != nil {
-		// The transaction closes the window against another edit, but the table's
-		// UNIQUE constraints remain the authority: they also cover the name, and
-		// they are what a value inserted by a path this store does not see would
-		// collide with.
+		// 事务挡住了另一次编辑趁隙占用，但最终仍以表的 UNIQUE 约束为准：名称也
+		// 归它们管；经别的途径插入、这里看不到的值，也是与它们冲突。
 		if IsUniqueViolation(err) {
 			return models.APITokenOut{}, apperr.BadRequest("token name or value already exists")
 		}
 		return models.APITokenOut{}, apperr.Database(err)
 	}
 
-	// Read back inside the transaction: it describes the row this edit produced,
-	// where a read after the commit could pick up the next edit's work and report
-	// it as this one's result.
+	// 在事务里回读，得到的就是这次编辑后的行；提交之后再读，可能读到下一次编辑，
+	// 却当成这次的结果返回。
 	updated, err := reloadToken(ctx, tx, id)
 	if err != nil {
 		return models.APITokenOut{}, err
@@ -632,30 +603,24 @@ func UpdateToken(ctx context.Context, db *sql.DB, id int64, input *models.APITok
 	return updated, nil
 }
 
-// plannedTokenReplacement returns the credential this edit should store, or ""
-// when the current one stays.
+// plannedTokenReplacement 返回这次编辑要存入的凭证；沿用现有的则返回 ""。
 //
-// The console sends the token back on every save, so "unchanged" is the normal
-// case and must not be treated as an edit: rewriting the row would churn the
-// digest and make a token collide with its own unique index. A real change needs
-// no invalidation beyond the write — authentication resolves token_hash on every
-// request with nothing cached in front of it (see the lookup in the auth
-// middleware), so the old value stops working the moment this commits.
+// 控制台每次保存都会把令牌传回来，「没改」才是常态，不能当成编辑：重写这一行会
+// 白白改动摘要，还会让令牌与自己的唯一索引冲突。真改了值，除了写入也不用另做
+// 失效处理：鉴权每个请求都查 token_hash，前面没有缓存（见鉴权中间件里的查询），
+// 事务一提交旧值就失效。
 //
-// It takes a Queryer because the occupancy check below is only meaningful in the
-// same transaction as the write that acts on it.
+// 参数是 Queryer，因为下面的占用检查只有和随后的写入在同一个事务里才有意义。
 func plannedTokenReplacement(ctx context.Context, db Queryer, id int64,
 	existing models.APITokenOut, input *models.APITokenUpdateIn) (string, error) {
-	// The value itself was already judged by input.Validate above, under the
-	// same rules creation applies.
+	// 值本身已在前面由 input.Validate 检查过，规则与创建时相同。
 	requested := input.RequestedToken()
 	if requested == "" || requested == existing.Token {
 		return "", nil
 	}
 
-	// Rows are matched by digest rather than by plaintext: a row that predates
-	// plaintext storage has none, and it still owns the value. Excluding this
-	// row keeps a re-submitted value from colliding with itself.
+	// 按摘要匹配行，不按明文：开始存明文之前建的行没有明文，但那个值仍归它所有。
+	// 排除本行，重新提交的值才不会与自己冲突。
 	var taken int64
 	err := db.QueryRowContext(ctx,
 		"SELECT COUNT(*) FROM api_tokens WHERE token_hash = ? AND id <> ?",
@@ -691,7 +656,7 @@ func reloadToken(ctx context.Context, db Queryer, id int64) (models.APITokenOut,
 }
 
 func DeleteToken(ctx context.Context, db *sql.DB, id int64) (bool, error) {
-	// Finished even if the caller leaves, as DeleteUpstream is.
+	// 与 DeleteUpstream 一样，调用方离开也要做完。
 	ctx = context.WithoutCancel(ctx)
 	if err := detachLogs(ctx, db, "downstream_token_id", id); err != nil {
 		return false, err
@@ -706,8 +671,8 @@ func equalOptionalString(left, right *string) bool {
 	return *left == *right
 }
 
-// ResetTokenUsage clears a token's running total, so an operator can hand the
-// same credential a fresh budget without reissuing it.
+// ResetTokenUsage 把令牌的累计用量清零，管理员不用重新签发，就能给同一个凭证
+// 一份新的额度。
 func ResetTokenUsage(ctx context.Context, db *sql.DB, id int64) (models.APITokenOut, error) {
 	result, err := db.ExecContext(ctx,
 		"UPDATE api_tokens SET used_tokens = 0, updated_at = datetime('now') WHERE id = ?", id)

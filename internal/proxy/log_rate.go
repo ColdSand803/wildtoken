@@ -17,7 +17,7 @@ func (w *logRateWindow) advance(ctx context.Context, database *sql.DB, now int64
 	records []persistedLogRecord) (db.RecentLogRate, error) {
 	cutoff := now - 60
 	if w.buckets == nil || now < w.at {
-		// The current batch has committed, so the seed already counts it.
+		// 当前这批已经提交，从库里读的初值已经算上它。
 		var err error
 		w.buckets, err = db.RecentLogRateBuckets(ctx, database, time.Unix(cutoff, 0))
 		if err != nil {

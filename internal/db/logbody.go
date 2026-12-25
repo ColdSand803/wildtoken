@@ -16,8 +16,8 @@ import (
 )
 
 const (
-	// lookupBatchSize bounds the ids or hashes one IN list carries, well under
-	// SQLite's limit on bound parameters.
+	// lookupBatchSize 限制一个 IN 列表带多少个 id 或哈希，远低于 SQLite 对绑定
+	// 参数个数的上限。
 	lookupBatchSize = 500
 	// collectBatchSize 是一个回收事务最多删几条，让写锁只短暂占用。
 	collectBatchSize = 1000
@@ -27,7 +27,7 @@ const (
 	collectBatchPause = 150 * time.Millisecond
 )
 
-// placeholders returns "?, ?, ?" for n parameters.
+// placeholders 返回 n 个参数的占位符，如 "?, ?, ?"。
 func placeholders(n int) string {
 	return strings.TrimSuffix(strings.Repeat("?, ", n), ", ")
 }
@@ -36,12 +36,11 @@ func valuesRows(columns, rows int) string {
 	return strings.TrimSuffix(strings.Repeat("("+placeholders(columns)+"), ", rows), ", ")
 }
 
-// PackNewChunks compresses the chunks of a batch that are not stored yet.
+// PackNewChunks 压缩一批里尚未入库的块。
 //
-// It runs before the write transaction, so the transaction only inserts bytes
-// that are ready rather than compressing while holding the write lock. The
-// lookup is only a hint: a chunk collected after it is compressed and stored
-// again inside the transaction, and one stored meanwhile is simply found.
+// 它在写事务之前运行，事务里只插入现成的字节，不用占着写锁压缩。这次查找只作
+// 参考：查过之后又回收掉的块，会在事务里压缩并重新存入；这期间别人存进去的，
+// 事务里直接就能查到。
 func PackNewChunks(ctx context.Context, q Queryer, chunks []*logbody.Chunk) error {
 	for start := 0; start < len(chunks); start += lookupBatchSize {
 		group := chunks[start:min(start+lookupBatchSize, len(chunks))]
@@ -76,9 +75,8 @@ func PackNewChunks(ctx context.Context, q Queryer, chunks []*logbody.Chunk) erro
 	return nil
 }
 
-// PayloadStore writes log snapshots inside one write transaction. It remembers
-// the ids it resolved, so the rows of a batch look each metadata value and
-// chunk up once.
+// PayloadStore 在一个写事务里写入日志快照。它记住已经查到的 id，同一批的各行对
+// 每份元数据、每个块都只查一次。
 type PayloadStore struct {
 	tx          *sql.Tx
 	metas       map[logbody.Hash]int64
@@ -98,15 +96,15 @@ func NewPayloadStore(tx *sql.Tx) *PayloadStore {
 	return &PayloadStore{tx: tx, metas: map[logbody.Hash]int64{}, chunks: map[logbody.Hash]int64{}}
 }
 
-// Close releases the statement the store prepared.
+// Close 释放 PayloadStore 预编译的语句。
 func (s *PayloadStore) Close() {
 	if s.insertChunk != nil {
 		s.insertChunk.Close()
 	}
 }
 
-// Store writes one log row's snapshots. cleared keeps only their metadata, as
-// for a row whose bodies the keep-count policy has already dropped.
+// Store 写入一行日志的快照。cleared 为 true 时只留元数据，用于正文早已按
+// 保留条数策略清掉的行。
 func (s *PayloadStore) Store(ctx context.Context, logID int64, p *logbody.Prepared, cleared bool) error {
 	if err := s.Stage(ctx, logID, p, cleared); err != nil {
 		return err
@@ -114,8 +112,8 @@ func (s *PayloadStore) Store(ctx context.Context, logID int64, p *logbody.Prepar
 	return s.Flush(ctx)
 }
 
-// Stage resolves the snapshot metadata and body chunks. Flush writes their
-// references together once the batch's log IDs are known.
+// Stage 查出快照元数据和正文块的 id，没有的先存入。等整批日志的 ID 都确定了，再
+// 由 Flush 一起写入引用。
 func (s *PayloadStore) Stage(ctx context.Context, logID int64, p *logbody.Prepared, cleared bool) error {
 	pending := pendingPayload{logID: logID, cleared: cleared}
 	present := false
@@ -148,7 +146,7 @@ func (s *PayloadStore) Stage(ctx context.Context, logID int64, p *logbody.Prepar
 	return nil
 }
 
-// Flush bulk-inserts the references staged in this transaction.
+// Flush 批量插入本事务里暂存的引用。
 func (s *PayloadStore) Flush(ctx context.Context) error {
 	const batchSize = 128
 	for start := 0; start < len(s.pending); start += batchSize {
@@ -182,7 +180,7 @@ func (s *PayloadStore) Flush(ctx context.Context) error {
 	return nil
 }
 
-// metaID finds or stores one metadata value.
+// metaID 查找一份元数据，没有就存入，返回它的 id。
 func (s *PayloadStore) metaID(ctx context.Context, hash logbody.Hash, meta []byte) (int64, error) {
 	if id, ok := s.metas[hash]; ok {
 		return id, nil
@@ -202,9 +200,8 @@ func (s *PayloadStore) metaID(ctx context.Context, hash logbody.Hash, meta []byt
 	return id, nil
 }
 
-// resolveChunks finds or stores every chunk of a row. Inside the transaction
-// the lookup is authoritative: a chunk the pre-transaction lookup saw may have
-// been collected since, and is stored again here.
+// resolveChunks 查找一行的每个块，没有就存入。事务里的查找才算数：事务前查到的
+// 块，这时可能已经回收，要在这里重新存入。
 func (s *PayloadStore) resolveChunks(ctx context.Context, p *logbody.Prepared) error {
 	var missing []*logbody.Chunk
 	queued := map[logbody.Hash]bool{}
@@ -256,7 +253,7 @@ func (s *PayloadStore) resolveChunks(ctx context.Context, p *logbody.Prepared) e
 			}
 			s.insertChunk = statement
 		}
-		// Packed already unless the lookup before the transaction found it.
+		// 除非事务前的查找发现它已在库里，否则早就压缩好了。
 		c.Pack()
 		var id int64
 		if err := s.insertChunk.QueryRowContext(ctx, c.Hash[:], len(c.Data), c.Codec, c.Packed).
@@ -268,7 +265,7 @@ func (s *PayloadStore) resolveChunks(ctx context.Context, p *logbody.Prepared) e
 	return nil
 }
 
-// storedBlob is a metadata value or a chunk as read back, not yet decoded.
+// storedBlob 是读出来的一份元数据或一个块，还没解码。
 type storedBlob struct {
 	hash  []byte
 	size  int
@@ -276,8 +273,8 @@ type storedBlob struct {
 	data  []byte
 }
 
-// decode inflates a stored value and checks it is the one that was stored.
-// Raw DEFLATE carries no checksum, so the content hash is what catches damage.
+// decode 解压存下的值，并核对它就是当初存的那份。裸 DEFLATE 不带校验和，要靠
+// 内容哈希发现损坏。
 func (b storedBlob) decode() ([]byte, error) {
 	data, err := logbody.Unpack(b.codec, b.data, b.size)
 	if err != nil {
@@ -289,12 +286,11 @@ func (b storedBlob) decode() ([]byte, error) {
 	return data, nil
 }
 
-// loadLogSnapshots reads and renders the given snapshots of one log row. found
-// is false when the log does not exist; a snapshot the row never had is nil.
+// loadLogSnapshots 读出一行日志里指定的快照，拼成 JSON。日志不存在时 found 为
+// false；这一行从来没有的快照为 nil。
 //
-// Everything is read in one snapshot of the database, so a body cleared and
-// collected meanwhile is seen either whole or not at all. The decoding happens
-// after that snapshot ends, so a large body does not hold a connection.
+// 所有内容都在数据库的同一个读快照里读取，正文即使在这期间清掉并回收，看到的也
+// 要么完整，要么没有。解码放在读快照结束之后，大正文不会占着连接。
 func loadLogSnapshots(ctx context.Context, database *sql.DB, logID int64,
 	slots ...int) (out [logbody.SlotCount]json.RawMessage, found bool, err error) {
 	tx, err := database.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -325,7 +321,7 @@ func loadLogSnapshots(ctx context.Context, database *sql.DB, logID int64,
 	var record logbody.Record
 	if encoded != nil && !bodiesCleared {
 		if record, err = logbody.DecodeRecord(encoded); err != nil {
-			// The bodies are lost, but their metadata still reads.
+			// 正文丢了，但元数据还能读。
 			slog.Warn("a stored log body record does not decode", "log_id", logID, "error", err)
 			bodiesCleared = true
 		}
@@ -380,7 +376,7 @@ func loadLogSnapshots(ctx context.Context, database *sql.DB, logID int64,
 	return out, true, nil
 }
 
-// readBlobs reads stored values by id from log_metas or log_chunks.
+// readBlobs 按 id 从 log_metas 或 log_chunks 读出存下的值。
 func readBlobs(ctx context.Context, q Queryer, table string, ids []int64) (map[int64]storedBlob, error) {
 	blobs := make(map[int64]storedBlob, len(ids))
 	unique := make([]any, 0, len(ids))
@@ -416,9 +412,8 @@ func readBlobs(ctx context.Context, q Queryer, table string, ids []int64) (map[i
 	return blobs, nil
 }
 
-// assembleBody rebuilds a slot's body from its chunks, or nil for a slot
-// without one. A missing or damaged chunk is an error rather than a gap: a body
-// with a hole in it would read as the real one.
+// assembleBody 用块拼回一个位置的正文，没有正文的位置返回 nil。缺块或块已损坏时
+// 报错，不留空缺：中间少了一截的正文，读起来会像真的一样。
 func assembleBody(slot *logbody.SlotBody, chunks map[int64]storedBlob) (*logbody.Body, error) {
 	switch slot.Kind {
 	case logbody.KindNone:

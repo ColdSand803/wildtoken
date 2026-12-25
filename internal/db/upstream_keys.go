@@ -12,19 +12,17 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/models"
 )
 
-// keyNameMaxLength bounds a key's name, which logs and the console show.
+// keyNameMaxLength 限制 Key 名称的长度，日志和控制台会显示这个名称。
 const keyNameMaxLength = 100
 
-// routableKeys keeps out a channel whose keys are all disabled, which has no
-// way left to sign in. One with no keys at all routes, signing in through its
-// headers.
+// routableKeys 排除所有 Key 都停用的渠道，它们已经没法鉴权。一把 Key 都没有的
+// 渠道照常参与路由，靠自己的请求头鉴权。
 const routableKeys = ` AND (EXISTS (SELECT 1 FROM upstream_keys k WHERE k.upstream_id = upstreams.id AND k.enabled = 1)
       OR NOT EXISTS (SELECT 1 FROM upstream_keys k WHERE k.upstream_id = upstreams.id))`
 
-// migrateUpstreamKeys turns each channel's single key into its first entry in
-// upstream_keys. It runs on every start and only touches channels with a key
-// and no entries, so a channel a pre-keys build added after a rollback comes
-// across too.
+// migrateUpstreamKeys 把每个渠道的单个 Key 转成它在 upstream_keys 里的第一条。
+// 每次启动都运行，只处理有 Key 而没有条目的渠道，所以回滚后由没有这张表的旧版本
+// 添加的渠道也能迁过来。
 func migrateUpstreamKeys(ctx context.Context, db *sql.DB) error {
 	_, err := db.ExecContext(ctx, `INSERT INTO upstream_keys (upstream_id, name, api_key, enabled)
         SELECT id, '', api_key, 1 FROM upstreams
@@ -34,8 +32,8 @@ func migrateUpstreamKeys(ctx context.Context, db *sql.DB) error {
 	return err
 }
 
-// ListEnabledUpstreamKeys returns every enabled key, opened, by channel and in
-// the id order rotation follows.
+// ListEnabledUpstreamKeys 返回各渠道启用的 Key，已解密，按 id 排序，轮换就按
+// 这个顺序。
 func ListEnabledUpstreamKeys(ctx context.Context, db *sql.DB) (map[int64][]models.UpstreamKey, error) {
 	keys, err := queryUpstreamKeys(ctx, db,
 		"SELECT id, upstream_id, name, api_key, enabled FROM upstream_keys WHERE enabled = 1 ORDER BY upstream_id, id")
@@ -49,7 +47,7 @@ func ListEnabledUpstreamKeys(ctx context.Context, db *sql.DB) (map[int64][]model
 	return byUpstream, nil
 }
 
-// ListUpstreamKeys describes a channel's keys, without their values.
+// ListUpstreamKeys 列出一个渠道的 Key，不带 Key 的值。
 func ListUpstreamKeys(ctx context.Context, db Queryer, upstreamID int64) ([]models.UpstreamKeyOut, error) {
 	rows, err := db.QueryContext(ctx,
 		"SELECT id, name, enabled FROM upstream_keys WHERE upstream_id = ? ORDER BY id", upstreamID)
@@ -72,17 +70,16 @@ func ListUpstreamKeys(ctx context.Context, db Queryer, upstreamID int64) ([]mode
 	return keys, nil
 }
 
-// ListUpstreamKeyValues returns a channel's keys, opened, enabled or not: what
-// an export with keys carries.
+// ListUpstreamKeyValues 返回一个渠道的全部 Key，已解密，不论是否启用；带 Key
+// 导出时用它。
 func ListUpstreamKeyValues(ctx context.Context, db Queryer, upstreamID int64) ([]models.UpstreamKey, error) {
 	return queryUpstreamKeys(ctx, db,
 		"SELECT id, upstream_id, name, api_key, enabled FROM upstream_keys WHERE upstream_id = ? ORDER BY id",
 		upstreamID)
 }
 
-// GetUpstreamKey returns one of a channel's keys, opened, enabled or not; id 0
-// asks for its first. ok is false when the channel has no such key — one of
-// another channel's included.
+// GetUpstreamKey 返回渠道的一把 Key，已解密，不论是否启用；id 为 0 时取第一把。
+// 渠道没有这把 Key 时 ok 为 false，它属于别的渠道也算没有。
 func GetUpstreamKey(ctx context.Context, db Queryer, upstreamID, keyID int64) (models.UpstreamKey, bool, error) {
 	query := "SELECT id, upstream_id, name, api_key, enabled FROM upstream_keys WHERE upstream_id = ?"
 	args := []any{upstreamID}
@@ -97,8 +94,8 @@ func GetUpstreamKey(ctx context.Context, db Queryer, upstreamID, keyID int64) (m
 	return keys[0], true, nil
 }
 
-// FirstEnabledUpstreamKey returns a channel's first enabled key, opened: the
-// one upstreams.api_key mirrors, which a probe naming no key signs in with.
+// FirstEnabledUpstreamKey 返回渠道第一把启用的 Key，已解密。upstreams.api_key
+// 存的就是它的副本，未指定 Key 的探测也用它鉴权。
 func FirstEnabledUpstreamKey(ctx context.Context, db Queryer, upstreamID int64) (models.UpstreamKey, bool, error) {
 	keys, err := queryUpstreamKeys(ctx, db, `SELECT id, upstream_id, name, api_key, enabled
         FROM upstream_keys WHERE upstream_id = ? AND enabled = 1 ORDER BY id LIMIT 1`, upstreamID)
@@ -133,15 +130,14 @@ func queryUpstreamKeys(ctx context.Context, db Queryer, query string, args ...an
 	return keys, nil
 }
 
-// replaceUpstreamKeys makes keys the channel's whole key list, inside the
-// transaction of the write that carries them:
+// replaceUpstreamKeys 把 keys 设为渠道的完整 Key 列表，与带来这份列表的写入在
+// 同一个事务里执行：
 //
-//   - a listed id keeps its key, renamed and switched as listed, its value
-//     replaced only when one is given;
-//   - id 0 adds a key, unless it is blank or repeats one the channel keeps;
-//   - a key not listed is deleted.
+//   - 列出的 id 保留对应的 Key，名称和启用状态按列表更新，给了新值才替换 Key 的值；
+//   - id 为 0 时新增一把，除非它是空白，或与渠道保留的某把重复；
+//   - 没列出的 Key 删除。
 //
-// Another channel's id is refused, so a stale form cannot move a key across.
+// 别的渠道的 id 一律拒绝，过时的表单就没法把 Key 挪到另一个渠道。
 func replaceUpstreamKeys(ctx context.Context, tx Queryer, upstreamID int64, keys []models.UpstreamKeyIn) error {
 	stored, err := queryUpstreamKeys(ctx, tx,
 		"SELECT id, upstream_id, name, api_key, enabled FROM upstream_keys WHERE upstream_id = ?", upstreamID)
@@ -179,7 +175,7 @@ func replaceUpstreamKeys(ctx context.Context, tx Queryer, upstreamID int64, keys
 		}
 	}
 
-	// A new key repeating one already kept would only double its turn.
+	// 新 Key 若与保留的某把重复，只会让它多轮到一次。
 	kept := map[string]bool{}
 	for _, key := range keys {
 		if key.ID != 0 {
@@ -215,7 +211,7 @@ func replaceUpstreamKeys(ctx context.Context, tx Queryer, upstreamID int64, keys
 	return syncKeyMirror(ctx, tx, upstreamID)
 }
 
-// keyValue is what a listed key will hold: the value given, else the stored.
+// keyValue 返回列出的 Key 最终的值：给了新值就用新值，否则用已存的。
 func keyValue(key models.UpstreamKeyIn, stored string) string {
 	if value := strings.TrimSpace(key.APIKey); value != "" {
 		return value
@@ -240,9 +236,8 @@ func updateUpstreamKey(ctx context.Context, tx Queryer, id int64, name string, e
 	return nil
 }
 
-// setLegacyKey is the older single-key write: it replaces the value of the
-// channel's first key, or adds one when there is none. A blank value changes
-// nothing; clearing keys is clear_api_key's job.
+// setLegacyKey 是旧的单 Key 写法：替换渠道第一把 Key 的值，没有就新增一把。空白
+// 值什么都不改，清空 Key 由 clear_api_key 负责。
 func setLegacyKey(ctx context.Context, tx Queryer, upstreamID int64, value string) error {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -271,8 +266,8 @@ func setLegacyKey(ctx context.Context, tx Queryer, upstreamID int64, value strin
 	return syncKeyMirror(ctx, tx, upstreamID)
 }
 
-// syncKeyMirror copies the first enabled key into upstreams.api_key, sealed as
-// it is, or clears the column when there is none.
+// syncKeyMirror 把第一把启用的 Key 复制到 upstreams.api_key，加密后的值原样
+// 照抄；没有就清空这一列。
 func syncKeyMirror(ctx context.Context, tx Queryer, upstreamID int64) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE upstreams SET api_key =
         (SELECT api_key FROM upstream_keys WHERE upstream_id = ? AND enabled = 1 ORDER BY id LIMIT 1)

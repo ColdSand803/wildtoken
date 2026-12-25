@@ -10,8 +10,8 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/models"
 )
 
-// ListGroups returns every group with the counts the console needs to warn
-// before a deletion that would strand tokens.
+// ListGroups 返回所有分组及其计数。删除分组会让令牌失去归属时，控制台要靠这些
+// 计数事先提醒。
 func ListGroups(ctx context.Context, database *sql.DB) ([]models.Group, error) {
 	rows, err := database.QueryContext(ctx, `SELECT g.id, g.name, g.description,
               g.created_at, g.updated_at,
@@ -40,9 +40,8 @@ func ListGroups(ctx context.Context, database *sql.DB) ([]models.Group, error) {
 	return groups, nil
 }
 
-// GetGroup returns ok=false when no group carries the id.
-// GetGroup reads one group. It takes a Queryer so a store that writes and then
-// reads back can do both inside the same transaction.
+// GetGroup 读取一个分组，没有这个 id 时 ok=false。参数用 Queryer，先写再读回的
+// 存取函数就能把两步放在同一个事务里。
 func GetGroup(ctx context.Context, database Queryer, id int64) (models.Group, bool, error) {
 	var group models.Group
 	err := database.QueryRowContext(ctx, `SELECT id, name, description, created_at, updated_at
@@ -58,12 +57,10 @@ func GetGroup(ctx context.Context, database Queryer, id int64) (models.Group, bo
 	return group, true, nil
 }
 
-// CreateGroup inserts a group and returns the row it made.
+// CreateGroup 插入一个分组，返回新建的那一行。
 //
-// The read back runs in the same transaction as the write, so it describes this
-// insert rather than whatever a later edit had done by the time the read
-// happened. The token store settled this shape; the rest of the stores are
-// following it.
+// 读回与写入在同一个事务里，返回的就是这次插入的内容；否则等到读的时候，后来的
+// 编辑可能已经改过它。这种写法由令牌的存取函数先定下，其余的也在照着改。
 func CreateGroup(ctx context.Context, database *sql.DB, input *models.GroupIn) (models.Group, error) {
 	tx, err := database.BeginTx(ctx, nil)
 	if err != nil {
@@ -94,11 +91,10 @@ func CreateGroup(ctx context.Context, database *sql.DB, input *models.GroupIn) (
 	return group, nil
 }
 
-// EnsureGroups returns the ids of the named groups, creating the missing ones.
+// EnsureGroups 返回各名称对应的分组 id，缺的就新建。
 //
-// An import binds channels to groups by name: ids are per instance, and "vip"
-// may be 2 where the export was made and name some other group where it lands.
-// Names are expected validated.
+// 导入时按名称把渠道绑到分组：id 只在各自的实例里有效，"vip" 在导出的那边可能是
+// 2，到了导入的这边，2 可能是别的分组。名称应当事先校验过。
 func EnsureGroups(ctx context.Context, database *sql.DB, names []string) ([]int64, error) {
 	tx, err := database.BeginTx(ctx, nil)
 	if err != nil {
@@ -126,7 +122,7 @@ func EnsureGroups(ctx context.Context, database *sql.DB, names []string) ([]int6
 	return ids, nil
 }
 
-// UpdateGroup renames a group. found=false when no group carries the id.
+// UpdateGroup 给分组改名，没有这个 id 时 found=false。
 func UpdateGroup(ctx context.Context, database *sql.DB, id int64, input *models.GroupIn) (models.Group, bool, error) {
 	tx, err := database.BeginTx(ctx, nil)
 	if err != nil {
@@ -157,14 +153,12 @@ func UpdateGroup(ctx context.Context, database *sql.DB, id int64, input *models.
 	return group, true, nil
 }
 
-// DeleteGroup removes a group, moving what belonged to it to the default group.
+// DeleteGroup 删除一个分组，原先归它的都移到默认分组。
 //
-// A token must always name a group that exists, so the tokens move rather than
-// being left dangling. Channels move for the same reason: the join table's
-// cascade narrows what a channel serves, and for a channel that served only this
-// group it narrows it to nothing — leaving it enabled in the console, reachable
-// by no token, with nothing to say why. The channel stores hold that a channel
-// always belongs to a group; deleting one is not an exception to it.
+// 令牌必须始终指向一个存在的分组，所以要移走，不能悬空。渠道也是同样的道理：
+// 关联表的级联删除会缩小渠道服务的范围，只服务这一个分组的渠道就什么都不剩了。
+// 它在控制台里仍是启用的，却没有令牌到得了，也没有任何地方说明原因。渠道的存取
+// 函数保证渠道总属于某个分组，删除分组也不例外。
 func DeleteGroup(ctx context.Context, database *sql.DB, id int64) (bool, error) {
 	if id == models.DefaultGroupID {
 		return false, apperr.BadRequest("the default group cannot be deleted")
@@ -182,9 +176,8 @@ func DeleteGroup(ctx context.Context, database *sql.DB, id int64) (bool, error) 
 		return false, apperr.Database(err)
 	}
 
-	// Channels this group was the last home of join the default group. Done
-	// before the delete, so the cascade only has to clear the membership row
-	// itself.
+	// 只剩这一个分组的渠道改归默认分组。赶在删除之前做，级联就只剩成员关系
+	// 那一行要清。
 	if _, err := tx.ExecContext(ctx,
 		`INSERT OR IGNORE INTO upstream_groups (upstream_id, group_id)
          SELECT upstream_id, ? FROM upstream_groups
@@ -213,8 +206,7 @@ func DeleteGroup(ctx context.Context, database *sql.DB, id int64) (bool, error) 
 	return true, nil
 }
 
-// GroupExists reports whether an id names a real group, so a write can reject a
-// reference the schema cannot enforce on its own.
+// GroupExists 判断 id 是否真有对应的分组，让写入能拒绝 schema 自己约束不了的引用。
 func GroupExists(ctx context.Context, database Queryer, id int64) (bool, error) {
 	var count int64
 	if err := database.QueryRowContext(ctx,
@@ -224,7 +216,7 @@ func GroupExists(ctx context.Context, database Queryer, id int64) (bool, error) 
 	return count == 1, nil
 }
 
-// ListUpstreamGroupIDs returns the groups one channel serves.
+// ListUpstreamGroupIDs 返回一个渠道服务的分组。
 func ListUpstreamGroupIDs(ctx context.Context, database Queryer, upstreamID int64) ([]int64, error) {
 	rows, err := database.QueryContext(ctx,
 		"SELECT group_id FROM upstream_groups WHERE upstream_id = ? ORDER BY group_id", upstreamID)
@@ -247,8 +239,8 @@ func ListUpstreamGroupIDs(ctx context.Context, database Queryer, upstreamID int6
 	return ids, nil
 }
 
-// UpstreamGroupMembership loads membership for every channel in one query, so
-// the routing snapshot and channel listing do not issue a query per row.
+// UpstreamGroupMembership 用一次查询取出所有渠道的分组归属，路由快照和渠道列表
+// 就不必每行各查一次。
 func UpstreamGroupMembership(ctx context.Context, database *sql.DB) (map[int64][]int64, error) {
 	rows, err := database.QueryContext(ctx,
 		"SELECT upstream_id, group_id FROM upstream_groups ORDER BY upstream_id, group_id")
@@ -271,10 +263,10 @@ func UpstreamGroupMembership(ctx context.Context, database *sql.DB) (map[int64][
 	return membership, nil
 }
 
-// ReplaceUpstreamGroups sets exactly which groups a channel serves.
+// ReplaceUpstreamGroups 把渠道服务的分组设成给定的这些，不多不少。
 //
-// An empty selection falls back to the default group: a channel in no group at
-// all is unreachable, which is never what an operator means by saving a form.
+// 一个都没选时退回默认分组：不在任何分组里的渠道谁也到不了，管理员保存表单绝不
+// 是想要这个结果。
 func ReplaceUpstreamGroups(ctx context.Context, tx *sql.Tx, upstreamID int64, groupIDs []int64) error {
 	if _, err := tx.ExecContext(ctx,
 		"DELETE FROM upstream_groups WHERE upstream_id = ?", upstreamID); err != nil {
@@ -306,11 +298,10 @@ func ReplaceUpstreamGroups(ctx context.Context, tx *sql.Tx, upstreamID int64, gr
 	return nil
 }
 
-// ListEnabledUpstreamsInGroup returns the enabled channels one group can reach.
+// ListEnabledUpstreamsInGroup 返回一个分组能到达的已启用渠道。
 //
-// archived = 0 belongs here for the same reason it is in ListEnabledUpstreams:
-// this query feeds routing, and a parked channel must not come back to life
-// through the group path.
+// 这里也要有 archived = 0，理由和 ListEnabledUpstreams 一样：这个查询供路由
+// 使用，归档的渠道不能借分组这条路又开始接请求。
 func ListEnabledUpstreamsInGroup(ctx context.Context, database *sql.DB, groupID int64) ([]models.UpstreamRow, error) {
 	return queryUpstreamRows(ctx, database,
 		"SELECT "+upstreamColumns+` FROM upstreams

@@ -16,7 +16,7 @@ func TestDashboardMultiplierRange(t *testing.T) {
 		{0, false},
 		{-1, false},
 		{MaxDashboardMultiplier + 0.1, false},
-		// NaN slips past a "reject out of range" check; must still be refused.
+		// NaN 能混过「越界就拒绝」的检查，同样必须拒绝。
 		{math.NaN(), false},
 	} {
 		settings := DefaultRuntimeSettings()
@@ -27,8 +27,7 @@ func TestDashboardMultiplierRange(t *testing.T) {
 	}
 }
 
-// Bodies stored by chunk let the window and the cap grow well past what whole
-// snapshots allowed: 10,000 rows and 1 MiB.
+// 正文按块存储后，保留条数和单条上限可以远超存整份快照时的 10,000 行和 1 MiB。
 func TestLogBodyLimitsRange(t *testing.T) {
 	for _, tc := range []struct {
 		keep, maxBytes int64

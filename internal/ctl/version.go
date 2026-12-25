@@ -10,7 +10,7 @@ func clientVersion() string {
 	return buildVersion(Version, info)
 }
 
-// go install keeps the module version even when no linker override is supplied.
+// 没有用链接参数指定版本时，go install 仍会保留模块版本。
 func buildVersion(override string, info *debug.BuildInfo) string {
 	if override != "dev" {
 		return override

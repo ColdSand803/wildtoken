@@ -12,8 +12,8 @@ import (
 	"strings"
 )
 
-// GenerateKey returns a fresh passphrase: 32 random bytes in hex, the form
-// `openssl rand -hex 32` prints and ENCRYPTION_KEY takes.
+// GenerateKey 返回一个新口令：32 个随机字节的十六进制，也就是
+// `openssl rand -hex 32` 输出、ENCRYPTION_KEY 接受的形式。
 func GenerateKey() (string, error) {
 	key := make([]byte, 32)
 	if _, err := rand.Read(key); err != nil {
@@ -22,8 +22,8 @@ func GenerateKey() (string, error) {
 	return hex.EncodeToString(key), nil
 }
 
-// ReadKeyFile returns the passphrase kept at path; ok is false when there is
-// no file. Group and world access is removed, as for the database.
+// ReadKeyFile 返回 path 处保存的口令，文件不存在时 ok 为 false。属组和其他
+// 用户的访问权限会去掉，和数据库文件一样。
 func ReadKeyFile(path string) (passphrase string, ok bool, err error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -35,8 +35,7 @@ func ReadKeyFile(path string) (passphrase string, ok bool, err error) {
 
 	passphrase = strings.TrimSpace(string(data))
 	if passphrase == "" {
-		// Not the same as a missing file: replacing it would strand whatever
-		// it sealed.
+		// 这和文件缺失不同：换掉它，用它加密过的内容就再也解不开。
 		return "", false, fmt.Errorf("key file %s is empty", path)
 	}
 
@@ -48,8 +47,7 @@ func ReadKeyFile(path string) (passphrase string, ok bool, err error) {
 	return passphrase, true, nil
 }
 
-// CreateKeyFile writes a fresh passphrase to path, readable by its owner
-// alone. It never replaces a file already there.
+// CreateKeyFile 生成一个新口令写到 path，只有属主可读，绝不替换已有的文件。
 func CreateKeyFile(path string) (string, error) {
 	passphrase, err := GenerateKey()
 	if err != nil {
@@ -61,8 +59,7 @@ func CreateKeyFile(path string) (string, error) {
 		return "", fmt.Errorf("create key file: %w", err)
 	}
 
-	// On disk before anything is sealed under it: a key lost to a crash would
-	// take every credential with it.
+	// 先落盘，再用它加密任何东西：密钥若因崩溃丢失，所有凭证都会跟着报废。
 	_, err = file.WriteString(passphrase + "\n")
 	if err == nil {
 		err = file.Sync()
@@ -75,7 +72,7 @@ func CreateKeyFile(path string) (string, error) {
 		return "", fmt.Errorf("write key file: %w", err)
 	}
 
-	// The directory entry too. Best effort: Windows cannot sync a directory.
+	// 目录项也要落盘。尽力而为：Windows 无法同步目录。
 	if dir, err := os.Open(filepath.Dir(path)); err == nil {
 		dir.Sync()
 		dir.Close()

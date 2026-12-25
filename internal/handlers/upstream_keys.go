@@ -14,8 +14,8 @@ import (
 	"github.com/liguangsheng/wildtoken/internal/models"
 )
 
-// probeCredential is what a console probe signs in with, and which key that
-// is for the probe's log row: 0 and "" for a channel without keys.
+// probeCredential 是控制台探测用来鉴权的凭证，并带上它是哪把 Key，供探测的
+// 日志行使用：渠道没有 Key 时为 0 和 ""。
 type probeCredential struct {
 	apiKey  *string
 	keyID   int64
@@ -26,10 +26,9 @@ func credentialOf(key models.UpstreamKey) probeCredential {
 	return probeCredential{apiKey: &key.APIKey, keyID: key.ID, keyName: key.Name}
 }
 
-// probeKey is the key a console probe of a channel signs in with: the one
-// asked for by id, disabled or not, else the first enabled. A channel whose
-// keys are all disabled has none to offer, and the probe is refused rather
-// than sent unsigned.
+// probeKey 是控制台探测渠道时用来鉴权的 Key：指定了 id 就用那一把，停用的也行；
+// 否则用第一把启用的。Key 全部停用的渠道没有可用的 Key，这时拒绝探测，不会不带
+// 凭证就发出去。
 func probeKey(ctx context.Context, database *sql.DB, row *models.UpstreamRow,
 	keyID int64) (probeCredential, error) {
 	if keyID != 0 {
@@ -43,7 +42,7 @@ func probeKey(ctx context.Context, database *sql.DB, row *models.UpstreamRow,
 		return credentialOf(key), nil
 	}
 
-	// No keys: the channel signs in through its headers.
+	// 没有 Key：渠道靠自己配置的请求头鉴权。
 	if row.KeyCount == 0 {
 		return probeCredential{apiKey: row.APIKey}, nil
 	}
@@ -57,9 +56,8 @@ func probeKey(ctx context.Context, database *sql.DB, row *models.UpstreamRow,
 	return credentialOf(key), nil
 }
 
-// balanceCredentials is every key a balance check reads, enabled ones in id
-// order: each may be its own account. A channel without keys is read once,
-// through its headers.
+// balanceCredentials 是查余额要逐一读取的 Key，即所有启用的，按 id 排序：每把都
+// 可能是一个独立账户。没有 Key 的渠道只查一次，靠它的请求头鉴权。
 func balanceCredentials(ctx context.Context, database *sql.DB,
 	row *models.UpstreamRow) ([]probeCredential, error) {
 	if row.KeyCount == 0 {
@@ -82,8 +80,7 @@ func balanceCredentials(ctx context.Context, database *sql.DB,
 	return credentials, nil
 }
 
-// upstreamKeysOut lists a channel's keys by name and state, with how long each
-// still sits out.
+// upstreamKeysOut 列出渠道各把 Key 的名称和状态，以及还要冷却多久。
 func upstreamKeysOut(ctx context.Context, state *appstate.State, upstreamID int64) ([]models.UpstreamKeyOut, error) {
 	keys, err := db.ListUpstreamKeys(ctx, state.DB, upstreamID)
 	if err != nil {
@@ -95,9 +92,8 @@ func upstreamKeysOut(ctx context.Context, state *appstate.State, upstreamID int6
 	return keys, nil
 }
 
-// AdminRevealUpstreamKey hands out one of a channel's keys in the clear, the
-// only way one leaves the server short of an export; key_id absent asks for
-// the first. Every key handed out is logged.
+// AdminRevealUpstreamKey 以明文交出渠道的一把 Key；除了导出，Key 只能从这里离开
+// 服务器。不带 key_id 时取第一把。每交出一把都会记日志。
 func AdminRevealUpstreamKey(state *appstate.State) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := pathID(r)

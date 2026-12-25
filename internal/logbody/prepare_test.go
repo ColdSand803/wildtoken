@@ -9,8 +9,8 @@ func textSnapshot(meta string, body []byte) *Snapshot {
 	return &Snapshot{Meta: []byte(meta), Body: CaptureBody(body, len(body), len(body))}
 }
 
-// A request nothing rewrote and the one response both sides saw are the same
-// snapshot twice; neither is hashed or listed a second time.
+// 没有改写过的请求，以及两侧看到的同一个响应，都是同一份快照出现两次；第二次
+// 不再算哈希，也不再列一遍块。
 func TestPrepareSharesAPairThatIsTheSame(t *testing.T) {
 	conversation := randomBody(256<<10, 1)
 	request := textSnapshot(`{"method":"POST"}`, conversation)
@@ -24,7 +24,7 @@ func TestPrepareSharesAPairThatIsTheSame(t *testing.T) {
 		t.Error("the upstream request was cut again")
 	}
 
-	// A copy with the same bytes shares the list too.
+	// 字节相同的副本也共用块列表。
 	copied := textSnapshot(`{"method":"POST"}`, bytes.Clone(conversation))
 	prepared = batch.Prepare([SlotCount]*Snapshot{request, copied, nil, nil})
 	if len(prepared[SlotUpstreamRequest].Chunks) != len(prepared[SlotDownstreamRequest].Chunks) {
@@ -46,8 +46,8 @@ func TestPrepareSharesAPairThatIsTheSame(t *testing.T) {
 	}
 }
 
-// Consecutive turns of one conversation in a batch share every chunk but the
-// tail, and each shared chunk is one *Chunk, compressed once.
+// 同一批里，一段对话的相邻两轮除尾部外所有块都共用；每个共用的块是同一个
+// *Chunk，只压缩一次。
 func TestPrepareSharesChunksAcrossRows(t *testing.T) {
 	turn := randomBody(512<<10, 2)
 	next := append(bytes.Clone(turn), randomBody(4<<10, 3)...)
