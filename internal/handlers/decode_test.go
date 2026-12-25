@@ -16,9 +16,9 @@ func postJSON(body string) *http.Request {
 	return request
 }
 
-// TestChannelPayloadsTolerateTheSharedConsoleForm 防止渠道创建再次失败：
+// TestChannelPayloadsTolerateTheSharedConsoleForm 防止渠道创建再次失败：旧版
 // 控制台的新建和更新共用一张表单，总会带上 clear_api_key，而只有更新的载荷
-// 声明了这个字段。
+// 声明了这个字段；照着它写的脚本现在还会这样提交。
 func TestChannelPayloadsTolerateTheSharedConsoleForm(t *testing.T) {
 	body := `{"name":"ch","base_url":"https://example.test","api_key":"sk-x",
         "model_names":["m"],"model_prefixes":[],"model_mappings":{},
@@ -65,6 +65,10 @@ func TestStrictPayloadsStillRejectUnknownFields(t *testing.T) {
 			func() any { return &models.ModelTestPromptTemplateIn{} }},
 		{"ModelTestRequest", `{"model":"m","typo_field":1}`,
 			func() any { return &models.ModelTestRequest{} }},
+		{"UpstreamEnabledIn", `{"enabled":true,"typo_field":1}`,
+			func() any { return &models.UpstreamEnabledIn{} }},
+		{"UpstreamPriorityIn", `{"priority":10,"typo_field":1}`,
+			func() any { return &models.UpstreamPriorityIn{} }},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			if err := decodeStrictJSON(httptest.NewRecorder(), postJSON(testCase.body), testCase.target()); err == nil {
@@ -79,18 +83,14 @@ func TestStrictPayloadsStillRejectUnknownFields(t *testing.T) {
 	}
 }
 
-// TestLenientPayloadsIgnoreExtraFields 说明控制台的其余载荷允许带多余字段，与
-// Rust 里有意不加 deny_unknown_fields 的结构体一致。
+// TestLenientPayloadsIgnoreExtraFields 说明用 decodeJSON 的接口允许带多余字段，
+// 与 Rust 里有意不加 deny_unknown_fields 的结构体一致。
 func TestLenientPayloadsIgnoreExtraFields(t *testing.T) {
 	for _, testCase := range []struct {
 		name   string
 		body   string
 		target func() any
 	}{
-		{"UpstreamEnabledIn", `{"enabled":true,"extra":1}`,
-			func() any { return &models.UpstreamEnabledIn{} }},
-		{"UpstreamPriorityIn", `{"priority":10,"extra":1}`,
-			func() any { return &models.UpstreamPriorityIn{} }},
 		{"ModelFetchIn", `{"base_url":"https://example.test","extra":1}`,
 			func() any { return &models.ModelFetchIn{} }},
 		{"TestRequest", `{"path":"/v1/models","extra":1}`,

@@ -333,21 +333,14 @@ func TestLogWriterBatchesQueuedEntriesAndUpdatesMetrics(t *testing.T) {
 }
 
 func TestLogWriterDropsEntriesRatherThanBlockingWhenTheQueueIsFull(t *testing.T) {
-	database := loggingTestDB(t)
-	runtimeMetrics := metrics.New()
-
-	// 容量 0 会提到 1，所以写入器忙的时候，正好能排进一条。
-	ctx, cancel := context.WithCancel(context.Background())
-	writer := NewLogWriter(ctx, database, runtimeMetrics, 1, quota.NewTracker())
-
-	// 先停掉写入器再调用 Schedule，队列里的条目就没人取走。
-	cancel()
+	// 没有写入器来取，容量为 1 的队列只收得下第一条。
+	writer := idleLogWriter(quota.NewTracker())
 	for range 64 {
 		writer.Schedule(LogEntry{Method: "POST", Path: "/v1/responses"})
 	}
 
-	if dropped := runtimeMetrics.Snapshot().LogDroppedTotal; dropped == 0 {
-		t.Error("a full queue did not drop any entry")
+	if dropped := writer.metrics.(*metrics.Runtime).Snapshot().LogDroppedTotal; dropped != 63 {
+		t.Errorf("a full queue dropped %d of 64 entries, want all but the first", dropped)
 	}
 }
 

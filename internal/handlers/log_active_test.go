@@ -295,7 +295,10 @@ func TestALaggingLogStreamIsToldToResync(t *testing.T) {
 		handler.ServeHTTP(console, request)
 		close(done)
 	}()
+	resume := sync.OnceFunc(func() { close(console.release) })
 	defer func() {
+		// 中途失败时控制台还停着，不先放行，处理函数就永远退不出来。
+		resume()
 		close(stopping)
 		<-done
 	}()
@@ -306,7 +309,8 @@ func TestALaggingLogStreamIsToldToResync(t *testing.T) {
 	for range rows {
 		state.LogWriter.Schedule(proxy.LogEntry{Method: "POST", Path: "/v1/responses"})
 	}
-	deadline := time.Now().Add(10 * time.Second)
+	// 期限只防卡死：机器很忙时，开着竞态检测写完这些行要十几秒。
+	deadline := time.Now().Add(time.Minute)
 	for {
 		var count int
 		if err := state.DB.QueryRow("SELECT COUNT(*) FROM request_logs").Scan(&count); err != nil {
@@ -321,7 +325,7 @@ func TestALaggingLogStreamIsToldToResync(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 
-	close(console.release)
+	resume()
 	for !strings.Contains(console.String(), "event: resync\ndata: {}\n\n") {
 		if time.Now().After(deadline) {
 			t.Fatal("the stream never told the lagging console to resync")
